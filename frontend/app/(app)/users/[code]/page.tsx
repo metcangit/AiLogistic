@@ -91,7 +91,7 @@ export default function UserPage() {
                     ['Username', u.username],
                     ['Email', u.email],
                     ['Role', ROLE_LABEL[u.role] ?? u.role],
-                    ...(u.role === 'vendor'
+                    ...(u.role === 'vendor' || (u.role === 'driver' && u.carrierCode)
                       ? [['Carrier', u.carrierCode ? <Link key="c" href={`/carriers/${u.carrierCode}`} className="text-primary hover:underline">{carrierName(u.carrierCode)}</Link> : '—'] as [string, React.ReactNode]]
                       : []),
                     ['Status', u.is_active ? 'Active' : 'Inactive'],

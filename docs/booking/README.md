@@ -7,9 +7,13 @@ The API contract is in `Booking-Bid-API-and-Frontend-Contract.pdf` in this folde
 ## Where the code is
 
 - API: `backend/internal/modules/bookings` (requests, bids, state machine, expiry job) and `backend/internal/modules/fleet` (vehicle types, carriers, vehicles, drivers, vendor accounts).
-- Tables: migrations `000010_fleet` and `000011_bookings`. They build on `000008_addresses_and_vendor` (vendor role, `users.carrier_code`) and `000009_statuses` (the shared statuses table).
+- Tables: migrations `000010_fleet`, `000011_bookings` and `000012_driver_users`. They build on `000008_addresses_and_vendor` (vendor role, `users.carrier_code`) and `000009_statuses` (the shared statuses table).
 - Statuses: booking rows store a status's `STS-…` code, as in the database design. The API and the dashboard use the contract's names (`BR_PENDING_BID`, `BB_ACCEPTED`, …), which are the `name` column; `description` holds the label. In SQL, `status_code_of(name)` and `status_name(code)` translate between them.
 - Vendors: a vendor is a user with role `vendor` and a `carrier_code`; creating one requires an active carrier. Bids are addressed to the carrier, so any of its vendor accounts can answer.
+- Drivers: a driver is a user with role `driver`; its `carrier_code` (optional) says which carrier it drives for. A vendor picks the driver and helper driver from its carrier's active driver accounts, so `driverCode` and `helperDriverCode` are `USR-…` codes. Add drivers on the Users page, or with "Add driver account" on a carrier's page.
+- Rates are `NUMERIC(12,2)` and travel as strings with two decimals: `"baseRate": "42000.00"`, `"rate": "39900.00"`. A rate sent as a JSON number is refused.
+- Reference fields end in `Code`: `vehicleTypeCode`, `vehicleCode`, `driverCode`, `helperDriverCode`.
+- API reference: run the API and open http://localhost:8081/docs (OpenAPI file: `backend/internal/server/openapi.json`).
 - Screens: `frontend/app/(app)/bookings` (dispatcher board), `frontend/app/(app)/my-bids` (vendor inbox), `frontend/app/(app)/carriers` (fleet admin).
 
 ## Run the demo locally
@@ -37,6 +41,7 @@ Demo accounts (all use `DEMO_PASSWORD`):
 | Dispatcher | dispatcher@demo.ailogistic.in |
 | Vendors | northline@, sagar@, blueaxle@, kaveri@, metrohaul@demo.ailogistic.in |
 | Customers | customer1@ to customer3@demo.ailogistic.in |
+| Drivers | first.last@demo.ailogistic.in, e.g. arun.kumar@ (BlueAxle), ramesh.yadav@ (Northline) |
 
 ## Suggested walkthrough
 
@@ -52,7 +57,7 @@ A 3-minute recording of this walkthrough, followed by the admin screens (carrier
 ## Where this differs from the contract
 
 - Validation errors return `400 VALIDATION_ERROR` with field messages in `error.details`, the same as the rest of the API, rather than `422 VALIDATION_FAILED`.
-- Codes use the prefixes in CLAUDE.md: `CAR` carriers, `BKR` requests, `BID` bids, `BBR` rate responses, `BHS` history. Drivers are still a carrier-owned `drivers` table (`DRV`); CLAUDE.md plans drivers as users with role `driver`.
+- Codes use the prefixes in CLAUDE.md: `CAR` carriers, `BKR` requests, `BID` bids, `BBR` rate responses, `BHS` history.
 - Booking requests are not scoped to the dispatcher's branches yet.
 - There is no `/internal/demo/reset`; use `make seed-demo` with `DEMO_RESET=true`.
 

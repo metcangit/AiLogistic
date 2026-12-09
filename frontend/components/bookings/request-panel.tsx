@@ -89,7 +89,7 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
                     </Button>
                   )}
                   {b.isApproved && b.approvedBy && <span className="text-xs text-muted-foreground">by {b.approvedBy}</span>}
-                  {b.vehicle && <div className="text-xs text-muted-foreground">{b.vehicleNumber ?? b.vehicle} · {b.driverName ?? b.driver}{b.helperDriverName ? ` + ${b.helperDriverName}` : ''}</div>}
+                  {b.vehicleCode && <div className="text-xs text-muted-foreground">{b.vehicleNumber ?? b.vehicleCode} · {b.driverName ?? b.driverCode}{b.helperDriverName ? ` + ${b.helperDriverName}` : ''}</div>}
                 </td>
               </tr>
             ))}

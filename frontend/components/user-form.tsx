@@ -45,6 +45,7 @@ type Values = z.infer<ReturnType<typeof makeSchema>>
 
 export function UserForm({
   user,
+  initial,
   actorRole,
   isSelf,
   submitLabel,
@@ -52,6 +53,8 @@ export function UserForm({
   onCancel,
 }: {
   user?: ManagedUser
+  /** Starting values for a new user, e.g. from "Add driver account" on a carrier page. */
+  initial?: { role?: Role; carrierCode?: string }
   actorRole: Role
   isSelf?: boolean
   submitLabel: string
@@ -65,14 +68,17 @@ export function UserForm({
       full_name: user?.full_name ?? '',
       username: user?.username ?? '',
       email: user?.email ?? '',
-      role: user?.role ?? 'customer',
+      role: user?.role ?? initial?.role ?? 'customer',
       password: '',
       is_active: user?.is_active ?? true,
-      carrierCode: user?.carrierCode ?? '',
+      carrierCode: user?.carrierCode ?? initial?.carrierCode ?? '',
     },
   })
-  const vendor = form.watch('role') === 'vendor'
-  const carriers = useCarriers(vendor)
+  const role = form.watch('role')
+  const vendor = role === 'vendor'
+  // Vendors must belong to a carrier; drivers may (their carrier's vendors assign them to bookings).
+  const hasCarrier = vendor || role === 'driver'
+  const carriers = useCarriers(hasCarrier)
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
   const roles = ROLES.filter((r) => canAssignRole(actorRole, r) || r === user?.role)
 
@@ -82,12 +88,15 @@ export function UserForm({
       const { carrierCode, ...rest } = clean
       if (creating) {
         const { is_active: _ignored, ...input } = rest
-        await onSubmit(vendor ? { ...input, carrierCode } : input)
+        await onSubmit(hasCarrier && carrierCode ? { ...input, carrierCode } : input)
       } else {
         const input: UpdateUserInput = changedOnly(rest, dirtyFields)
         if (!input.password) delete input.password
         // Send the carrier with a change to it, or with a change of role to vendor.
-        if (vendor && (dirtyFields.carrierCode || dirtyFields.role)) input.carrierCode = carrierCode
+        if (hasCarrier && (dirtyFields.carrierCode || dirtyFields.role)) {
+          if (carrierCode) input.carrierCode = carrierCode
+          else (input as Record<string, unknown>).carrierCode = null
+        }
         await onSubmit(input)
       }
       form.reset({ ...values, password: '' })
@@ -144,13 +153,15 @@ export function UserForm({
           <Input type="password" autoComplete="new-password" {...form.register('password')} />
         </Field>
       </div>
-      {vendor && (
-        <Field id="user-carrier" label="Carrier" hint="The vendor answers booking bids for this carrier." error={errors.carrierCode?.message}>
+      {hasCarrier && (
+        <Field id="user-carrier" label={vendor ? 'Carrier' : 'Carrier (optional)'}
+          hint={vendor ? 'The vendor answers booking bids for this carrier.' : 'The carrier this driver drives for. Its vendors can put the driver on a booking.'}
+          error={errors.carrierCode?.message}>
           <select
             className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             {...form.register('carrierCode')}
           >
-            <option value="">Choose a carrier</option>
+            <option value="">{vendor ? 'Choose a carrier' : 'No carrier'}</option>
             {(carriers.data ?? []).filter((c) => c.isActive !== false || c.code === user?.carrierCode).map((c) => (
               <option key={c.code} value={c.code}>{c.name}</option>
             ))}

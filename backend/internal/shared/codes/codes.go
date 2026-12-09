@@ -18,7 +18,6 @@ const (
 	VTY = "VTY" // vehicle_types
 	VEH = "VEH" // vehicles
 	VCP = "VCP" // vehicle_capacities
-	DRV = "DRV" // drivers (carrier drivers; see docs/booking/README.md)
 	BKR = "BKR" // booking_requests
 	BID = "BID" // booking_bids
 	BBR = "BBR" // booking_bid_responses
@@ -29,7 +28,7 @@ const (
 
 var prefixes = map[string]struct{}{
 	USR: {}, RTK: {}, CTY: {}, BRN: {}, UBR: {}, ADR: {}, STS: {},
-	CAR: {}, VTY: {}, VEH: {}, VCP: {}, DRV: {},
+	CAR: {}, VTY: {}, VEH: {}, VCP: {},
 	BKR: {}, BID: {}, BBR: {}, BCR: {}, BHS: {}, IDK: {},
 }
 

@@ -2,6 +2,7 @@ package bookings
 
 import (
 	"encoding/json"
+	"logistics/internal/shared/money"
 	"time"
 )
 
@@ -51,7 +52,7 @@ type request struct {
 	VehicleTypeCode       *string
 	AppointmentTime       *time.Time
 	DeliveryTime          *time.Time
-	BaseRate              *float64
+	BaseRate              *money.Rate
 	BidMode               *string
 	MaxBidResponses       *int
 	ApprovalMode          *string
@@ -73,7 +74,7 @@ type bid struct {
 	VehicleCode        *string
 	DriverCode         *string
 	HelperDriverCode   *string
-	Rate               *float64
+	Rate               *money.Rate
 	Rank               *int
 	ResponseCount      *int
 	IsApproved         *bool
@@ -93,11 +94,11 @@ type BookingRequest struct {
 	DestinationBranchName *string         `json:"destinationBranchName"`
 	CustomerCode          *string         `json:"customerCode"`
 	CustomerName          *string         `json:"customerName"`
-	VehicleType           *string         `json:"vehicleType"`
+	VehicleTypeCode       *string         `json:"vehicleTypeCode"`
 	VehicleTypeName       *string         `json:"vehicleTypeName"`
 	AppointmentTime       *time.Time      `json:"appointmentTime"`
 	DeliveryTime          *time.Time      `json:"deliveryTime"`
-	BaseRate              *float64        `json:"baseRate"`
+	BaseRate              *money.Rate     `json:"baseRate"`
 	BidMode               *string         `json:"bidMode"`
 	MaxBidResponses       *int            `json:"maxBidResponses"`
 	ApprovalMode          *string         `json:"approvalMode"`
@@ -109,7 +110,7 @@ type BookingRequest struct {
 	CreatedAt             *time.Time      `json:"createdAt"`
 	BidCount              *int            `json:"bidCount,omitempty"`
 	AcceptedCount         *int            `json:"acceptedCount,omitempty"`
-	BestRate              *float64        `json:"bestRate,omitempty"`
+	BestRate              *money.Rate     `json:"bestRate,omitempty"`
 	AdditionalData        json.RawMessage `json:"additionalData,omitempty"`
 	Bids                  []Bid           `json:"bids,omitempty"`
 	History               []HistoryItem   `json:"history,omitempty"`
@@ -121,28 +122,28 @@ type Bid struct {
 	VendorCode         *string         `json:"vendorCode"`
 	VendorName         *string         `json:"vendorName"`
 	StatusCode         *string         `json:"statusCode"`
-	Rate               *float64        `json:"rate"`
+	Rate               *money.Rate     `json:"rate"`
 	Rank               *int            `json:"rank"`
 	ResponseCount      *int            `json:"responseCount"`
 	IsApproved         *bool           `json:"isApproved"`
 	ApprovedBy         *string         `json:"approvedBy"`
 	ApprovedAt         *time.Time      `json:"approvedAt"`
 	RespondedAt        *time.Time      `json:"respondedAt"`
-	Vehicle            *string         `json:"vehicle"`
+	VehicleCode        *string         `json:"vehicleCode"`
 	VehicleNumber      *string         `json:"vehicleNumber,omitempty"`
-	Driver             *string         `json:"driver"`
+	DriverCode         *string         `json:"driverCode"`
 	DriverName         *string         `json:"driverName,omitempty"`
-	HelperDriver       *string         `json:"helperDriver"`
+	HelperDriverCode   *string         `json:"helperDriverCode"`
 	HelperDriverName   *string         `json:"helperDriverName,omitempty"`
 	Version            *int            `json:"version"`
 	Request            *BookingRequest `json:"request,omitempty"`
 }
 
 type BidResponse struct {
-	Sequence  int       `json:"sequence"`
-	Rate      *float64  `json:"rate"`
-	Rank      *int      `json:"rank"`
-	CreatedAt time.Time `json:"createdAt"`
+	Sequence  int         `json:"sequence"`
+	Rate      *money.Rate `json:"rate"`
+	Rank      *int        `json:"rank"`
+	CreatedAt time.Time   `json:"createdAt"`
 }
 
 type HistoryItem struct {
@@ -180,12 +181,12 @@ type Page struct {
 }
 
 type ListFilter struct {
-	Status      string
-	StatusGroup string
-	VehicleType string
-	Q           string
-	Page        int
-	PageSize    int
+	Status          string
+	StatusGroup     string
+	VehicleTypeCode string
+	Q               string
+	Page            int
+	PageSize        int
 }
 
 // ---- inputs ----
@@ -194,10 +195,10 @@ type CreateRequestInput struct {
 	OriginBranchCode      string          `json:"originBranchCode"`
 	DestinationBranchCode string          `json:"destinationBranchCode"`
 	CustomerCode          string          `json:"customerCode"`
-	VehicleType           string          `json:"vehicleType"`
+	VehicleTypeCode       string          `json:"vehicleTypeCode"`
 	AppointmentTime       time.Time       `json:"appointmentTime"`
 	DeliveryTime          time.Time       `json:"deliveryTime"`
-	BaseRate              float64         `json:"baseRate"`
+	BaseRate              *money.Rate     `json:"baseRate"`
 	ApprovalMode          string          `json:"approvalMode"`
 	BidWindowHours        int             `json:"bidWindowHours"`
 	AdditionalData        json.RawMessage `json:"additionalData"`
@@ -208,18 +209,18 @@ type RemarksInput struct {
 }
 
 type StatusInput struct {
-	Status  string   `json:"status"`
-	Rate    *float64 `json:"rate"`
-	Version *int     `json:"version"`
+	Status  string      `json:"status"`
+	Rate    *money.Rate `json:"rate"`
+	Version *int        `json:"version"`
 }
 
 type RateInput struct {
-	Rate    float64 `json:"rate"`
-	Version *int    `json:"version"`
+	Rate    *money.Rate `json:"rate"`
+	Version *int        `json:"version"`
 }
 
 type VehicleDetailsInput struct {
-	Vehicle      string  `json:"vehicle"`
-	Driver       string  `json:"driver"`
-	HelperDriver *string `json:"helperDriver"`
+	VehicleCode      string  `json:"vehicleCode"`
+	DriverCode       string  `json:"driverCode"`
+	HelperDriverCode *string `json:"helperDriverCode"`
 }

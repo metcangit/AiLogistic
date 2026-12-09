@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -7,7 +8,7 @@ import { get } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import type { UserPage } from '@/lib/types'
-import { useAddDriver, useAddVehicle, useCarrier, useCarriers, useLinkVendor } from '@/hooks/use-fleet'
+import { useAddVehicle, useCarrier, useCarriers, useLinkVendor } from '@/hooks/use-fleet'
 import { useVehicleTypes } from '@/hooks/use-bookings'
 import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
@@ -26,11 +27,9 @@ export default function CarrierPage() {
   const canAddVehicle = can(user?.role, 'vehicles:create')
   const vendors = useQuery({ queryKey: ['users', 'vendors'], enabled: manage && can(user?.role, 'users:read'), queryFn: () => get<UserPage>('/users?limit=100') })
   const addVehicle = useAddVehicle(code)
-  const addDriver = useAddDriver(code)
   const link = useLinkVendor(code)
   const allCarriers = useCarriers()
-  const [veh, setVeh] = useState({ registrationNumber: '', vehicleType: '' })
-  const [driver, setDriver] = useState({ name: '', phone: '' })
+  const [veh, setVeh] = useState({ registrationNumber: '', vehicleTypeCode: '' })
   const [vendor, setVendor] = useState('')
   const [msg, setMsg] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
   const ok = (text: string) => setMsg({ tone: 'good', text })
@@ -53,31 +52,35 @@ export default function CarrierPage() {
           <h2 className="text-sm font-semibold">Vehicles</h2>
           <ul className="grid gap-2 text-sm">
             {c.vehicles.length === 0 && <li className="text-muted-foreground">No vehicles. Without one, this carrier gets no bids.</li>}
-            {c.vehicles.map((v) => <li key={v.code} className="flex items-center justify-between gap-2"><span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleType)}</span></span><StatusBadge active={v.isActive} /></li>)}
+            {c.vehicles.map((v) => <li key={v.code} className="flex items-center justify-between gap-2"><span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleTypeCode)}</span></span><StatusBadge active={v.isActive} /></li>)}
           </ul>
           {canAddVehicle && (
             <div className="grid gap-2 border-t pt-3">
               <Input placeholder="Registration, e.g. MH 04 KL 2210" aria-label="Registration number" value={veh.registrationNumber} onChange={(e) => setVeh({ ...veh, registrationNumber: e.target.value })} />
-              <select className={selectClass} aria-label="Vehicle type" value={veh.vehicleType} onChange={(e) => setVeh({ ...veh, vehicleType: e.target.value })}>
+              <select className={selectClass} aria-label="Vehicle type" value={veh.vehicleTypeCode} onChange={(e) => setVeh({ ...veh, vehicleTypeCode: e.target.value })}>
                 <option value="">Choose a type</option>{types.data?.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
               </select>
-              <Button variant="outline" disabled={!veh.registrationNumber.trim() || !veh.vehicleType || addVehicle.isPending}
-                onClick={() => addVehicle.mutate(veh, { onSuccess: () => { setVeh({ registrationNumber: '', vehicleType: '' }); ok('Vehicle added.') }, onError: fail })}>Add vehicle</Button>
+              <Button variant="outline" disabled={!veh.registrationNumber.trim() || !veh.vehicleTypeCode || addVehicle.isPending}
+                onClick={() => addVehicle.mutate(veh, { onSuccess: () => { setVeh({ registrationNumber: '', vehicleTypeCode: '' }); ok('Vehicle added.') }, onError: fail })}>Add vehicle</Button>
             </div>
           )}
         </CardContent></Card>
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Drivers</h2>
+          <p className="text-xs text-muted-foreground">Driver accounts of this carrier. Its vendors choose from them when they confirm a booking.</p>
           <ul className="grid gap-2 text-sm">
             {c.drivers.length === 0 && <li className="text-muted-foreground">No drivers yet.</li>}
-            {c.drivers.map((d) => <li key={d.code} className="flex items-center justify-between gap-2"><span>{d.name}{d.phone && <span className="block text-xs text-muted-foreground">{d.phone}</span>}</span><StatusBadge active={d.isActive} /></li>)}
+            {c.drivers.map((d) => (
+              <li key={d.code} className="flex items-center justify-between gap-2">
+                <span><Link href={`/users/${d.code}`} className="hover:text-primary hover:underline">{d.name}</Link><span className="block text-xs text-muted-foreground">@{d.username}</span></span>
+                <StatusBadge active={d.isActive} />
+              </li>
+            ))}
           </ul>
-          {manage && (
+          {can(user?.role, 'users:create') && (
             <div className="grid gap-2 border-t pt-3">
-              <Input placeholder="Driver name" aria-label="Driver name" value={driver.name} onChange={(e) => setDriver({ ...driver, name: e.target.value })} />
-              <Input placeholder="Phone (optional)" aria-label="Driver phone" value={driver.phone} onChange={(e) => setDriver({ ...driver, phone: e.target.value })} />
-              <Button variant="outline" disabled={!driver.name.trim() || addDriver.isPending}
-                onClick={() => addDriver.mutate({ name: driver.name, ...(driver.phone ? { phone: driver.phone } : {}) }, { onSuccess: () => { setDriver({ name: '', phone: '' }); ok('Driver added.') }, onError: fail })}>Add driver</Button>
+              {/* Drivers are users with role driver (CLAUDE.md), so they are added on the Users page. */}
+              <Button variant="outline" asChild><Link href={`/users/new?role=driver&carrier=${c.code}`}>Add driver account</Link></Button>
             </div>
           )}
         </CardContent></Card>

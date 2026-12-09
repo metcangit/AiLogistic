@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Loader2 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
-import { APPROVAL_LABEL, localInput, MODE_LABEL, type ApprovalMode } from '@/lib/bookings'
+import { APPROVAL_LABEL, localInput, MODE_LABEL, toRate, type ApprovalMode } from '@/lib/bookings'
 import { useBidConfig, useCreateRequest, useCustomers, useVehicleTypes } from '@/hooks/use-bookings'
 import { useBranches } from '@/hooks/use-locations'
 import { Button } from '@/components/ui/button'
@@ -18,8 +18,8 @@ const schema = z
   .object({
     originBranchCode: z.string().min(1, 'Choose the origin branch'),
     destinationBranchCode: z.string().min(1, 'Choose the destination branch'),
-    vehicleType: z.string().min(1, 'Choose a vehicle type'),
-    baseRate: z.string().refine((v) => Number(v) > 0, 'Enter a base rate above zero'),
+    vehicleTypeCode: z.string().min(1, 'Choose a vehicle type'),
+    baseRate: z.string().refine((v) => toRate(v) != null, 'Enter a base rate above zero, with at most two decimals'),
     customerCode: z.string().min(1, 'Choose the customer'),
     appointmentTime: z.string().min(1, 'Set the appointment time'),
     deliveryTime: z.string().min(1, 'Set the delivery time'),
@@ -31,7 +31,7 @@ const schema = z
   .refine((v) => new Date(v.deliveryTime) > new Date(v.appointmentTime), { path: ['deliveryTime'], message: 'Must be after the appointment time' })
 type Values = z.infer<typeof schema>
 
-const FIELDS = ['originBranchCode', 'destinationBranchCode', 'vehicleType', 'baseRate', 'customerCode', 'appointmentTime', 'deliveryTime', 'approvalMode', 'bidWindowHours'] as const
+const FIELDS = ['originBranchCode', 'destinationBranchCode', 'vehicleTypeCode', 'baseRate', 'customerCode', 'appointmentTime', 'deliveryTime', 'approvalMode', 'bidWindowHours'] as const
 
 export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (code: string, vendors: number) => void }) {
   const cfg = useBidConfig().data
@@ -44,7 +44,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
-      originBranchCode: '', destinationBranchCode: '', vehicleType: '', baseRate: '', customerCode: '',
+      originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', baseRate: '', customerCode: '',
       appointmentTime: localInput(start + 24 * 3600e3), deliveryTime: localInput(start + 34 * 3600e3),
       approvalMode: 'MANUAL', bidWindowHours: '4',
     },
@@ -58,7 +58,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
     try {
       const r = await create.mutateAsync({
         originBranchCode: v.originBranchCode, destinationBranchCode: v.destinationBranchCode, customerCode: v.customerCode,
-        vehicleType: v.vehicleType, baseRate: Number(v.baseRate), approvalMode: v.approvalMode as ApprovalMode, bidWindowHours: Number(v.bidWindowHours),
+        vehicleTypeCode: v.vehicleTypeCode, baseRate: toRate(v.baseRate)!, approvalMode: v.approvalMode as ApprovalMode, bidWindowHours: Number(v.bidWindowHours),
         appointmentTime: new Date(v.appointmentTime).toISOString(), deliveryTime: new Date(v.deliveryTime).toISOString(),
       })
       onCreated(r.code, r.bids?.length ?? 0)
@@ -91,11 +91,11 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
           <Field id="nr-dest" label="Destination branch" error={errors.destinationBranchCode?.message}>
             <select className={selectClass} {...form.register('destinationBranchCode')}>{opts(activeBranches, 'Choose a branch')}</select>
           </Field>
-          <Field id="nr-type" label="Vehicle type" hint="Vendors that own this type receive a bid." error={errors.vehicleType?.message}>
-            <select className={selectClass} {...form.register('vehicleType')}>{opts(activeTypes, 'Choose a vehicle type')}</select>
+          <Field id="nr-type" label="Vehicle type" hint="Vendors that own this type receive a bid." error={errors.vehicleTypeCode?.message}>
+            <select className={selectClass} {...form.register('vehicleTypeCode')}>{opts(activeTypes, 'Choose a vehicle type')}</select>
           </Field>
           <Field id="nr-rate" label="Base rate (INR)" error={errors.baseRate?.message}>
-            <Input type="number" min="1" inputMode="numeric" {...form.register('baseRate')} />
+            <Input inputMode="decimal" placeholder="e.g. 42000" {...form.register('baseRate')} />
           </Field>
           <Field id="nr-customer" label="Customer" error={errors.customerCode?.message}>
             <select className={selectClass} {...form.register('customerCode')}>{opts(customers.data ?? [], 'Choose a customer')}</select>

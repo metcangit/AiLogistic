@@ -142,9 +142,9 @@ func (s *Service) CheckVehicle(ctx context.Context, carrierCode, vehicleCode, ve
 	return nil
 }
 
-// CheckDriver: the driver belongs to the carrier and is active.
+// CheckDriver: the driver is an active user with role driver who drives for the carrier.
 func (s *Service) CheckDriver(ctx context.Context, carrierCode, driverCode string) error {
-	if !codes.Validate(codes.DRV, driverCode) {
+	if !codes.Validate(codes.USR, driverCode) {
 		return ErrDriverNotEligible
 	}
 	d, err := s.repo.getDriver(ctx, driverCode)
@@ -209,21 +209,6 @@ func (s *Service) CreateVehicle(ctx context.Context, carrierCode string, in Vehi
 	v.Base = basemodel.NewAudit(basemodel.Actor(ctx))
 	out, err := s.repo.createVehicle(ctx, v)
 	return out, wrapConflict("create vehicle", err, "a vehicle with this registration number already exists")
-}
-
-func (s *Service) CreateDriver(ctx context.Context, carrierCode string, in DriverInput) (Driver, error) {
-	if err := s.requireCarrier(ctx, carrierCode); err != nil {
-		return Driver{}, err
-	}
-	name, err := requiredText("name", in.Name, 100)
-	if err != nil {
-		return Driver{}, err
-	}
-	active := true
-	d := Driver{Name: &name, Phone: trimmed(in.Phone), LicenseNumber: trimmed(in.LicenseNumber), CarrierCode: &carrierCode, IsActive: &active}
-	d.Base = basemodel.NewAudit(basemodel.Actor(ctx))
-	out, err := s.repo.createDriver(ctx, d)
-	return out, wrap("create driver", err)
 }
 
 // LinkUser makes a vendor account act for the carrier. The account must be an active vendor.

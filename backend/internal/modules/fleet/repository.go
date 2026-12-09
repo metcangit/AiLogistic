@@ -15,7 +15,7 @@ const (
 	vehicleTypeColumns = "id::text, code, name, description, is_active, created_by, updated_by, created_at, updated_at"
 	carrierColumns     = "id::text, code, name, contact_name, contact_phone, contact_email, address_code, is_active, created_by, updated_by, created_at, updated_at"
 	vehicleColumns     = "id::text, code, registration_number, vehicle_type_code, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
-	driverColumns      = "id::text, code, name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
+	driverColumns      = "id::text, code, full_name, username, email, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
 )
 
 type Repository struct {
@@ -186,8 +186,8 @@ func (r *Repository) createVehicle(ctx context.Context, v Vehicle) (Vehicle, err
 }
 
 func (r *Repository) listDrivers(ctx context.Context, carrierCode string, activeOnly bool) ([]Driver, error) {
-	rows, err := r.db(ctx).Query(ctx, "SELECT "+driverColumns+` FROM drivers
-		WHERE carrier_code = $1 AND (NOT $2 OR is_active) ORDER BY name, code`, carrierCode, activeOnly)
+	rows, err := r.db(ctx).Query(ctx, "SELECT "+driverColumns+` FROM users
+		WHERE role = 'driver' AND carrier_code = $1 AND (NOT $2 OR is_active) ORDER BY full_name, code`, carrierCode, activeOnly)
 	if err != nil {
 		return nil, fmt.Errorf("query drivers: %w", err)
 	}
@@ -195,14 +195,7 @@ func (r *Repository) listDrivers(ctx context.Context, carrierCode string, active
 }
 
 func (r *Repository) getDriver(ctx context.Context, code string) (Driver, error) {
-	return scanDriver(r.db(ctx).QueryRow(ctx, "SELECT "+driverColumns+" FROM drivers WHERE code = $1", code))
-}
-
-func (r *Repository) createDriver(ctx context.Context, d Driver) (Driver, error) {
-	return scanDriver(r.db(ctx).QueryRow(ctx, `
-		INSERT INTO drivers (name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+driverColumns,
-		d.Name, d.Phone, d.LicenseNumber, d.CarrierCode, d.IsActive, d.CreatedBy, d.UpdatedBy, d.CreatedAt, d.UpdatedAt))
+	return scanDriver(r.db(ctx).QueryRow(ctx, "SELECT "+driverColumns+" FROM users WHERE code = $1 AND role = 'driver'", code))
 }
 
 // ---- scanning ----
@@ -229,7 +222,7 @@ func scanVehicle(row pgx.Row) (Vehicle, error) {
 
 func scanDriver(row pgx.Row) (Driver, error) {
 	var d Driver
-	err := row.Scan(&d.ID, &d.Code, &d.Name, &d.Phone, &d.LicenseNumber, &d.CarrierCode, &d.IsActive,
+	err := row.Scan(&d.ID, &d.Code, &d.Name, &d.Username, &d.Email, &d.CarrierCode, &d.IsActive,
 		&d.CreatedBy, &d.UpdatedBy, &d.CreatedAt, &d.UpdatedAt)
 	return d, wrapScan("driver", err, &d.fleetModel)
 }

@@ -32,18 +32,19 @@ type Carrier struct {
 type Vehicle struct {
 	fleetModel
 	RegistrationNumber *string `json:"registrationNumber"`
-	VehicleTypeCode    *string `json:"vehicleType"`
+	VehicleTypeCode    *string `json:"vehicleTypeCode"`
 	CarrierCode        *string `json:"carrierCode"`
 	IsActive           *bool   `json:"isActive"`
 }
 
+// Driver is a user account with role driver; carrierCode says which carrier it drives for.
 type Driver struct {
 	fleetModel
-	Name          *string `json:"name"`
-	Phone         *string `json:"phone"`
-	LicenseNumber *string `json:"licenseNumber"`
-	CarrierCode   *string `json:"carrierCode"`
-	IsActive      *bool   `json:"isActive"`
+	Name        *string `json:"name"`
+	Username    *string `json:"username"`
+	Email       *string `json:"email"`
+	CarrierCode *string `json:"carrierCode"`
+	IsActive    *bool   `json:"isActive"`
 }
 
 // CarrierUser links a vendor account to the carrier it acts for.
@@ -77,11 +78,5 @@ type CarrierInput struct {
 
 type VehicleInput struct {
 	RegistrationNumber string `json:"registrationNumber"`
-	VehicleTypeCode    string `json:"vehicleType"`
-}
-
-type DriverInput struct {
-	Name          string  `json:"name"`
-	Phone         *string `json:"phone"`
-	LicenseNumber *string `json:"licenseNumber"`
+	VehicleTypeCode    string `json:"vehicleTypeCode"`
 }

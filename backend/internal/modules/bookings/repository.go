@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"logistics/internal/shared/money"
 	"strings"
 	"time"
 
@@ -52,7 +53,7 @@ var acceptedLike = func(column string) string {
 // ---- request rows ----
 
 const requestColumns = `code, origin_branch_code, destination_branch_code, customer_code, vehicle_type_code,
-	appointment_time, delivery_time, base_rate::float8, bid_mode, max_bid_responses, approval_mode, bid_expires_at,
+	appointment_time, delivery_time, base_rate, bid_mode, max_bid_responses, approval_mode, bid_expires_at,
 	vehicle_info_due_at, status_name(status_code), version, additional_data, created_by, created_at`
 
 func scanRequest(row pgx.Row) (request, error) {
@@ -110,12 +111,12 @@ func (r *Repository) setRequestStatus(ctx context.Context, code, status, actor s
 // ---- request views (with names and counts for the board) ----
 
 var requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destination_branch_code, dbr.name,
-	r.customer_code, cu.full_name, r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate::float8,
+	r.customer_code, cu.full_name, r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate,
 	r.bid_mode, r.max_bid_responses, r.approval_mode, r.bid_expires_at, r.vehicle_info_due_at, status_name(r.status_code), r.version,
 	r.created_by, r.created_at, r.additional_data,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code)::int,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)::int,
-	(SELECT min(b.rate)::float8 FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)
+	(SELECT min(b.rate) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)
 	FROM booking_requests r
 	LEFT JOIN branches ob ON ob.code = r.origin_branch_code
 	LEFT JOIN branches dbr ON dbr.code = r.destination_branch_code
@@ -126,7 +127,7 @@ func scanRequestView(row pgx.Row) (BookingRequest, error) {
 	var v BookingRequest
 	var bidCount, acceptedCount int
 	err := row.Scan(&v.Code, &v.OriginBranchCode, &v.OriginBranchName, &v.DestinationBranchCode, &v.DestinationBranchName,
-		&v.CustomerCode, &v.CustomerName, &v.VehicleType, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
+		&v.CustomerCode, &v.CustomerName, &v.VehicleTypeCode, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
 		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.BidExpiresAt, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
 		&v.CreatedBy, &v.CreatedAt, &v.AdditionalData, &bidCount, &acceptedCount, &v.BestRate)
 	if err != nil {
@@ -153,8 +154,8 @@ func (r *Repository) listRequests(ctx context.Context, f ListFilter) ([]BookingR
 	case "CLOSED":
 		where = append(where, statusIn("r.status_code", "BOOKING_REQUEST", BRRejected, BRExpired, BRCancelled))
 	}
-	if f.VehicleType != "" {
-		add("r.vehicle_type_code = $%d", f.VehicleType)
+	if f.VehicleTypeCode != "" {
+		add("r.vehicle_type_code = $%d", f.VehicleTypeCode)
 	}
 	if f.Q != "" {
 		args = append(args, "%"+strings.ToLower(f.Q)+"%")
@@ -207,7 +208,7 @@ func (r *Repository) summary(ctx context.Context) (map[string]int, error) {
 // ---- bids ----
 
 const bidColumns = `code, booking_request_code, vendor_code, status_name(status_code), vehicle_code, driver_code, helper_driver_code,
-	rate::float8, rank, response_count, is_approved, approved_by, approved_at, responded_at, version`
+	rate, rank, response_count, is_approved, approved_by, approved_at, responded_at, version`
 
 func scanBid(row pgx.Row) (bid, error) {
 	var b bid
@@ -284,20 +285,20 @@ func (r *Repository) setRanks(ctx context.Context, ranks map[string]*int) error 
 	return nil
 }
 
-const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.name, status_name(b.status_code), b.rate::float8, b.rank,
+const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.name, status_name(b.status_code), b.rate, b.rank,
 	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.vehicle_code, v.registration_number,
-	b.driver_code, d.name, b.helper_driver_code, hd.name, b.version
+	b.driver_code, d.full_name, b.helper_driver_code, hd.full_name, b.version
 	FROM booking_bids b
 	LEFT JOIN carriers c ON c.code = b.vendor_code
 	LEFT JOIN vehicles v ON v.code = b.vehicle_code
-	LEFT JOIN drivers d ON d.code = b.driver_code
-	LEFT JOIN drivers hd ON hd.code = b.helper_driver_code`
+	LEFT JOIN users d ON d.code = b.driver_code
+	LEFT JOIN users hd ON hd.code = b.helper_driver_code`
 
 func scanBidView(row pgx.Row) (Bid, error) {
 	var b Bid
 	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.VendorName, &b.StatusCode, &b.Rate, &b.Rank,
-		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.Vehicle, &b.VehicleNumber,
-		&b.Driver, &b.DriverName, &b.HelperDriver, &b.HelperDriverName, &b.Version)
+		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.VehicleCode, &b.VehicleNumber,
+		&b.DriverCode, &b.DriverName, &b.HelperDriverCode, &b.HelperDriverName, &b.Version)
 	if err != nil {
 		return Bid{}, fmt.Errorf("scan booking bid view: %w", err)
 	}
@@ -335,7 +336,7 @@ func (r *Repository) bidViews(ctx context.Context, requestCode, vendorCode, stat
 
 // ---- responses ----
 
-func (r *Repository) insertResponse(ctx context.Context, bidCode string, sequence int, rate float64, actor string) error {
+func (r *Repository) insertResponse(ctx context.Context, bidCode string, sequence int, rate money.Rate, actor string) error {
 	tx, err := database.Transaction(ctx)
 	if err != nil {
 		return err
@@ -363,7 +364,7 @@ func (r *Repository) setLatestResponseRank(ctx context.Context, bidCode string, 
 }
 
 func (r *Repository) responses(ctx context.Context, bidCode string) ([]BidResponse, error) {
-	rows, err := r.db(ctx).Query(ctx, `SELECT sequence, rate::float8, rank, created_at FROM booking_bid_responses
+	rows, err := r.db(ctx).Query(ctx, `SELECT sequence, rate, rank, created_at FROM booking_bid_responses
 		WHERE booking_bid_code = $1 ORDER BY sequence`, bidCode)
 	if err != nil {
 		return nil, fmt.Errorf("query bid responses: %w", err)
