@@ -1,8 +1,7 @@
 BEGIN;
 
--- Vendors are user accounts that answer booking bids for a carrier.
-ALTER TABLE users DROP CONSTRAINT users_role_valid;
-ALTER TABLE users ADD CONSTRAINT users_role_valid CHECK (role IN ('admin', 'manager', 'dispatcher', 'driver', 'customer', 'vendor'));
+-- The vendor role and users.carrier_code come from 000008_addresses_and_vendor:
+-- a vendor account answers booking bids for the carrier in its carrier_code.
 
 -- Fleet data the booking flow checks against: who can supply which vehicle type,
 -- and which vehicles and drivers a vendor may put on a confirmed booking.
@@ -25,7 +24,7 @@ CREATE UNIQUE INDEX vehicle_types_name_key ON vehicle_types (lower(name));
 CREATE SEQUENCE carriers_code_seq;
 CREATE TABLE carriers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('CRR', 'carriers_code_seq'),
+    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('CAR', 'carriers_code_seq'),
     name TEXT,
     contact_name TEXT,
     contact_phone TEXT,
@@ -36,25 +35,9 @@ CREATE TABLE carriers (
     updated_by TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now(),
-    CONSTRAINT carriers_code_format CHECK (code ~ '^CRR-[0-9]{6,}$')
+    CONSTRAINT carriers_code_format CHECK (code ~ '^CAR-[0-9]{6,}$')
 );
 CREATE UNIQUE INDEX carriers_name_key ON carriers (lower(name));
-
--- Links a vendor user account to the carrier it acts for. One carrier per user.
-CREATE SEQUENCE carrier_users_code_seq;
-CREATE TABLE carrier_users (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('CRU', 'carrier_users_code_seq'),
-    carrier_code TEXT,
-    user_code TEXT,
-    created_by TEXT,
-    updated_by TEXT,
-    created_at TIMESTAMPTZ DEFAULT now(),
-    updated_at TIMESTAMPTZ DEFAULT now(),
-    CONSTRAINT carrier_users_code_format CHECK (code ~ '^CRU-[0-9]{6,}$')
-);
-CREATE UNIQUE INDEX carrier_users_user_key ON carrier_users (user_code);
-CREATE INDEX carrier_users_carrier_idx ON carrier_users (carrier_code);
 
 CREATE SEQUENCE vehicles_code_seq;
 CREATE TABLE vehicles (
@@ -112,7 +95,6 @@ CREATE INDEX vehicle_capacities_carrier_type_idx ON vehicle_capacities (carrier_
 
 CREATE TRIGGER vehicle_types_code_immutable BEFORE UPDATE ON vehicle_types FOR EACH ROW EXECUTE FUNCTION reject_code_change();
 CREATE TRIGGER carriers_code_immutable BEFORE UPDATE ON carriers FOR EACH ROW EXECUTE FUNCTION reject_code_change();
-CREATE TRIGGER carrier_users_code_immutable BEFORE UPDATE ON carrier_users FOR EACH ROW EXECUTE FUNCTION reject_code_change();
 CREATE TRIGGER vehicles_code_immutable BEFORE UPDATE ON vehicles FOR EACH ROW EXECUTE FUNCTION reject_code_change();
 CREATE TRIGGER drivers_code_immutable BEFORE UPDATE ON drivers FOR EACH ROW EXECUTE FUNCTION reject_code_change();
 CREATE TRIGGER vehicle_capacities_code_immutable BEFORE UPDATE ON vehicle_capacities FOR EACH ROW EXECUTE FUNCTION reject_code_change();

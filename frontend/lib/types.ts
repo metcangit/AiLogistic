@@ -89,6 +89,8 @@ export interface ManagedUser extends Audit {
   role: Role
   is_active: boolean
   city_code?: string | null
+  /** The carrier a vendor account answers bids for. */
+  carrierCode?: string | null
 }
 
 export interface UserPage {
@@ -99,7 +101,7 @@ export interface UserPage {
 }
 
 /** Fields can be left out but never null. */
-export type CreateUserInput = { username: string; email: string; password: string; full_name: string; role: Role }
+export type CreateUserInput = { username: string; email: string; password: string; full_name: string; role: Role; carrierCode?: string }
 export type UpdateUserInput = Partial<CreateUserInput & { is_active: boolean }>
 
 /** GET /users/{code}/branches */

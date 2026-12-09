@@ -14,8 +14,9 @@ import { Field } from './ui/field'
 import { Alert } from './ui/alert'
 import { SwitchField } from './ui/switch-field'
 import { saveErrorMessage } from './query-state'
+import { useCarriers } from '@/hooks/use-fleet'
 
-const FIELDS = ['full_name', 'username', 'email', 'role', 'password', 'is_active'] as const
+const FIELDS = ['full_name', 'username', 'email', 'role', 'password', 'is_active', 'carrierCode'] as const
 type FieldName = (typeof FIELDS)[number]
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
@@ -35,7 +36,10 @@ function makeSchema(creating: boolean) {
       .refine((p) => p === '' || p.length >= 10, 'Use at least 10 characters')
       .refine((p) => bytes(p) <= 72, 'Keep the password under 72 bytes'),
     is_active: z.boolean(),
+    carrierCode: z.string(),
   })
+    // A vendor answers bids for one carrier, and the API requires it.
+    .refine((v) => v.role !== 'vendor' || v.carrierCode !== '', { path: ['carrierCode'], message: 'Choose the carrier this vendor works for' })
 }
 type Values = z.infer<ReturnType<typeof makeSchema>>
 
@@ -64,20 +68,26 @@ export function UserForm({
       role: user?.role ?? 'customer',
       password: '',
       is_active: user?.is_active ?? true,
+      carrierCode: user?.carrierCode ?? '',
     },
   })
+  const vendor = form.watch('role') === 'vendor'
+  const carriers = useCarriers(vendor)
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
   const roles = ROLES.filter((r) => canAssignRole(actorRole, r) || r === user?.role)
 
   async function submit(values: Values) {
     const clean = { ...values, full_name: values.full_name.trim(), username: values.username.trim(), email: values.email.trim() }
     try {
+      const { carrierCode, ...rest } = clean
       if (creating) {
-        const { is_active: _ignored, ...input } = clean
-        await onSubmit(input)
+        const { is_active: _ignored, ...input } = rest
+        await onSubmit(vendor ? { ...input, carrierCode } : input)
       } else {
-        const input: UpdateUserInput = changedOnly(clean, dirtyFields)
+        const input: UpdateUserInput = changedOnly(rest, dirtyFields)
         if (!input.password) delete input.password
+        // Send the carrier with a change to it, or with a change of role to vendor.
+        if (vendor && (dirtyFields.carrierCode || dirtyFields.role)) input.carrierCode = carrierCode
         await onSubmit(input)
       }
       form.reset({ ...values, password: '' })
@@ -134,6 +144,19 @@ export function UserForm({
           <Input type="password" autoComplete="new-password" {...form.register('password')} />
         </Field>
       </div>
+      {vendor && (
+        <Field id="user-carrier" label="Carrier" hint="The vendor answers booking bids for this carrier." error={errors.carrierCode?.message}>
+          <select
+            className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            {...form.register('carrierCode')}
+          >
+            <option value="">Choose a carrier</option>
+            {(carriers.data ?? []).filter((c) => c.isActive !== false || c.code === user?.carrierCode).map((c) => (
+              <option key={c.code} value={c.code}>{c.name}</option>
+            ))}
+          </select>
+        </Field>
+      )}
       {!creating && (
         <SwitchField
           id="user-active"

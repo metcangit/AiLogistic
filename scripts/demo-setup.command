@@ -48,6 +48,13 @@ done
 set -a; source .env; set +a
 
 step "Creating tables"
+# A demo database built before the merge has our old 000008/000009 (carrier_users exists, no addresses).
+# Its version numbers now mean different migrations, so rebuild it from scratch; demo data is re-seeded below.
+PSQL="docker compose -f deploy/docker/docker-compose.yml exec -T postgres psql -U logistics -d logistics -tAc"
+if [ "$($PSQL "SELECT to_regclass('public.carrier_users') IS NOT NULL AND to_regclass('public.addresses') IS NULL" 2>/dev/null | tr -d '[:space:]')" = "t" ]; then
+  echo "Demo database uses the old migration numbers; rebuilding it"
+  $PSQL "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null || fail "could not reset the demo database"
+fi
 make migrate-up || fail "migrations failed"
 
 step "Admin and demo data"

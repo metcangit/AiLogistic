@@ -49,7 +49,9 @@ func run() int {
 
 	sessions := auth.NewRepository(pool)
 	accounts := users.NewRepository(pool, sessions)
-	usersService := users.NewService(accounts, users.PendingCarrierChecker{})
+	// The carriers module is available, so vendor accounts must belong to an active carrier.
+	fleetService := fleet.NewService(fleet.NewRepository(pool))
+	usersService := users.NewService(accounts, fleetService)
 	locationsService := locations.NewService(locations.NewRepository(pool))
 	addressService := addresses.NewService(addresses.NewRepository(pool), locationsService)
 	locationsService.SetAddressChecker(addressService)
@@ -69,7 +71,6 @@ func run() int {
 	statusesHandler := statuses.NewHandler(statuses.NewService(statuses.NewRepository(pool)), logger, protected)
 	assignmentsHandler := userbranches.NewHandler(assignments, logger, protected)
 
-	fleetService := fleet.NewService(fleet.NewRepository(pool))
 	bookingService := bookings.NewService(bookings.NewRepository(pool), fleetService, locationsService, bookings.Config{
 		BidMode: cfg.Bid.BidMode, MaxBidResponses: cfg.Bid.MaxBidResponses,
 		DefaultBidWindowHours: cfg.Bid.DefaultBidWindowHours, VehicleInfoHours: cfg.Bid.VehicleInfoHours,

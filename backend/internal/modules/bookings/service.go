@@ -53,10 +53,6 @@ func NewService(repo *Repository, fleetPort FleetPort, branches BranchPort, cfg 
 
 func (s *Service) Config() Config { return s.cfg }
 
-func (s *Service) Statuses(ctx context.Context, typ string) ([]Status, error) {
-	return s.repo.statuses(ctx, typ)
-}
-
 func (s *Service) Customers(ctx context.Context) ([]Customer, error) { return s.repo.customers(ctx) }
 
 // ---- dispatcher: requests ----
@@ -309,7 +305,7 @@ func (s *Service) Responses(ctx context.Context, code string) ([]BidResponse, er
 }
 
 func (s *Service) visibleBid(ctx context.Context, code string) (Bid, error) {
-	if !codes.Validate(codes.BKB, code) {
+	if !codes.Validate(codes.BID, code) {
 		return Bid{}, errNotFound
 	}
 	b, err := s.repo.bidView(ctx, code)
@@ -527,7 +523,7 @@ func (s *Service) Approve(ctx context.Context, code, remarks string) (BidActionR
 	var result BidActionResult
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
 		peek, err := s.repo.getBid(ctx, code, false)
-		if isNoRows(err) || !codes.Validate(codes.BKB, code) {
+		if isNoRows(err) || !codes.Validate(codes.BID, code) {
 			return errNotFound
 		}
 		if err != nil {
@@ -674,7 +670,7 @@ func (s *Service) lockRequest(ctx context.Context, code string) (request, error)
 
 // lockBidForVendor locks the request first, then the bid, and checks the bid is the vendor's.
 func (s *Service) lockBidForVendor(ctx context.Context, code, carrier string) (request, bid, error) {
-	if !codes.Validate(codes.BKB, code) {
+	if !codes.Validate(codes.BID, code) {
 		return request{}, bid{}, errNotFound
 	}
 	peek, err := s.repo.getBid(ctx, code, false)
@@ -754,7 +750,7 @@ func (s *Service) actionResult(ctx context.Context, code string, base BidActionR
 }
 
 func (s *Service) vendorCarrier(ctx context.Context, user middleware.AuthUser) (string, error) {
-	if !rbac.Can(user.Role, rbac.BidsRespond) {
+	if !rbac.Can(user.Role, rbac.BidsRespondOwn) {
 		return "", errForbidden
 	}
 	carrier, err := s.fleet.VendorCarrierCode(ctx, user.Code)

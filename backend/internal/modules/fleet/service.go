@@ -44,7 +44,7 @@ func (s *Service) ListCarriers(ctx context.Context) ([]Carrier, error) {
 }
 
 func (s *Service) GetCarrier(ctx context.Context, code string) (CarrierDetail, error) {
-	if !codes.Validate(codes.CRR, code) {
+	if !codes.Validate(codes.CAR, code) {
 		return CarrierDetail{}, invalid("code must be a carrier code")
 	}
 	var out CarrierDetail
@@ -249,21 +249,13 @@ func (s *Service) LinkUser(ctx context.Context, carrierCode, userCode string) er
 	}))
 }
 
-func (s *Service) UnlinkUser(ctx context.Context, carrierCode, userCode string) error {
-	if !codes.Validate(codes.CRR, carrierCode) || !codes.Validate(codes.USR, userCode) {
-		return invalid("carrier and user codes are required")
-	}
-	return wrap("unlink carrier user", s.repo.inTx(ctx, func(ctx context.Context) error {
-		removed, err := s.repo.unlinkUser(ctx, carrierCode, userCode)
-		if err == nil && !removed {
-			return apperrors.ErrNotFound
-		}
-		return err
-	}))
+// CarrierIsActive lets the users module check a vendor's carrier (users.CarrierChecker).
+func (s *Service) CarrierIsActive(ctx context.Context, code string) (bool, error) {
+	return s.repo.carrierActive(ctx, code)
 }
 
 func (s *Service) requireCarrier(ctx context.Context, code string) error {
-	if !codes.Validate(codes.CRR, code) {
+	if !codes.Validate(codes.CAR, code) {
 		return invalid("code must be a carrier code")
 	}
 	c, err := s.repo.getCarrier(ctx, code)

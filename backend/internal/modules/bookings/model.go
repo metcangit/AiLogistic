@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Status keys from the contract. The statuses table holds their names and colours.
+// Status names from the API contract. Each is a row of the statuses table (name = key, description = label).
 const (
 	BRPendingBID         = "BR_PENDING_BID"
 	BRPendingApproval    = "BR_PENDING_APPROVAL"
@@ -40,13 +40,6 @@ type Config struct {
 	DefaultBidWindowHours int      `json:"defaultBidWindowHours"`
 	ApprovalModes         []string `json:"approvalModes"`
 	VehicleInfoHours      int      `json:"vehicleInfoHours"`
-}
-
-type Status struct {
-	Code string  `json:"code"`
-	Name *string `json:"name"`
-	Type *string `json:"type"`
-	Tone *string `json:"tone"`
 }
 
 // request is a booking_requests row.

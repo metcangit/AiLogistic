@@ -3,6 +3,8 @@ package bookings
 import (
 	"slices"
 	"testing"
+
+	"logistics/internal/modules/statuses"
 )
 
 // Every pair of statuses: allowed exactly when the contract's transition tables list it.
@@ -50,4 +52,19 @@ func TestINR(t *testing.T) {
 			t.Errorf("inr(%v) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// The statuses module publishes the same lifecycles; both must agree on every pair.
+func TestStateMachineMatchesStatusesModule(t *testing.T) {
+	check := func(statusType string, all []string, can func(string, string) bool) {
+		for _, from := range all {
+			for _, to := range all {
+				if got, want := statuses.CanTransition(statusType, from, to), can(from, to); got != want {
+					t.Errorf("%s %s -> %s: statuses module %t, booking state machine %t", statusType, from, to, got, want)
+				}
+			}
+		}
+	}
+	check(statuses.TypeBookingRequest, []string{BRPendingBID, BRPendingApproval, BRVehicleInfoPending, BRConfirmed, BRRejected, BRExpired, BRCancelled}, canMoveRequest)
+	check(statuses.TypeBookingBid, []string{BBPending, BBAccepted, BBApproved, BBConfirmed, BBRejected, BBExpired, BBCancelled}, canMoveBid)
 }

@@ -85,11 +85,6 @@ func (h *Handler) linkUser(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusNoContent, nil, err)
 }
 
-func (h *Handler) unlinkUser(w http.ResponseWriter, r *http.Request) {
-	err := h.service.UnlinkUser(r.Context(), chi.URLParam(r, "code"), chi.URLParam(r, "userCode"))
-	h.respond(w, r, http.StatusNoContent, nil, err)
-}
-
 func (h *Handler) myCarrier(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.AuthUserFromContext(r.Context())
 	out, err := h.service.MyCarrier(r.Context(), user.Code)

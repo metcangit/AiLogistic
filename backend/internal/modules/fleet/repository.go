@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -97,18 +98,35 @@ func (r *Repository) eligibleCarriers(ctx context.Context, vehicleTypeCode strin
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Carrier, error) { return scanCarrier(row) })
 }
 
-// ---- carrier users ----
+// ---- vendor accounts (users.carrier_code) ----
 
 func (r *Repository) carrierForUser(ctx context.Context, userCode string) (Carrier, error) {
 	return scanCarrier(r.db(ctx).QueryRow(ctx, "SELECT "+prefixed("c", carrierColumns)+`
-		FROM carrier_users cu JOIN carriers c ON c.code = cu.carrier_code WHERE cu.user_code = $1`, userCode))
+		FROM users u JOIN carriers c ON c.code = u.carrier_code WHERE u.code = $1 AND u.role = 'vendor'`, userCode))
+}
+
+// carrierActive locks the carrier row for the caller's transaction, when there is one.
+func (r *Repository) carrierActive(ctx context.Context, code string) (bool, error) {
+	query := "SELECT COALESCE(is_active, false) FROM carriers WHERE code = $1"
+	if _, err := database.Transaction(ctx); err == nil {
+		query += " FOR SHARE"
+	}
+	var active bool
+	err := r.db(ctx).QueryRow(ctx, query, code).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read carrier: %w", err)
+	}
+	return active, nil
 }
 
 func (r *Repository) carrierUsers(ctx context.Context, carrierCode string) ([]CarrierUser, error) {
 	rows, err := r.db(ctx).Query(ctx, `
-		SELECT cu.code, cu.carrier_code, cu.user_code, u.username, u.full_name, cu.created_at
-		FROM carrier_users cu LEFT JOIN users u ON u.code = cu.user_code
-		WHERE cu.carrier_code = $1 ORDER BY cu.created_at, cu.code`, carrierCode)
+		SELECT u.code, u.carrier_code, u.code, u.username, u.full_name, u.created_at
+		FROM users u WHERE u.carrier_code = $1 AND u.role = 'vendor'
+		ORDER BY u.created_at, u.code`, carrierCode)
 	if err != nil {
 		return nil, fmt.Errorf("query carrier users: %w", err)
 	}
@@ -136,27 +154,12 @@ func (r *Repository) linkUser(ctx context.Context, carrierCode, userCode, actor 
 	if err != nil {
 		return err
 	}
-	// Moving a vendor to another carrier replaces the link.
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO carrier_users (carrier_code, user_code, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, NULLIF($3, ''), NULLIF($3, ''), statement_timestamp(), statement_timestamp())
-		ON CONFLICT (user_code) DO UPDATE SET carrier_code = EXCLUDED.carrier_code,
-			updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`, carrierCode, userCode, actor); err != nil {
+	// Linking moves the vendor to this carrier; a vendor always belongs to exactly one.
+	if _, err := tx.Exec(ctx, `UPDATE users SET carrier_code = $1, updated_by = NULLIF($3, ''), updated_at = statement_timestamp()
+		WHERE code = $2`, carrierCode, userCode, actor); err != nil {
 		return fmt.Errorf("link carrier user: %w", err)
 	}
 	return nil
-}
-
-func (r *Repository) unlinkUser(ctx context.Context, carrierCode, userCode string) (bool, error) {
-	tx, err := database.Transaction(ctx)
-	if err != nil {
-		return false, err
-	}
-	tag, err := tx.Exec(ctx, "DELETE FROM carrier_users WHERE carrier_code = $1 AND user_code = $2", carrierCode, userCode)
-	if err != nil {
-		return false, fmt.Errorf("unlink carrier user: %w", err)
-	}
-	return tag.RowsAffected() > 0, nil
 }
 
 // ---- vehicles and drivers ----

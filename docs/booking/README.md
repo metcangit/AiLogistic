@@ -7,7 +7,9 @@ The API contract is in `Booking-Bid-API-and-Frontend-Contract.pdf` in this folde
 ## Where the code is
 
 - API: `backend/internal/modules/bookings` (requests, bids, state machine, expiry job) and `backend/internal/modules/fleet` (vehicle types, carriers, vehicles, drivers, vendor accounts).
-- Tables: migrations `000008_fleet` and `000009_bookings`.
+- Tables: migrations `000010_fleet` and `000011_bookings`. They build on `000008_addresses_and_vendor` (vendor role, `users.carrier_code`) and `000009_statuses` (the shared statuses table).
+- Statuses: booking rows store a status's `STS-…` code, as in the database design. The API and the dashboard use the contract's names (`BR_PENDING_BID`, `BB_ACCEPTED`, …), which are the `name` column; `description` holds the label. In SQL, `status_code_of(name)` and `status_name(code)` translate between them.
+- Vendors: a vendor is a user with role `vendor` and a `carrier_code`; creating one requires an active carrier. Bids are addressed to the carrier, so any of its vendor accounts can answer.
 - Screens: `frontend/app/(app)/bookings` (dispatcher board), `frontend/app/(app)/my-bids` (vendor inbox), `frontend/app/(app)/carriers` (fleet admin).
 
 ## Run the demo locally
@@ -50,7 +52,7 @@ A 3-minute recording of this walkthrough, followed by the admin screens (carrier
 ## Where this differs from the contract
 
 - Validation errors return `400 VALIDATION_ERROR` with field messages in `error.details`, the same as the rest of the API, rather than `422 VALIDATION_FAILED`.
-- Codes follow the repo convention: `BKR-000001` for requests and `BKB-000001` for bids.
+- Codes use the prefixes in CLAUDE.md: `CAR` carriers, `BKR` requests, `BID` bids, `BBR` rate responses, `BHS` history. Drivers are still a carrier-owned `drivers` table (`DRV`); CLAUDE.md plans drivers as users with role `driver`.
 - Booking requests are not scoped to the dispatcher's branches yet.
 - There is no `/internal/demo/reset`; use `make seed-demo` with `DEMO_RESET=true`.
 

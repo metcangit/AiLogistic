@@ -85,8 +85,9 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 		v2 := one("INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code) VALUES ($1, $2, $3) RETURNING code", fmt.Sprintf("T%d-%s-B", i, f.tag), f.reefer, c)
 		d1 := one("INSERT INTO drivers (name, carrier_code) VALUES ('Driver A', $1) RETURNING code", c)
 		d2 := one("INSERT INTO drivers (name, carrier_code) VALUES ('Driver B', $1) RETURNING code", c)
-		u := user(rbac.RoleVendor, fmt.Sprintf("Vendor%d", i))
-		one("INSERT INTO carrier_users (carrier_code, user_code) VALUES ($1, $2) RETURNING code", c, u)
+		name := fmt.Sprintf("Vendor%d", i)
+		u := one(`INSERT INTO users (email, password_hash, full_name, role, username, is_active, carrier_code) VALUES ($1, 'x', $2, $3, $4, true, $5) RETURNING code`,
+			strings.ToLower(name)+"@"+f.tag+".invalid", name, rbac.RoleVendor, strings.ToLower(name)+"-"+f.tag, c)
 		f.carriers, f.vendors = append(f.carriers, c), append(f.vendors, u)
 		f.vehicles, f.drivers = append(f.vehicles, []string{v1, v2}), append(f.drivers, []string{d1, d2})
 	}
@@ -99,7 +100,7 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 			`DELETE FROM booking_requests WHERE code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,
 			`DELETE FROM booking_bids WHERE vendor_code = ANY($1)`,
 			`DELETE FROM vehicles WHERE carrier_code = ANY($1)`, `DELETE FROM drivers WHERE carrier_code = ANY($1)`,
-			`DELETE FROM carrier_users WHERE carrier_code = ANY($1)`, `DELETE FROM carriers WHERE code = ANY($1)`,
+			`DELETE FROM carriers WHERE code = ANY($1)`,
 		} {
 			if _, err := pool.Exec(ctx, q, f.carriers); err != nil {
 				t.Error("cleanup:", err)

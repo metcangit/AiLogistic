@@ -18,6 +18,7 @@ import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Alert } from '@/components/ui/alert'
 import { LoadingRows, QueryError, saveErrorMessage } from '@/components/query-state'
 import { UserForm } from '@/components/user-form'
+import { useCarriers } from '@/hooks/use-fleet'
 import { AuditCard, DetailList } from '@/components/detail'
 
 const selectClass =
@@ -28,6 +29,7 @@ export default function UserPage() {
   const { user: me } = useAuth()
   const target = useUser(code)
   const update = useUpdateUser(code)
+  const carriers = useCarriers(can(me?.role, 'carriers:read'))
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
 
@@ -43,6 +45,7 @@ export default function UserPage() {
 
   const u = target.data
   const isSelf = me?.code === u.code
+  const carrierName = (c: string) => carriers.data?.find((x) => x.code === c)?.name ?? c
   // Only admins can change admins (users/policy.go).
   const canEdit = !!me && can(me.role, 'users:update') && (u.role !== 'admin' || me.role === 'admin')
 
@@ -88,6 +91,9 @@ export default function UserPage() {
                     ['Username', u.username],
                     ['Email', u.email],
                     ['Role', ROLE_LABEL[u.role] ?? u.role],
+                    ...(u.role === 'vendor'
+                      ? [['Carrier', u.carrierCode ? <Link key="c" href={`/carriers/${u.carrierCode}`} className="text-primary hover:underline">{carrierName(u.carrierCode)}</Link> : '—'] as [string, React.ReactNode]]
+                      : []),
                     ['Status', u.is_active ? 'Active' : 'Inactive'],
                   ]}
                 />

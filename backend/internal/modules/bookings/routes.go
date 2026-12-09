@@ -13,7 +13,7 @@ import (
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	protected := r.With(h.authenticate)
 	protected.Get("/config/bid", h.config)
-	protected.Get("/statuses", h.statuses)
+	// Status labels: GET /statuses belongs to the statuses module (statuses:read).
 
 	read := protected.With(middleware.RequirePermission(rbac.BookingsRead))
 	read.Get("/booking-requests", h.listRequests)
@@ -33,7 +33,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	bids.Get("/booking-bids/{code}", h.getBid)
 	bids.Get("/booking-bids/{code}/responses", h.responses)
 
-	vendor := protected.With(middleware.RequirePermission(rbac.BidsRespond))
+	vendor := protected.With(middleware.RequirePermission(rbac.BidsRespondOwn))
 	vendor.Patch("/booking-bids/{code}/status", h.idempotent(h.updateStatus))
 	vendor.Patch("/booking-bids/{code}/rate", h.idempotent(h.updateRate))
 	vendor.Put("/booking-bids/{code}/vehicle-details", h.idempotent(h.vehicleDetails))

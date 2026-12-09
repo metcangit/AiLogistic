@@ -3,17 +3,15 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { ApiError } from '@/lib/api'
-import { CLOSED_REQUEST, inr, isBidding, MODE_LABEL, timeLeft, when, type Bid, type BookingRequest } from '@/lib/bookings'
-import { useStatuses } from '@/hooks/use-bookings'
+import { CLOSED_REQUEST, inr, isBidding, MODE_LABEL, STATUS, timeLeft, when, type Bid, type BookingRequest } from '@/lib/bookings'
 import { cn } from '@/lib/utils'
 
-/** Status name and colour come from GET /statuses, so a new status needs no frontend release. */
+/** The contract's statuses are fixed, so their labels and colours live here (lib/bookings STATUS). */
 export function StatusPill({ code, className }: { code?: string | null; className?: string }) {
-  const { data } = useStatuses()
-  const s = data?.find((x) => x.code === code)
+  const s = code ? STATUS[code] : undefined
   return (
     <span className={cn('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', `tone-${s?.tone ?? 'mute'}`, className)}>
-      {s?.name ?? code ?? '-'}
+      {s?.label ?? code ?? '-'}
     </span>
   )
 }

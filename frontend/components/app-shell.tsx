@@ -12,7 +12,7 @@ import { Logo } from './logo'
 const NAV = [
   { href: '/bookings', label: 'Bookings', icon: Truck, permission: 'bookings:read' },
   { href: '/my-bids', label: 'My bids', icon: Gavel, permission: 'bids:read_own', unless: 'bookings:read' },
-  { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'fleet:read' },
+  { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'carriers:read' },
   { href: '/cities', label: 'Cities', icon: Map, permission: 'locations:read' },
   { href: '/branches', label: 'Branches', icon: Building2, permission: 'locations:read' },
   { href: '/users', label: 'Users', icon: Users, permission: 'users:read' },

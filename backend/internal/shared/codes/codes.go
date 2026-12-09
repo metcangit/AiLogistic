@@ -5,50 +5,36 @@ import (
 	"strings"
 )
 
+// Prefixes for every table's code, as listed in CLAUDE.md.
 const (
-	USR = "USR"
-	RTK = "RTK"
-	CTY = "CTY"
-	BRN = "BRN"
-	UBR = "UBR"
-	VTY = "VTY"
-	CRR = "CRR"
-	CRU = "CRU"
-	VEH = "VEH"
-	DRV = "DRV"
-	BKR = "BKR"
-	BKB = "BKB"
-	BBR = "BBR"
-	BKH = "BKH"
-	STS = "STS"
-	ADR = "ADR"
-	CAR = "CAR"
-	VTY = "VTY"
-	VEH = "VEH"
-	VCP = "VCP"
-	BKR = "BKR"
-	BID = "BID"
-	BBR = "BBR"
-	BCR = "BCR"
-	BHS = "BHS"
+	USR = "USR" // users
+	RTK = "RTK" // refresh_tokens
+	CTY = "CTY" // cities
+	BRN = "BRN" // branches
+	UBR = "UBR" // user_branches
+	ADR = "ADR" // addresses
+	STS = "STS" // statuses
+	CAR = "CAR" // carriers
+	VTY = "VTY" // vehicle_types
+	VEH = "VEH" // vehicles
+	VCP = "VCP" // vehicle_capacities
+	DRV = "DRV" // drivers (carrier drivers; see docs/booking/README.md)
+	BKR = "BKR" // booking_requests
+	BID = "BID" // booking_bids
+	BBR = "BBR" // booking_bid_responses
+	BCR = "BCR" // booking_change_requests
+	BHS = "BHS" // booking_histories
+	IDK = "IDK" // idempotency_keys
 )
 
-var patterns = map[string]*regexp.Regexp{
-	USR: regexp.MustCompile(`^` + USR + `-[0-9]{6,}$`),
-	RTK: regexp.MustCompile(`^` + RTK + `-[0-9]{6,}$`),
-	CTY: regexp.MustCompile(`^` + CTY + `-[0-9]{6,}$`),
-	BRN: regexp.MustCompile(`^` + BRN + `-[0-9]{6,}$`),
-	UBR: regexp.MustCompile(`^` + UBR + `-[0-9]{6,}$`),
-	VTY: regexp.MustCompile(`^` + VTY + `-[0-9]{6,}$`),
-	CRR: regexp.MustCompile(`^` + CRR + `-[0-9]{6,}$`),
-	CRU: regexp.MustCompile(`^` + CRU + `-[0-9]{6,}$`),
-	VEH: regexp.MustCompile(`^` + VEH + `-[0-9]{6,}$`),
-	DRV: regexp.MustCompile(`^` + DRV + `-[0-9]{6,}$`),
-	BKR: regexp.MustCompile(`^` + BKR + `-[0-9]{6,}$`),
-	BKB: regexp.MustCompile(`^` + BKB + `-[0-9]{6,}$`),
-	BBR: regexp.MustCompile(`^` + BBR + `-[0-9]{6,}$`),
-	BKH: regexp.MustCompile(`^` + BKH + `-[0-9]{6,}$`),
+var prefixes = map[string]struct{}{
+	USR: {}, RTK: {}, CTY: {}, BRN: {}, UBR: {}, ADR: {}, STS: {},
+	CAR: {}, VTY: {}, VEH: {}, VCP: {}, DRV: {},
+	BKR: {}, BID: {}, BBR: {}, BCR: {}, BHS: {}, IDK: {},
 }
+
+// digits accepts ASCII digits only, at least six of them.
+var digits = regexp.MustCompile(`^[0-9]{6,}$`)
 
 // Validate reports whether code has the given known prefix and at least six digits.
 func Validate(prefix, code string) bool {

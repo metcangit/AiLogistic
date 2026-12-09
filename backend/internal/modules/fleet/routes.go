@@ -12,20 +12,20 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	// Vehicle types feed the new-request form and the vendor's vehicle picker.
 	protected.Get("/vehicle-types", h.listVehicleTypes)
 
-	vendor := protected.With(middleware.RequirePermission(rbac.BidsRespond))
+	vendor := protected.With(middleware.RequirePermission(rbac.VehiclesReadOwnCarrier))
 	vendor.Get("/carriers/me", h.myCarrier)
 	vendor.Get("/carriers/me/vehicles", h.myVehicles)
 	vendor.Get("/carriers/me/drivers", h.myDrivers)
 
-	read := protected.With(middleware.RequirePermission(rbac.FleetRead))
+	read := protected.With(middleware.RequirePermission(rbac.CarriersRead))
 	read.Get("/carriers", h.listCarriers)
 	read.Get("/carriers/{code}", h.getCarrier)
 
-	manage := protected.With(middleware.RequirePermission(rbac.FleetManage))
-	manage.Post("/vehicle-types", h.createVehicleType)
-	manage.Post("/carriers", h.createCarrier)
-	manage.Post("/carriers/{code}/vehicles", h.createVehicle)
+	protected.With(middleware.RequirePermission(rbac.VehicleTypesCreate)).Post("/vehicle-types", h.createVehicleType)
+	protected.With(middleware.RequirePermission(rbac.CarriersCreate)).Post("/carriers", h.createCarrier)
+	protected.With(middleware.RequirePermission(rbac.VehiclesCreate)).Post("/carriers/{code}/vehicles", h.createVehicle)
+	manage := protected.With(middleware.RequirePermission(rbac.CarriersUpdate))
 	manage.Post("/carriers/{code}/drivers", h.createDriver)
+	// Linking sets the vendor's users.carrier_code; a vendor moves by being linked to another carrier.
 	manage.Put("/carriers/{code}/users/{userCode}", h.linkUser)
-	manage.Delete("/carriers/{code}/users/{userCode}", h.unlinkUser)
 }

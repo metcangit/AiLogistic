@@ -5,17 +5,21 @@ import (
 	"strings"
 )
 
+// transitions are the API contract's lifecycles (docs/booking). The booking module's state
+// machine enforces them; bookings/statemachine_test.go checks the two stay identical.
 var transitions = map[string]map[string][]string{
 	TypeBookingRequest: {
-		"DRAFT":   {"OPEN"},
-		"OPEN":    {"AWARDED", "CANCELLED"},
-		"AWARDED": {"COMPLETED"},
+		"BR_PENDING_BID":          {"BR_PENDING_APPROVAL", "BR_EXPIRED", "BR_CANCELLED"},
+		"BR_PENDING_APPROVAL":     {"BR_VEHICLE_INFO_PENDING", "BR_REJECTED", "BR_EXPIRED", "BR_CANCELLED"},
+		"BR_VEHICLE_INFO_PENDING": {"BR_CONFIRMED", "BR_CANCELLED"},
 	},
 	TypeBookingBid: {
-		"SUBMITTED": {"ACCEPTED", "REJECTED", "WITHDRAWN"},
+		"BB_PENDING":  {"BB_ACCEPTED", "BB_REJECTED", "BB_EXPIRED", "BB_CANCELLED"},
+		"BB_ACCEPTED": {"BB_APPROVED", "BB_REJECTED", "BB_CANCELLED"},
+		"BB_APPROVED": {"BB_CONFIRMED", "BB_CANCELLED"},
 	},
 	TypeBookingChangeRequest: {
-		"PENDING": {"APPROVED", "REJECTED"},
+		"BCR_PENDING": {"BCR_APPROVED", "BCR_REJECTED"},
 	},
 }
 

@@ -13,7 +13,6 @@ const (
 	RoleDriver     = "driver"
 	RoleCustomer   = "customer"
 	RoleVendor     = "vendor"
-	RoleVendor     = "vendor"
 
 	LocationsRead       = "locations:read"
 	LocationsCreate     = "locations:create"
@@ -39,6 +38,20 @@ const (
 	ChangesAll      = "changes:*"
 	HistoryRead     = "history:read"
 
+	// Fleet: carriers, their vehicles and drivers, and vehicle types.
+	CarriersRead       = "carriers:read"
+	CarriersCreate     = "carriers:create"
+	CarriersUpdate     = "carriers:update"
+	VehiclesCreate     = "vehicles:create"
+	VehicleTypesCreate = "vehicle_types:create"
+
+	// Booking bid flow: staff create, approve and cancel requests; a vendor answers its own carrier's bids.
+	BookingsRead    = "bookings:read"
+	BookingsCreate  = "bookings:create"
+	BookingsApprove = "bookings:approve"
+	BookingsCancel  = "bookings:cancel"
+	BookingsRunJobs = "bookings:run_jobs"
+
 	BookingsReadOwn        = "bookings:read_own"
 	BookingsCreateOwn      = "bookings:create_own"
 	BookingsReadOpen       = "bookings:read_open"
@@ -46,36 +59,24 @@ const (
 	BidsReadOwn            = "bids:read_own"
 	BidsRespondOwn         = "bids:respond_own"
 	VehiclesReadOwnCarrier = "vehicles:read_own_carrier"
-
-	// Booking bid flow: the dispatcher side creates, approves and cancels; a vendor answers its own bids.
-	BookingsRead    = "bookings:read"
-	BookingsCreate  = "bookings:create"
-	BookingsApprove = "bookings:approve"
-	BookingsCancel  = "bookings:cancel"
-	BookingsRunJobs = "bookings:run_jobs"
-	BidsReadOwn     = "bids:read_own"
-	BidsRespond     = "bids:respond"
-	FleetRead       = "fleet:read"
-	FleetManage     = "fleet:manage"
 )
 
 var grantsByRole = map[string][]string{
 	RoleAdmin: {"*"},
-	RoleManager: {UsersCreate, UsersRead, UsersUpdate, "shipments:*", "orders:*", "reports:read", LocationsRead, LocationsUpdate, UserBranchesReadOwn, UserBranchesUpdate, "bookings:*", FleetRead,
+	RoleManager: {UsersCreate, UsersRead, UsersUpdate, "shipments:*", "orders:*", "reports:read", LocationsRead, LocationsUpdate, UserBranchesReadOwn, UserBranchesUpdate,
 		AddressesRead, AddressesCreate, AddressesUpdate, CarriersAll, VehiclesAll, VehicleTypesAll, CapacitiesAll,
 		StatusesRead, BookingsAll, BidsAll, ChangesAll, HistoryRead},
-	RoleDispatcher: {"shipments:create", "shipments:read", "shipments:update", "orders:read", LocationsRead, UserBranchesReadOwn, "bookings:*", FleetRead,
-		AddressesRead, "carriers:read", "vehicles:read", "vehicle_types:read", "capacities:read",
-		StatusesRead, "bookings:read", "bids:read", "changes:read", HistoryRead, "bookings:create", "bookings:update"},
+	RoleDispatcher: {"shipments:create", "shipments:read", "shipments:update", "orders:read", LocationsRead, UserBranchesReadOwn,
+		AddressesRead, CarriersRead, "vehicles:read", "vehicle_types:read", "capacities:read",
+		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead},
 	RoleDriver:   {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn, BookingsReadOwn},
 	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn},
-	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier},
-	RoleVendor:     {BidsReadOwn, BidsRespond, UserBranchesReadOwn},
+	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier, UserBranchesReadOwn},
 }
 
 // CanAssignRole compares roles from lowest to highest privilege.
 func CanAssignRole(actorRole, targetRole string) bool {
-	ranks := [...]string{RoleCustomer, RoleDriver, RoleDispatcher, RoleManager, RoleAdmin}
+	ranks := [...]string{RoleCustomer, RoleVendor, RoleDriver, RoleDispatcher, RoleManager, RoleAdmin}
 	actor, target := slices.Index(ranks[:], actorRole), slices.Index(ranks[:], targetRole)
 	return target >= 0 && actor >= target
 }

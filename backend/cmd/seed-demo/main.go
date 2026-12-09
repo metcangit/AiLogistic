@@ -151,25 +151,26 @@ func seed(ctx context.Context) error {
 	}
 
 	userRepo := users.NewRepository(pool, auth.NewRepository(pool))
-	userSvc := users.NewService(userRepo)
-	account := func(email, username, name, role string) (users.User, error) {
+	userSvc := users.NewService(userRepo, fleetSvc)
+	// carrier is the vendor's carrier code; other roles pass nil.
+	account := func(email, username, name, role string, carrier *string) (users.User, error) {
 		if u, err := userRepo.GetByEmail(ctx, email); err == nil {
 			return u, nil
 		}
-		u, err := userSvc.Create(sys, users.CreateUserInput{Email: email, Username: username, Password: password, FullName: name, Role: role})
+		u, err := userSvc.Create(sys, users.CreateUserInput{Email: email, Username: username, Password: password, FullName: name, Role: role, CarrierCode: carrier})
 		if errors.Is(err, apperrors.ErrConflict) {
 			return userRepo.GetByEmail(ctx, email)
 		}
 		return u, err
 	}
 
-	dispatcher, err := account("dispatcher@demo.ailogistic.in", "a.kapoor", "Anika Kapoor", rbac.RoleDispatcher)
+	dispatcher, err := account("dispatcher@demo.ailogistic.in", "a.kapoor", "Anika Kapoor", rbac.RoleDispatcher, nil)
 	if err != nil {
 		return fmt.Errorf("seed dispatcher: %w", err)
 	}
 	customer := map[string]string{}
 	for i, name := range customerSeeds {
-		u, err := account(fmt.Sprintf("customer%d@demo.ailogistic.in", i+1), fmt.Sprintf("customer%d", i+1), name, rbac.RoleCustomer)
+		u, err := account(fmt.Sprintf("customer%d@demo.ailogistic.in", i+1), fmt.Sprintf("customer%d", i+1), name, rbac.RoleCustomer, nil)
 		if err != nil {
 			return fmt.Errorf("seed customer %s: %w", name, err)
 		}
@@ -203,14 +204,12 @@ func seed(ctx context.Context) error {
 			}
 			driver[d] = dc
 		}
-		u, err := account(c.login+"@demo.ailogistic.in", c.login, c.name, rbac.RoleVendor)
+		// A vendor account is created with its carrier (CLAUDE.md: vendors need an active carrier_code).
+		u, err := account(c.login+"@demo.ailogistic.in", c.login, c.name, rbac.RoleVendor, &code)
 		if err != nil {
 			return fmt.Errorf("seed vendor account %s: %w", c.login, err)
 		}
 		vendor[c.name] = u
-		if err := fleetSvc.LinkUser(sys, code, u.Code); err != nil {
-			return fmt.Errorf("link vendor %s: %w", c.login, err)
-		}
 	}
 
 	// Booking requests in every status, made the way the app makes them.

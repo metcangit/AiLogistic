@@ -1,42 +1,58 @@
 BEGIN;
 
--- Shared status lookup. Unlike other tables, a status code is a fixed key such as BR_PENDING_BID:
--- the API contract and the state machine name statuses by these keys, so they are seeded here, not generated.
-CREATE TABLE statuses (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code TEXT NOT NULL UNIQUE,
-    name TEXT,
-    description TEXT,
-    type TEXT,
-    tone TEXT,
-    sort_order INTEGER,
-    created_by TEXT,
-    updated_by TEXT,
-    created_at TIMESTAMPTZ DEFAULT now(),
-    updated_at TIMESTAMPTZ DEFAULT now(),
-    CONSTRAINT statuses_code_format CHECK (code ~ '^(BR|BB|BCR)_[A-Z_]+$')
-);
-CREATE INDEX statuses_type_idx ON statuses (type);
-CREATE TRIGGER statuses_code_immutable BEFORE UPDATE ON statuses FOR EACH ROW EXECUTE FUNCTION reject_code_change();
+-- Statuses: the table comes from 000009_statuses (STS codes, type, name), as in the database design.
+-- The booking flow uses the API contract's statuses; their name is the contract key and the
+-- description is the label shown in the app. The placeholder lifecycle seeded by 000009 is replaced.
+DELETE FROM statuses
+WHERE type IN ('BOOKING_REQUEST', 'BOOKING_BID', 'BOOKING_CHANGE_REQUEST')
+  AND name IN ('DRAFT', 'OPEN', 'AWARDED', 'CANCELLED', 'COMPLETED', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'PENDING', 'APPROVED');
 
-INSERT INTO statuses (code, name, type, tone, sort_order, created_by, updated_by) VALUES
-    ('BR_PENDING_BID', 'Pending', 'BOOKING_REQUEST', 'warn', 10, 'system', 'system'),
-    ('BR_PENDING_APPROVAL', 'Pending for approval', 'BOOKING_REQUEST', 'info', 20, 'system', 'system'),
-    ('BR_VEHICLE_INFO_PENDING', 'Vehicle info pending', 'BOOKING_REQUEST', 'violet', 30, 'system', 'system'),
-    ('BR_CONFIRMED', 'Booking confirmed', 'BOOKING_REQUEST', 'good', 40, 'system', 'system'),
-    ('BR_REJECTED', 'Rejected', 'BOOKING_REQUEST', 'crit', 50, 'system', 'system'),
-    ('BR_EXPIRED', 'Expired', 'BOOKING_REQUEST', 'mute', 60, 'system', 'system'),
-    ('BR_CANCELLED', 'Cancelled', 'BOOKING_REQUEST', 'mute', 70, 'system', 'system'),
-    ('BB_PENDING', 'Pending', 'BOOKING_BID', 'warn', 10, 'system', 'system'),
-    ('BB_ACCEPTED', 'Accepted', 'BOOKING_BID', 'info', 20, 'system', 'system'),
-    ('BB_APPROVED', 'Approved', 'BOOKING_BID', 'violet', 30, 'system', 'system'),
-    ('BB_CONFIRMED', 'Confirmed', 'BOOKING_BID', 'good', 40, 'system', 'system'),
-    ('BB_REJECTED', 'Rejected', 'BOOKING_BID', 'crit', 50, 'system', 'system'),
-    ('BB_EXPIRED', 'Expired', 'BOOKING_BID', 'mute', 60, 'system', 'system'),
-    ('BB_CANCELLED', 'Cancelled', 'BOOKING_BID', 'mute', 70, 'system', 'system'),
-    ('BCR_PENDING', 'Pending', 'BOOKING_CHANGE_REQUEST', 'warn', 10, 'system', 'system'),
-    ('BCR_APPROVED', 'Approved', 'BOOKING_CHANGE_REQUEST', 'good', 20, 'system', 'system'),
-    ('BCR_REJECTED', 'Rejected', 'BOOKING_CHANGE_REQUEST', 'crit', 30, 'system', 'system');
+INSERT INTO statuses (type, name, description, created_by, updated_by) VALUES
+    ('BOOKING_REQUEST', 'BR_PENDING_BID', 'Pending', 'system', 'system'),
+    ('BOOKING_REQUEST', 'BR_PENDING_APPROVAL', 'Pending for approval', 'system', 'system'),
+    ('BOOKING_REQUEST', 'BR_VEHICLE_INFO_PENDING', 'Vehicle info pending', 'system', 'system'),
+    ('BOOKING_REQUEST', 'BR_CONFIRMED', 'Booking confirmed', 'system', 'system'),
+    ('BOOKING_REQUEST', 'BR_REJECTED', 'Rejected', 'system', 'system'),
+    ('BOOKING_REQUEST', 'BR_EXPIRED', 'Expired', 'system', 'system'),
+    ('BOOKING_REQUEST', 'BR_CANCELLED', 'Cancelled', 'system', 'system'),
+    ('BOOKING_BID', 'BB_PENDING', 'Pending', 'system', 'system'),
+    ('BOOKING_BID', 'BB_ACCEPTED', 'Accepted', 'system', 'system'),
+    ('BOOKING_BID', 'BB_APPROVED', 'Approved', 'system', 'system'),
+    ('BOOKING_BID', 'BB_CONFIRMED', 'Confirmed', 'system', 'system'),
+    ('BOOKING_BID', 'BB_REJECTED', 'Rejected', 'system', 'system'),
+    ('BOOKING_BID', 'BB_EXPIRED', 'Expired', 'system', 'system'),
+    ('BOOKING_BID', 'BB_CANCELLED', 'Cancelled', 'system', 'system'),
+    ('BOOKING_CHANGE_REQUEST', 'BCR_PENDING', 'Pending', 'system', 'system'),
+    ('BOOKING_CHANGE_REQUEST', 'BCR_APPROVED', 'Approved', 'system', 'system'),
+    ('BOOKING_CHANGE_REQUEST', 'BCR_REJECTED', 'Rejected', 'system', 'system')
+ON CONFLICT (type, lower(name)) DO NOTHING;
+
+-- status_code_of('BR_PENDING_BID') gives that status's STS code; the prefix picks the type.
+-- An unknown name is an error, so a typo can never store a NULL status.
+CREATE FUNCTION status_code_of(p_name TEXT) RETURNS TEXT LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    result TEXT;
+BEGIN
+    IF p_name IS NULL OR p_name = '' THEN
+        RETURN NULL;
+    END IF;
+    SELECT code INTO result FROM statuses
+    WHERE name = p_name AND is_active IS NOT FALSE AND type = CASE
+        WHEN p_name LIKE 'BR\_%' THEN 'BOOKING_REQUEST'
+        WHEN p_name LIKE 'BB\_%' THEN 'BOOKING_BID'
+        WHEN p_name LIKE 'BCR\_%' THEN 'BOOKING_CHANGE_REQUEST'
+    END;
+    IF result IS NULL THEN
+        RAISE EXCEPTION 'unknown booking status %', p_name USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    RETURN result;
+END;
+$$;
+
+-- status_name('STS-000018') gives the contract key the API returns.
+CREATE FUNCTION status_name(p_code TEXT) RETURNS TEXT LANGUAGE sql STABLE AS $$
+    SELECT name FROM statuses WHERE code = p_code
+$$;
 
 CREATE SEQUENCE booking_requests_code_seq;
 CREATE TABLE booking_requests (
@@ -70,13 +86,12 @@ CREATE INDEX booking_requests_status_idx ON booking_requests (status_code);
 CREATE INDEX booking_requests_origin_idx ON booking_requests (origin_branch_code);
 CREATE INDEX booking_requests_destination_idx ON booking_requests (destination_branch_code);
 CREATE INDEX booking_requests_customer_idx ON booking_requests (customer_code);
-CREATE INDEX booking_requests_open_deadline_idx ON booking_requests (bid_expires_at)
-    WHERE status_code IN ('BR_PENDING_BID', 'BR_PENDING_APPROVAL');
+CREATE INDEX booking_requests_deadline_idx ON booking_requests (bid_expires_at);
 
 CREATE SEQUENCE booking_bids_code_seq;
 CREATE TABLE booking_bids (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('BKB', 'booking_bids_code_seq'),
+    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('BID', 'booking_bids_code_seq'),
     booking_request_code TEXT,
     vendor_code TEXT,
     status_code TEXT,
@@ -97,7 +112,7 @@ CREATE TABLE booking_bids (
     updated_by TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now(),
-    CONSTRAINT booking_bids_code_format CHECK (code ~ '^BKB-[0-9]{6,}$'),
+    CONSTRAINT booking_bids_code_format CHECK (code ~ '^BID-[0-9]{6,}$'),
     CONSTRAINT booking_bids_rate_check CHECK (rate IS NULL OR rate > 0)
 );
 -- One bid per vendor and request.
@@ -142,7 +157,7 @@ CREATE INDEX booking_change_requests_request_idx ON booking_change_requests (boo
 CREATE SEQUENCE booking_histories_code_seq;
 CREATE TABLE booking_histories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('BKH', 'booking_histories_code_seq'),
+    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('BHS', 'booking_histories_code_seq'),
     booking_request_code TEXT,
     booking_bid_code TEXT,
     status_code TEXT,
@@ -152,7 +167,7 @@ CREATE TABLE booking_histories (
     updated_by TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now(),
-    CONSTRAINT booking_histories_code_format CHECK (code ~ '^BKH-[0-9]{6,}$')
+    CONSTRAINT booking_histories_code_format CHECK (code ~ '^BHS-[0-9]{6,}$')
 );
 CREATE INDEX booking_histories_request_idx ON booking_histories (booking_request_code, created_at);
 CREATE INDEX booking_histories_bid_idx ON booking_histories (booking_bid_code);

@@ -3,14 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, patch, post, put } from '@/lib/api'
 import type {
-  Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, Driver, StatusInfo, Vehicle, VehicleType,
+  Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, Driver, Vehicle, VehicleType,
 } from '@/lib/bookings'
 
 // Lists refresh every 10 s (and on focus), so a vendor's accept shows on the dispatcher board without a reload.
 const POLL = 10_000
 
 export const useBidConfig = () => useQuery({ queryKey: ['bid-config'], queryFn: () => get<BidConfig>('/config/bid'), staleTime: Infinity })
-export const useStatuses = () => useQuery({ queryKey: ['statuses'], queryFn: () => get<StatusInfo[]>('/statuses'), staleTime: Infinity })
 export const useVehicleTypes = () => useQuery({ queryKey: ['vehicle-types'], queryFn: () => get<VehicleType[]>('/vehicle-types'), staleTime: 60_000 })
 export const useCustomers = () => useQuery({ queryKey: ['customers'], queryFn: () => get<Customer[]>('/customers'), staleTime: 60_000 })
 

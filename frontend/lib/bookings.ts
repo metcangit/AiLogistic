@@ -4,7 +4,23 @@ export type Tone = 'warn' | 'info' | 'violet' | 'good' | 'crit' | 'mute'
 export type BidMode = 'ACCEPT_ONLY' | 'ACCEPT_WITH_RATE'
 export type ApprovalMode = 'MANUAL' | 'AUTO_FIRST_ACCEPT' | 'AUTO_LOWEST_RATE'
 
-export interface StatusInfo { code: string; name: string | null; type: string | null; tone: Tone | null }
+/** Labels and colours for the contract's statuses (the statuses table stores the label as description). */
+export const STATUS: Record<string, { label: string; tone: Tone }> = {
+  BR_PENDING_BID: { label: 'Pending', tone: 'warn' },
+  BR_PENDING_APPROVAL: { label: 'Pending for approval', tone: 'info' },
+  BR_VEHICLE_INFO_PENDING: { label: 'Vehicle info pending', tone: 'violet' },
+  BR_CONFIRMED: { label: 'Booking confirmed', tone: 'good' },
+  BR_REJECTED: { label: 'Rejected', tone: 'crit' },
+  BR_EXPIRED: { label: 'Expired', tone: 'mute' },
+  BR_CANCELLED: { label: 'Cancelled', tone: 'mute' },
+  BB_PENDING: { label: 'Pending', tone: 'warn' },
+  BB_ACCEPTED: { label: 'Accepted', tone: 'info' },
+  BB_APPROVED: { label: 'Approved', tone: 'violet' },
+  BB_CONFIRMED: { label: 'Confirmed', tone: 'good' },
+  BB_REJECTED: { label: 'Rejected', tone: 'crit' },
+  BB_EXPIRED: { label: 'Expired', tone: 'mute' },
+  BB_CANCELLED: { label: 'Cancelled', tone: 'mute' },
+}
 export interface BidConfig { bidMode: BidMode; maxBidResponses: number; defaultBidWindowHours: number; approvalModes: ApprovalMode[]; vehicleInfoHours: number }
 export interface Customer { code: string; name: string }
 export interface VehicleType { code: string; name: string | null; isActive: boolean | null }

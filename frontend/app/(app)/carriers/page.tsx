@@ -20,11 +20,11 @@ export default function CarriersPage() {
   const types = useVehicleTypes()
   const create = useCreateCarrier()
   const createType = useCreateVehicleType()
-  const manage = can(user?.role, 'fleet:manage')
+  const manage = can(user?.role, 'carriers:create')
   const [name, setName] = useState('')
   const [typeName, setTypeName] = useState('')
   const [msg, setMsg] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
-  if (!can(user?.role, 'fleet:read')) return <><PageHeader title="Carriers" /><NoAccess what="view carriers" /></>
+  if (!can(user?.role, 'carriers:read')) return <><PageHeader title="Carriers" /><NoAccess what="view carriers" /></>
 
   return (
     <>

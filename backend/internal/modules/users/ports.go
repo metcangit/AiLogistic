@@ -2,8 +2,12 @@ package users
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
+
+	"logistics/internal/rbac"
+	"logistics/internal/shared/codes"
 )
 
 // RefreshTokenRevoker revokes sessions using the transaction that updated the user.
@@ -21,4 +25,34 @@ type PendingCarrierChecker struct{}
 
 func (PendingCarrierChecker) CarrierIsActive(context.Context, string) (bool, error) {
 	return false, nil
+}
+
+// validateCarrier enforces the vendor rule from CLAUDE.md: only vendors have a carrier, and once
+// the carriers module is wired in (any checker other than PendingCarrierChecker) a vendor needs an
+// active one. Call it inside the mutation transaction so the check and the write see the same data.
+func (s *Service) validateCarrier(ctx context.Context, role string, carrierCode *string) error {
+	if role != rbac.RoleVendor {
+		if carrierCode != nil {
+			return invalid("carrierCode", "only vendor accounts can belong to a carrier")
+		}
+		return nil
+	}
+	_, pending := s.carriers.(PendingCarrierChecker)
+	if carrierCode == nil {
+		if pending {
+			return nil
+		}
+		return invalid("carrierCode", "is required for vendor accounts")
+	}
+	if !codes.Validate(codes.CAR, *carrierCode) {
+		return invalid("carrierCode", "must be a carrier code")
+	}
+	active, err := s.carriers.CarrierIsActive(ctx, *carrierCode)
+	if err != nil {
+		return fmt.Errorf("check carrier: %w", err)
+	}
+	if !active {
+		return invalid("carrierCode", "must be an active carrier")
+	}
+	return nil
 }

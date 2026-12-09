@@ -38,11 +38,6 @@ func (h *Handler) config(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, h.service.Config(), nil)
 }
 
-func (h *Handler) statuses(w http.ResponseWriter, r *http.Request) {
-	list, err := h.service.Statuses(r.Context(), r.URL.Query().Get("type"))
-	h.respond(w, r, http.StatusOK, list, err)
-}
-
 func (h *Handler) customers(w http.ResponseWriter, r *http.Request) {
 	list, err := h.service.Customers(r.Context())
 	h.respond(w, r, http.StatusOK, list, err)
