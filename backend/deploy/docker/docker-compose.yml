@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16
+    command: ["postgres", "-c", "timezone=UTC"]
+    environment:
+      POSTGRES_DB: logistics
+      POSTGRES_USER: logistics
+      POSTGRES_PASSWORD: local_dev_only
+    ports:
+      - "127.0.0.1:25432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init/01-timezone.sql:/docker-entrypoint-initdb.d/01-timezone.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "logistics", "-d", "logistics"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres_data:
