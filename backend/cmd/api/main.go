@@ -12,10 +12,12 @@ import (
 	"logistics/internal/config"
 	"logistics/internal/database"
 	"logistics/internal/middleware"
+	"logistics/internal/modules/addresses"
 	"logistics/internal/modules/auth"
 	"logistics/internal/modules/bookings"
 	"logistics/internal/modules/fleet"
 	"logistics/internal/modules/locations"
+	"logistics/internal/modules/statuses"
 	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
 	"logistics/internal/ratelimit"
@@ -47,8 +49,10 @@ func run() int {
 
 	sessions := auth.NewRepository(pool)
 	accounts := users.NewRepository(pool, sessions)
-	usersService := users.NewService(accounts)
+	usersService := users.NewService(accounts, users.PendingCarrierChecker{})
 	locationsService := locations.NewService(locations.NewRepository(pool))
+	addressService := addresses.NewService(addresses.NewRepository(pool), locationsService)
+	locationsService.SetAddressChecker(addressService)
 	assignments := userbranches.NewService(userbranches.NewRepository(pool), usersService, locationsService)
 	authService, err := auth.NewService(accounts, sessions, cfg.JWTSecret, cfg.AccessTTL, cfg.RefreshTTL, logger, assignments)
 	if err != nil {
@@ -61,6 +65,8 @@ func run() int {
 	protected := func(next http.Handler) http.Handler { return authenticate(selectBranch(next)) }
 	usersHandler := users.NewHandler(usersService, logger, protected)
 	locationsHandler := locations.NewHandler(locationsService, logger, protected)
+	addressesHandler := addresses.NewHandler(addressService, logger, protected)
+	statusesHandler := statuses.NewHandler(statuses.NewService(statuses.NewRepository(pool)), logger, protected)
 	assignmentsHandler := userbranches.NewHandler(assignments, logger, protected)
 
 	fleetService := fleet.NewService(fleet.NewRepository(pool))
@@ -72,7 +78,7 @@ func run() int {
 	bookingHandler := bookings.NewHandler(bookingService, logger, protected, cfg.InternalSecret)
 	go runExpiry(ctx, bookingService, cfg.Bid.ExpiryEvery, logger)
 
-	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler), logger); err != nil {
+	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler, addressesHandler, statusesHandler), logger); err != nil {
 		logger.Error("HTTP server failed", "error", err)
 		return 1
 	}

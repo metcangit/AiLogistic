@@ -73,7 +73,7 @@ func seedAdmin(ctx context.Context) (bool, error) {
 	if username == "" {
 		return false, errors.New("ADMIN_USERNAME is required to create an admin")
 	}
-	_, err = users.NewService(repo).Create(basemodel.WithActor(ctx, basemodel.SystemUsername), users.CreateUserInput{
+	_, err = users.NewService(repo, users.PendingCarrierChecker{}).Create(basemodel.WithActor(ctx, basemodel.SystemUsername), users.CreateUserInput{
 		Email: email, Username: username, Password: password, FullName: "Administrator", Role: rbac.RoleAdmin,
 	})
 	switch {

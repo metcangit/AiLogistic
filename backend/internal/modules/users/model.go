@@ -1,6 +1,10 @@
 package users
 
-import "logistics/internal/shared/basemodel"
+import (
+	"encoding/json"
+
+	"logistics/internal/shared/basemodel"
+)
 
 type User struct {
 	basemodel.Base
@@ -12,23 +16,37 @@ type User struct {
 	Role         string  `json:"role"`
 	IsActive     bool    `json:"is_active"`
 	CityCode     *string `json:"city_code"`
+	CarrierCode  *string `json:"carrierCode"`
 }
 
 type CreateUserInput struct {
-	Username string `json:"username"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	FullName string `json:"full_name"`
-	Role     string `json:"role"`
+	Username    string  `json:"username"`
+	Email       string  `json:"email"`
+	Password    string  `json:"password"`
+	FullName    string  `json:"full_name"`
+	Role        string  `json:"role"`
+	CarrierCode *string `json:"carrierCode"`
 }
 
 type UpdateUserInput struct {
-	Username *string `json:"username"`
-	Email    *string `json:"email"`
-	Password *string `json:"password"`
-	FullName *string `json:"full_name"`
-	Role     *string `json:"role"`
-	IsActive *bool   `json:"is_active"`
+	Username    *string          `json:"username"`
+	Email       *string          `json:"email"`
+	Password    *string          `json:"password"`
+	FullName    *string          `json:"full_name"`
+	Role        *string          `json:"role"`
+	IsActive    *bool            `json:"is_active"`
+	CarrierCode CarrierCodePatch `json:"carrierCode"`
+}
+
+// CarrierCodePatch distinguishes an omitted code from an explicit null.
+type CarrierCodePatch struct {
+	Present bool
+	Value   *string
+}
+
+func (p *CarrierCodePatch) UnmarshalJSON(data []byte) error {
+	p.Present = true
+	return json.Unmarshal(data, &p.Value)
 }
 
 type UserChanges struct {
@@ -38,6 +56,7 @@ type UserChanges struct {
 	FullName     *string
 	Role         *string
 	IsActive     *bool
+	CarrierCode  CarrierCodePatch
 }
 
 type UserPage struct {

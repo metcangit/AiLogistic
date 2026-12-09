@@ -32,18 +32,28 @@ type locationQueries interface {
 
 type locationStore interface {
 	locationQueries
-	inTx(context.Context, func(locationQueries) error) error
+	inTx(context.Context, func(context.Context, locationQueries) error) error
 	lockAssignmentCity(context.Context, string) (bool, error)
 	lockAssignmentBranch(context.Context, string) (bool, error)
 	branchAssignmentDetails(context.Context, []string) ([]BranchAssignmentDetails, error)
 }
 
+type AddressChecker interface {
+	LockAddress(context.Context, string) (cityCode *string, active bool, err error)
+}
+
 type Service struct {
-	repo locationStore
+	repo      locationStore
+	addresses AddressChecker
 }
 
 func NewService(repo locationStore) *Service {
 	return &Service{repo: repo}
+}
+
+// SetAddressChecker connects branch validation to the addresses service during startup.
+func (s *Service) SetAddressChecker(checker AddressChecker) {
+	s.addresses = checker
 }
 
 func (s *Service) CreateCity(ctx context.Context, input CityInput) (City, error) {
@@ -83,7 +93,7 @@ func (s *Service) UpdateCity(ctx context.Context, code string, input CityInput) 
 	}
 
 	var result City
-	err := s.repo.inTx(ctx, func(q locationQueries) error {
+	err := s.repo.inTx(ctx, func(ctx context.Context, q locationQueries) error {
 		city, err := q.getCity(ctx, code, true)
 		if err != nil {
 			return err
@@ -104,12 +114,14 @@ func (s *Service) CreateBranch(ctx context.Context, input BranchInput) (Branch, 
 	branch := Branch{Timezone: defaultTimezone, IsActive: &active}
 	branch.Base = basemodel.NewAudit(basemodel.Actor(ctx))
 	input.apply(&branch)
-	if !validCityCode(branch.CityCode) {
-		return Branch{}, invalid("city_code must be a city code")
-	}
-
 	var result Branch
-	err := s.repo.inTx(ctx, func(q locationQueries) error {
+	err := s.repo.inTx(ctx, func(ctx context.Context, q locationQueries) error {
+		if err := s.validateBranchAddress(ctx, &branch); err != nil {
+			return err
+		}
+		if !validCityCode(branch.CityCode) {
+			return invalid("city_code must be a city code")
+		}
 		if err := requireActiveCity(ctx, q, *branch.CityCode); err != nil {
 			return err
 		}
@@ -145,7 +157,7 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 	}
 
 	var result Branch
-	err := s.repo.inTx(ctx, func(q locationQueries) error {
+	err := s.repo.inTx(ctx, func(ctx context.Context, q locationQueries) error {
 		branch, err := q.getBranch(ctx, code, true)
 		if err != nil {
 			return err
@@ -153,7 +165,10 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 		input.apply(&branch)
 		// Allow deactivation of an existing branch whose city is unavailable.
 		deactivating := input.IsActive.value != nil && !*input.IsActive.value
-		if input.CityCode.set || !deactivating {
+		if input.AddressCode.set || input.CityCode.set || !deactivating {
+			if err := s.validateBranchAddress(ctx, &branch); err != nil {
+				return err
+			}
 			if !validCityCode(branch.CityCode) {
 				return invalid("city_code must be a city code")
 			}
@@ -166,6 +181,33 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 		return err
 	})
 	return result, repositoryError("update branch", err)
+}
+
+func (s *Service) validateBranchAddress(ctx context.Context, branch *Branch) error {
+	if branch.AddressCode == nil {
+		return nil
+	}
+	if !codes.Validate(codes.ADR, *branch.AddressCode) {
+		return invalid("addressCode must be an address code")
+	}
+	if s.addresses == nil {
+		return fmt.Errorf("address checker is not configured")
+	}
+	city, active, err := s.addresses.LockAddress(ctx, *branch.AddressCode)
+	if errors.Is(err, apperrors.ErrNotFound) || (err == nil && !active) {
+		return invalid("addressCode must identify an existing active address")
+	}
+	if err != nil {
+		return err
+	}
+	if !validCityCode(city) {
+		return invalid("addressCode must identify an address with a city")
+	}
+	if branch.CityCode != nil && *branch.CityCode != *city {
+		return invalid("city_code must match the address city")
+	}
+	branch.CityCode = city
+	return nil
 }
 
 func validCityCode(code *string) bool {

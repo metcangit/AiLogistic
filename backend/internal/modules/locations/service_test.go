@@ -20,8 +20,8 @@ type fakeRepository struct {
 	saveBranch func(Branch) (Branch, error)
 }
 
-func (r fakeRepository) inTx(_ context.Context, run func(locationQueries) error) error {
-	return run(r)
+func (r fakeRepository) inTx(ctx context.Context, run func(context.Context, locationQueries) error) error {
+	return run(ctx, r)
 }
 
 func (r fakeRepository) getCity(_ context.Context, code string, lock bool) (City, error) {

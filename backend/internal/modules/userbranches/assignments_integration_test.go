@@ -31,7 +31,7 @@ func TestAssignmentsPostgres(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	accounts := users.NewService(users.NewRepository(pool, auth.NewRepository(pool)))
+	accounts := users.NewService(users.NewRepository(pool, auth.NewRepository(pool)), users.PendingCarrierChecker{})
 	places := locations.NewService(locations.NewRepository(pool))
 	service := userbranches.NewService(userbranches.NewRepository(pool), accounts, places)
 	var userCode, cityCode string

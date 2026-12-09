@@ -65,6 +65,18 @@ func (s *Service) mutateUser(ctx context.Context, code string, changes UserChang
 		if changingRole && !rbac.CanAssignRole(actor.Role, *changes.Role) {
 			return apperrors.ErrForbidden
 		}
+		role := target.Role
+		if changingRole {
+			role = *changes.Role
+			if role != rbac.RoleVendor && !changes.CarrierCode.Present {
+				changes.CarrierCode = CarrierCodePatch{Present: true}
+			}
+		}
+		if changes.CarrierCode.Present {
+			if err := s.validateCarrier(ctx, role, changes.CarrierCode.Value); err != nil {
+				return err
+			}
+		}
 		result, err = s.repo.Update(ctx, code, changes)
 		return err
 	})

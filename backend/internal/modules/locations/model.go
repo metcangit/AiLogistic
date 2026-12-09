@@ -37,6 +37,7 @@ type Branch struct {
 	locationModel
 	Name         *string `json:"name"`
 	CityCode     *string `json:"city_code"`
+	AddressCode  *string `json:"addressCode"`
 	Timezone     string  `json:"timezone"`
 	ContactName  *string `json:"contact_name"`
 	ContactPhone *string `json:"contact_phone"`

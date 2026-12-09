@@ -1,0 +1,2856 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Logistics API",
+    "version": "1.0.0",
+    "description": "Run POST /api/v1/auth/login with an existing account, then paste the returned access_token into Authorize to try protected endpoints."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "System"
+    },
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "Users"
+    },
+    {
+      "name": "Locations"
+    },
+    {
+      "name": "Assignments"
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Check API health",
+        "operationId": "getHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "example": "ok"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in",
+        "operationId": "login",
+        "description": "Use the returned access_token in Authorize. The browser stores the refresh cookie.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/LoginSession"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The browser receives the HttpOnly refresh_token and the session_hint cookies on login and refresh. Logout expires both cookies.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Rotate a refresh session",
+        "operationId": "refresh",
+        "description": "Uses the browser cookie set by a successful login on this origin.",
+        "security": [
+          {
+            "RefreshCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Session"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The browser receives the HttpOnly refresh_token and the session_hint cookies on login and refresh. Logout expires both cookies.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign out of the current session",
+        "operationId": "logout",
+        "description": "Uses the browser refresh cookie when present.",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "The browser receives the HttpOnly refresh_token and the session_hint cookies on login and refresh. Logout expires both cookies.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout-all": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Revoke all refresh sessions",
+        "operationId": "logoutAll",
+        "responses": {
+          "204": {
+            "description": "Sessions revoked.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "The browser receives the HttpOnly refresh_token and the session_hint cookies on login and refresh. Logout expires both cookies.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get the current user and branches",
+        "operationId": "getMe",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SessionProfile"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "List users",
+        "operationId": "listUsers",
+        "description": "Requires users:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UserPage"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Create a user",
+        "operationId": "createUser",
+        "description": "Requires users:create. Admin accounts require an admin caller.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/User"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{code}": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Get a user",
+        "operationId": "getUser",
+        "description": "Requires users:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/User"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Update or deactivate a user",
+        "operationId": "updateUser",
+        "description": "Requires users:update. Set is_active to false to deactivate a user.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/User"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{code}/city": {
+      "put": {
+        "tags": [
+          "Assignments"
+        ],
+        "summary": "Assign a city to a user",
+        "operationId": "assignUserCity",
+        "description": "Requires users:update and an active city.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CityAssignmentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "City assigned."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{code}/branches": {
+      "get": {
+        "tags": [
+          "Assignments"
+        ],
+        "summary": "List a user’s assigned branches",
+        "operationId": "listUserBranches",
+        "description": "Users can read their own assignments. Reading another user’s assignments requires users:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AssignedBranch"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Assignments"
+        ],
+        "summary": "Assign a branch to a user",
+        "operationId": "assignUserBranch",
+        "description": "Requires users:update and userbranches:update. A non-admin caller must share an assignment with the target user.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchAssignmentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Assignment"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{code}/branches/default": {
+      "put": {
+        "tags": [
+          "Assignments"
+        ],
+        "summary": "Change a user’s default branch",
+        "operationId": "setDefaultUserBranch",
+        "description": "Requires users:update and userbranches:update. The branch must already be assigned.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultBranchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Default branch updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{code}/branches/{branchCode}": {
+      "delete": {
+        "tags": [
+          "Assignments"
+        ],
+        "summary": "Remove a branch assignment",
+        "operationId": "removeUserBranch",
+        "description": "Requires users:update and userbranches:update. Removing the default promotes the oldest remaining assignment.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserCode"
+          },
+          {
+            "$ref": "#/components/parameters/AssignedBranchCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Branch assignment removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/cities": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List cities",
+        "operationId": "listCities",
+        "description": "Requires locations:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/City"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Create a city",
+        "operationId": "createCity",
+        "description": "Requires locations:create.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CityCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/City"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/cities/{code}": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Get a city",
+        "operationId": "getCity",
+        "description": "Requires locations:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CityCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/City"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Update or deactivate a city",
+        "operationId": "updateCity",
+        "description": "Requires locations:update. Set is_active to false to deactivate the resource.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CityCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CityPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/City"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/branches": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List branches",
+        "operationId": "listBranches",
+        "description": "Requires locations:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Branch"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Create a branch",
+        "operationId": "createBranch",
+        "description": "Requires locations:create.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Branch"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{code}": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Get a branch",
+        "operationId": "getBranch",
+        "description": "Requires locations:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Branch"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Update or deactivate a branch",
+        "operationId": "updateBranch",
+        "description": "Requires locations:update. Set is_active to false to deactivate the resource.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Branch"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/addresses": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List addresses",
+        "operationId": "listAddresses",
+        "description": "Requires addresses:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Address"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Create an address",
+        "operationId": "createAddress",
+        "description": "Requires addresses:create.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Address"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/addresses/{code}": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Get an address",
+        "operationId": "getAddress",
+        "description": "Requires addresses:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AddressCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Address"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Update or deactivate an address",
+        "operationId": "updateAddress",
+        "description": "Requires addresses:update. Set isActive to false to deactivate the resource.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AddressCode"
+          },
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Address"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "RefreshCookie": {
+        "type": "apiKey",
+        "name": "refresh_token",
+        "in": "cookie",
+        "description": "HttpOnly cookie sent by the browser after login on the same origin."
+      }
+    },
+    "parameters": {
+      "UserCode": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "User code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^USR-[0-9]{6,}$",
+          "example": "USR-000001"
+        }
+      },
+      "CityCode": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "City code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^CTY-[0-9]{6,}$",
+          "example": "CTY-000001"
+        }
+      },
+      "BranchCode": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "Branch code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^BRN-[0-9]{6,}$",
+          "example": "BRN-000001"
+        }
+      },
+      "AssignedBranchCode": {
+        "name": "branchCode",
+        "in": "path",
+        "required": true,
+        "description": "Code of the assigned branch.",
+        "schema": {
+          "type": "string",
+          "pattern": "^BRN-[0-9]{6,}$",
+          "example": "BRN-000001"
+        }
+      },
+      "ActiveBranch": {
+        "name": "X-Branch-Code",
+        "in": "header",
+        "description": "Select an active branch assigned to the caller. Omit to use the caller’s default branch.",
+        "schema": {
+          "type": "string",
+          "pattern": "^BRN-[0-9]{6,}$",
+          "example": "BRN-000001"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "AddressCode": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "Address code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^ADR-[0-9]{6,}$",
+          "example": "ADR-000001"
+        }
+      }
+    },
+    "responses": {
+      "InvalidInput": {
+        "description": "The request or one of its fields is invalid.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Authentication is missing, invalid, or expired.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The caller lacks permission or the requested branch or origin is unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The requested resource or assignment was not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "A unique resource or assignment conflicts with this request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "description": "The request must use application/json.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many login attempts. Wait for Retry-After seconds.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Seconds until another attempt is available."
+          }
+        }
+      },
+      "InternalError": {
+        "description": "The request could not be completed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ErrorEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "UNAUTHORIZED"
+              },
+              "message": {
+                "type": "string",
+                "example": "Unauthorized"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "error"
+        ]
+      },
+      "LoginInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "admin@example.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "UserProfile": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^USR-[0-9]{6,}$",
+            "example": "USR-000001"
+          },
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "pattern": "^[a-z0-9._-]{3,30}$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "manager",
+              "dispatcher",
+              "driver",
+              "customer",
+              "vendor"
+            ]
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "username",
+          "email",
+          "fullName",
+          "role",
+          "cityCode"
+        ]
+      },
+      "BranchProfile": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          },
+          "timezone": {
+            "type": "string",
+            "nullable": true
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "cityCode",
+          "timezone",
+          "isDefault"
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Access token lifetime in seconds."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserProfile"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_in",
+          "user"
+        ]
+      },
+      "LoginSession": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Access token lifetime in seconds."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserProfile"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BranchProfile"
+            }
+          },
+          "defaultBranchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001",
+            "nullable": true
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_in",
+          "user",
+          "branches",
+          "defaultBranchCode"
+        ]
+      },
+      "SessionProfile": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserProfile"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BranchProfile"
+            }
+          },
+          "defaultBranchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001",
+            "nullable": true
+          }
+        },
+        "required": [
+          "user",
+          "branches",
+          "defaultBranchCode"
+        ]
+      },
+      "UserCreate": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "pattern": "^[a-z0-9._-]{3,30}$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "full_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "manager",
+              "dispatcher",
+              "driver",
+              "customer",
+              "vendor"
+            ]
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true,
+            "minLength": 10,
+            "maxLength": 72,
+            "description": "At least 10 characters and at most 72 bytes."
+          },
+          "carrierCode": {
+            "type": "string",
+            "pattern": "^CAR-[0-9]{6,}$",
+            "nullable": true,
+            "description": "Vendor-only. Carrier assignments become available when the carriers module is enabled."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "username",
+          "email",
+          "full_name",
+          "role",
+          "password"
+        ]
+      },
+      "UserPatch": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "pattern": "^[a-z0-9._-]{3,30}$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "full_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "manager",
+              "dispatcher",
+              "driver",
+              "customer",
+              "vendor"
+            ]
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true,
+            "minLength": 10,
+            "maxLength": 72,
+            "description": "At least 10 characters and at most 72 bytes."
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "carrierCode": {
+            "type": "string",
+            "pattern": "^CAR-[0-9]{6,}$",
+            "nullable": true,
+            "description": "Vendor-only. Carrier assignments become available when the carriers module is enabled."
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^USR-[0-9]{6,}$",
+            "example": "USR-000001"
+          },
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "pattern": "^[a-z0-9._-]{3,30}$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "full_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "manager",
+              "dispatcher",
+              "driver",
+              "customer",
+              "vendor"
+            ]
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "city_code": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "carrierCode": {
+            "type": "string",
+            "pattern": "^CAR-[0-9]{6,}$",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "username",
+          "email",
+          "full_name",
+          "role",
+          "is_active",
+          "city_code",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+          "carrierCode"
+        ]
+      },
+      "UserPage": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "users",
+          "total",
+          "limit",
+          "offset"
+        ]
+      },
+      "CityCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string",
+            "nullable": true,
+            "description": "Defaults to India when omitted during creation."
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CityPatch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string",
+            "nullable": true,
+            "description": "Defaults to India when omitted during creation."
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "City": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string",
+            "nullable": true,
+            "description": "Defaults to India when omitted during creation."
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "state",
+          "country",
+          "is_active",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "BranchCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "city_code": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Kolkata",
+            "description": "IANA timezone. Defaults to Asia/Kolkata on creation."
+          },
+          "contact_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "contact_phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "contact_email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "addressCode": {
+            "type": "string",
+            "pattern": "^ADR-[0-9]{6,}$",
+            "example": "ADR-000001",
+            "nullable": true,
+            "description": "When provided, its city is used if city_code is omitted. If both are supplied, their cities must match."
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "city_code"
+            ]
+          },
+          {
+            "required": [
+              "addressCode"
+            ],
+            "properties": {
+              "addressCode": {
+                "type": "string",
+                "pattern": "^ADR-[0-9]{6,}$",
+                "example": "ADR-000001"
+              }
+            }
+          }
+        ]
+      },
+      "BranchPatch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "city_code": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Kolkata",
+            "description": "IANA timezone. Defaults to Asia/Kolkata on creation."
+          },
+          "contact_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "contact_phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "contact_email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "addressCode": {
+            "type": "string",
+            "pattern": "^ADR-[0-9]{6,}$",
+            "example": "ADR-000001",
+            "nullable": true,
+            "description": "Must identify an active address in the branch city. Send null to remove the address."
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "Branch": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "city_code": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Kolkata",
+            "description": "IANA timezone. Defaults to Asia/Kolkata on creation."
+          },
+          "contact_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "contact_phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "contact_email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "addressCode": {
+            "type": "string",
+            "pattern": "^ADR-[0-9]{6,}$",
+            "example": "ADR-000001",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "city_code",
+          "timezone",
+          "contact_name",
+          "contact_phone",
+          "contact_email",
+          "is_active",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+          "addressCode"
+        ]
+      },
+      "AssignedBranch": {
+        "type": "object",
+        "properties": {
+          "branchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "timezone": {
+            "type": "string",
+            "nullable": true
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "branchCode",
+          "name",
+          "cityCode",
+          "city",
+          "timezone",
+          "isDefault"
+        ]
+      },
+      "Assignment": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^UBR-[0-9]{6,}$",
+            "example": "UBR-000001"
+          },
+          "userCode": {
+            "type": "string",
+            "pattern": "^USR-[0-9]{6,}$",
+            "example": "USR-000001"
+          },
+          "branchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "code",
+          "userCode",
+          "branchCode",
+          "isDefault",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CityAssignmentInput": {
+        "type": "object",
+        "properties": {
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "cityCode"
+        ]
+      },
+      "BranchAssignmentInput": {
+        "type": "object",
+        "properties": {
+          "branchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "branchCode"
+        ]
+      },
+      "DefaultBranchInput": {
+        "type": "object",
+        "properties": {
+          "branchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "branchCode"
+        ]
+      },
+      "AddressCreate": {
+        "type": "object",
+        "properties": {
+          "line1": {
+            "type": "string",
+            "nullable": true
+          },
+          "line2": {
+            "type": "string",
+            "nullable": true
+          },
+          "landmark": {
+            "type": "string",
+            "nullable": true
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "pincode": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true on creation."
+          }
+        },
+        "required": [
+          "cityCode"
+        ],
+        "additionalProperties": false
+      },
+      "AddressPatch": {
+        "type": "object",
+        "properties": {
+          "line1": {
+            "type": "string",
+            "nullable": true
+          },
+          "line2": {
+            "type": "string",
+            "nullable": true
+          },
+          "landmark": {
+            "type": "string",
+            "nullable": true
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "pincode": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true on creation."
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "Address": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^ADR-[0-9]{6,}$",
+            "example": "ADR-000001"
+          },
+          "line1": {
+            "type": "string",
+            "nullable": true
+          },
+          "line2": {
+            "type": "string",
+            "nullable": true
+          },
+          "landmark": {
+            "type": "string",
+            "nullable": true
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          },
+          "pincode": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true on creation."
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "line1",
+          "line2",
+          "landmark",
+          "cityCode",
+          "pincode",
+          "latitude",
+          "longitude",
+          "isActive",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt"
+        ]
+      }
+    }
+  }
+}

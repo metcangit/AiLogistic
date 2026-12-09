@@ -1,3 +1,9 @@
+ifeq ($(shell command -v go),)
+ifneq ($(wildcard bin/.go-toolchain/bin/go),)
+GO ?= ./bin/.go-toolchain/bin/go
+export GOMODCACHE ?= $(CURDIR)/bin/.go-mod-cache
+endif
+endif
 GO ?= go
 MIGRATE ?= migrate
 MIGRATIONS_DIR ?= internal/database/migrations
@@ -5,7 +11,9 @@ MIGRATIONS_DIR ?= internal/database/migrations
 .PHONY: run build test lint migrate-up migrate-down seed-admin seed-demo cleanup-tokens cleanup-refresh-tokens
 
 run: build
-	./bin/api
+	@if [ -f .env ] && { [ -z "$${DATABASE_URL:-}" ] || [ -z "$${JWT_SECRET:-}" ]; }; then \
+		set -a; . ./.env; set +a; \
+	fi; exec ./bin/api
 
 build:
 	$(GO) build -o bin/api ./cmd/api

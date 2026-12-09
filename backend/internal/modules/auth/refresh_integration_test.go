@@ -281,7 +281,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		raw := createToken(t, user.Code, firstFamily, time.Now().UTC().Add(time.Hour))
 		createToken(t, user.Code, secondFamily, time.Now().UTC().Add(time.Hour))
 		actorCtx := middleware.WithAuthUser(ctx, middleware.AuthUser{Code: operator.Code, Username: operator.Username, Role: rbac.RoleAdmin})
-		user, err := users.NewService(accounts).SetActive(actorCtx, user.Code, false)
+		user, err := users.NewService(accounts, users.PendingCarrierChecker{}).SetActive(actorCtx, user.Code, false)
 		if err != nil || user.IsActive || user.UpdatedBy == nil || *user.UpdatedBy != operator.Username {
 			t.Fatal("deactivate user")
 		}
@@ -305,7 +305,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		}
 		checkSessionCookies(t, w, true)
 		systemCtx := basemodel.WithActor(ctx, basemodel.SystemUsername)
-		if _, err := users.NewService(accounts).SetActive(systemCtx, user.Code, false); err != nil {
+		if _, err := users.NewService(accounts, users.PendingCarrierChecker{}).SetActive(systemCtx, user.Code, false); err != nil {
 			t.Fatal("system deactivation failed")
 		}
 		assertRevokeAudit(t, unrevoked, basemodel.SystemUsername)
@@ -353,7 +353,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		user := createUser(t)
 		failing := users.NewRepository(pool, failingRevoker{})
 		systemCtx := basemodel.WithActor(ctx, basemodel.SystemUsername)
-		_, err := users.NewService(failing).SetActive(systemCtx, user.Code, false)
+		_, err := users.NewService(failing, users.PendingCarrierChecker{}).SetActive(systemCtx, user.Code, false)
 		if !errors.Is(err, errRevocation) {
 			t.Fatalf("SetActive returned %v, want revocation failure", err)
 		}

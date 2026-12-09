@@ -1,6 +1,9 @@
 package codes
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 const (
 	USR = "USR"
@@ -17,6 +20,17 @@ const (
 	BKB = "BKB"
 	BBR = "BBR"
 	BKH = "BKH"
+	STS = "STS"
+	ADR = "ADR"
+	CAR = "CAR"
+	VTY = "VTY"
+	VEH = "VEH"
+	VCP = "VCP"
+	BKR = "BKR"
+	BID = "BID"
+	BBR = "BBR"
+	BCR = "BCR"
+	BHS = "BHS"
 )
 
 var patterns = map[string]*regexp.Regexp{
@@ -38,6 +52,9 @@ var patterns = map[string]*regexp.Regexp{
 
 // Validate reports whether code has the given known prefix and at least six digits.
 func Validate(prefix, code string) bool {
-	pattern := patterns[prefix]
-	return pattern != nil && pattern.MatchString(code)
+	if _, known := prefixes[prefix]; !known {
+		return false
+	}
+	suffix, ok := strings.CutPrefix(code, prefix+"-")
+	return ok && digits.MatchString(suffix)
 }

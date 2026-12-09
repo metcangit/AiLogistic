@@ -36,6 +36,7 @@ func (input CityInput) apply(city *City) {
 type BranchInput struct {
 	Name         field[string] `json:"name"`
 	CityCode     field[string] `json:"city_code"`
+	AddressCode  field[string] `json:"addressCode"`
 	Timezone     field[string] `json:"timezone"`
 	ContactName  field[string] `json:"contact_name"`
 	ContactPhone field[string] `json:"contact_phone"`
@@ -46,6 +47,7 @@ type BranchInput struct {
 func (input BranchInput) apply(branch *Branch) {
 	input.Name.applyTo(&branch.Name)
 	input.CityCode.applyTo(&branch.CityCode)
+	input.AddressCode.applyTo(&branch.AddressCode)
 	input.ContactName.applyTo(&branch.ContactName)
 	input.ContactPhone.applyTo(&branch.ContactPhone)
 	input.ContactEmail.applyTo(&branch.ContactEmail)

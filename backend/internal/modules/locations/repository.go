@@ -6,10 +6,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"logistics/internal/database"
 )
 
 const cityColumns = "id::text, code, name, state, country, is_active, created_by, updated_by, created_at, updated_at"
-const branchColumns = "id::text, code, name, city_code, timezone, contact_name, contact_phone, contact_email, is_active, created_by, updated_by, created_at, updated_at"
+const branchColumns = "id::text, code, name, city_code, address_code, timezone, contact_name, contact_phone, contact_email, is_active, created_by, updated_by, created_at, updated_at"
 
 type locationDB interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -29,9 +31,13 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{queries: queries{db: pool}, pool: pool}
 }
 
-func (r *Repository) inTx(ctx context.Context, run func(locationQueries) error) error {
-	return pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		return run(queries{db: tx})
+func (r *Repository) inTx(ctx context.Context, run func(context.Context, locationQueries) error) error {
+	return database.InTransaction(ctx, r.pool, func(ctx context.Context) error {
+		tx, err := database.Transaction(ctx)
+		if err != nil {
+			return err
+		}
+		return run(ctx, queries{db: tx})
 	})
 }
 
@@ -70,11 +76,11 @@ func (q queries) updateCity(ctx context.Context, c City) (City, error) {
 
 func (q queries) createBranch(ctx context.Context, b Branch) (Branch, error) {
 	return scanBranch(q.db.QueryRow(ctx, `
-		INSERT INTO branches (name, city_code, timezone, contact_name, contact_phone, contact_email,
+		INSERT INTO branches (name, city_code, address_code, timezone, contact_name, contact_phone, contact_email,
 			is_active, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING `+branchColumns,
-		b.Name, b.CityCode, b.Timezone, b.ContactName, b.ContactPhone, b.ContactEmail,
+		b.Name, b.CityCode, b.AddressCode, b.Timezone, b.ContactName, b.ContactPhone, b.ContactEmail,
 		b.IsActive, b.CreatedBy, b.UpdatedBy, b.Base.CreatedAt, b.Base.UpdatedAt))
 }
 
@@ -98,10 +104,10 @@ func (q queries) listBranches(ctx context.Context) ([]Branch, error) {
 
 func (q queries) updateBranch(ctx context.Context, b Branch) (Branch, error) {
 	return scanBranch(q.db.QueryRow(ctx, `
-		UPDATE branches SET name = $2, city_code = $3, timezone = $4, contact_name = $5,
-			contact_phone = $6, contact_email = $7, is_active = $8, updated_by = $9, updated_at = $10
+		UPDATE branches SET name = $2, city_code = $3, address_code = $4, timezone = $5, contact_name = $6,
+			contact_phone = $7, contact_email = $8, is_active = $9, updated_by = $10, updated_at = $11
 		WHERE code = $1 RETURNING `+branchColumns,
-		b.Code, b.Name, b.CityCode, b.Timezone, b.ContactName, b.ContactPhone, b.ContactEmail,
+		b.Code, b.Name, b.CityCode, b.AddressCode, b.Timezone, b.ContactName, b.ContactPhone, b.ContactEmail,
 		b.IsActive, b.UpdatedBy, b.Base.UpdatedAt))
 }
 
@@ -117,7 +123,7 @@ func scanCity(row pgx.Row) (City, error) {
 
 func scanBranch(row pgx.Row) (Branch, error) {
 	var b Branch
-	if err := row.Scan(&b.ID, &b.Code, &b.Name, &b.CityCode, &b.Timezone, &b.ContactName, &b.ContactPhone, &b.ContactEmail,
+	if err := row.Scan(&b.ID, &b.Code, &b.Name, &b.CityCode, &b.AddressCode, &b.Timezone, &b.ContactName, &b.ContactPhone, &b.ContactEmail,
 		&b.IsActive, &b.CreatedBy, &b.UpdatedBy, &b.CreatedAt, &b.UpdatedAt); err != nil {
 		return Branch{}, fmt.Errorf("scan branch: %w", err)
 	}

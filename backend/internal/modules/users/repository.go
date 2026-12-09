@@ -11,7 +11,7 @@ import (
 	"logistics/internal/shared/basemodel"
 )
 
-const userColumns = "id::text, code, username, email, password_hash, full_name, role, is_active, city_code, created_by, updated_by, created_at, updated_at"
+const userColumns = "id::text, code, username, email, password_hash, full_name, role, is_active, city_code, carrier_code, created_by, updated_by, created_at, updated_at"
 
 type Repository struct {
 	pool     *pgxpool.Pool
@@ -30,10 +30,10 @@ func (r *Repository) Create(ctx context.Context, user User) (User, error) {
 		db = tx
 	}
 	row := db.QueryRow(ctx, `
-		INSERT INTO users (email, password_hash, full_name, role, username, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO users (email, password_hash, full_name, role, username, carrier_code, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		RETURNING `+userColumns, user.Email, user.PasswordHash, user.FullName, user.Role, user.Username,
-		user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt)
+		user.CarrierCode, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt)
 	return scanUser(row)
 }
 
@@ -110,11 +110,12 @@ func (r *Repository) update(ctx context.Context, tx pgx.Tx, code string, changes
 				is_active = COALESCE($6, is_active),
 				username = COALESCE($7, username),
 				updated_by = $8,
-				updated_at = $9
+				updated_at = $9,
+				carrier_code = CASE WHEN $10::boolean THEN $11::text ELSE carrier_code END
 			WHERE code = $1
 			RETURNING `+userColumns,
 		code, changes.Email, changes.FullName, changes.Role, changes.PasswordHash, changes.IsActive,
-		changes.Username, audit.UpdatedBy, audit.UpdatedAt)
+		changes.Username, audit.UpdatedBy, audit.UpdatedAt, changes.CarrierCode.Present, changes.CarrierCode.Value)
 	user, err := scanUser(row)
 	if err != nil {
 		return User{}, err
@@ -165,7 +166,7 @@ func (r *Repository) SetActive(ctx context.Context, code string, active bool) (U
 func scanUser(row pgx.Row) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Code, &u.Username, &u.Email, &u.PasswordHash, &u.FullName,
-		&u.Role, &u.IsActive, &u.CityCode, &u.CreatedBy, &u.UpdatedBy, &u.CreatedAt, &u.UpdatedAt)
+		&u.Role, &u.IsActive, &u.CityCode, &u.CarrierCode, &u.CreatedBy, &u.UpdatedBy, &u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		return User{}, fmt.Errorf("scan user: %w", err)
 	}

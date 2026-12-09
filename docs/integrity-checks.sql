@@ -35,3 +35,35 @@ WHERE is_default = true
 GROUP BY user_code
 HAVING count(*) > 1
 ORDER BY user_code;
+
+-- Branches whose address code has no address.
+SELECT b.code AS branch_code, b.address_code
+FROM branches AS b
+LEFT JOIN addresses AS a ON a.code = b.address_code
+WHERE b.address_code IS NOT NULL AND a.code IS NULL
+ORDER BY b.code;
+
+-- Addresses whose city code has no city.
+SELECT a.code AS address_code, a.city_code
+FROM addresses AS a
+LEFT JOIN cities AS c ON c.code = a.city_code
+WHERE a.city_code IS NOT NULL AND c.code IS NULL
+ORDER BY a.code;
+
+-- Every populated carrier code is an orphan until Step 16 creates carriers.
+-- Defer parsing the carrier join until the table exists.
+SELECT u.code AS user_code, u.carrier_code
+FROM users AS u
+WHERE u.carrier_code IS NOT NULL AND to_regclass('carriers') IS NULL
+UNION ALL
+SELECT orphan.user_code, orphan.carrier_code
+FROM XMLTABLE('/table/row' PASSING CASE WHEN to_regclass('carriers') IS NOT NULL THEN
+    query_to_xml('SELECT u.code AS user_code, u.carrier_code
+                  FROM users AS u LEFT JOIN carriers AS c ON c.code = u.carrier_code
+                  WHERE u.carrier_code IS NOT NULL AND c.code IS NULL', false, false, '')
+END COLUMNS user_code TEXT, carrier_code TEXT) AS orphan
+ORDER BY user_code;
+
+-- Status references
+-- Add a LEFT JOIN to statuses for each table that introduces a status_code,
+-- and report rows with a non-null status_code and no matching status.

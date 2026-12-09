@@ -41,11 +41,12 @@ type UserRepository interface {
 }
 
 type Service struct {
-	repo UserRepository
+	repo     UserRepository
+	carriers CarrierChecker
 }
 
-func NewService(repo UserRepository) *Service {
-	return &Service{repo: repo}
+func NewService(repo UserRepository, carriers CarrierChecker) *Service {
+	return &Service{repo: repo, carriers: carriers}
 }
 
 func (s *Service) Create(ctx context.Context, input CreateUserInput) (User, error) {
@@ -94,9 +95,12 @@ func (s *Service) Create(ctx context.Context, input CreateUserInput) (User, erro
 		if !rbac.CanAssignRole(current.Role, input.Role) {
 			return apperrors.ErrForbidden
 		}
+		if err := s.validateCarrier(ctx, input.Role, input.CarrierCode); err != nil {
+			return err
+		}
 		user, err = s.repo.Create(ctx, User{
 			Base:     basemodel.NewAudit(basemodel.Actor(ctx)),
-			Username: input.Username, Email: email, FullName: name, Role: input.Role, PasswordHash: hash,
+			Username: input.Username, Email: email, FullName: name, Role: input.Role, PasswordHash: hash, CarrierCode: input.CarrierCode,
 		})
 		return err
 	})
@@ -110,7 +114,7 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 	if input == (UpdateUserInput{}) {
 		return User{}, invalid("body", "provide at least one user field to update")
 	}
-	changes := UserChanges{Role: input.Role, IsActive: input.IsActive}
+	changes := UserChanges{Role: input.Role, IsActive: input.IsActive, CarrierCode: input.CarrierCode}
 	if input.Username != nil {
 		if !IsValidUsername(*input.Username) {
 			return User{}, invalidUsername()

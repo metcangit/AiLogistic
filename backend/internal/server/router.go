@@ -12,8 +12,10 @@ import (
 	"github.com/go-chi/cors"
 
 	appmiddleware "logistics/internal/middleware"
+	"logistics/internal/modules/addresses"
 	"logistics/internal/modules/auth"
 	"logistics/internal/modules/locations"
+	"logistics/internal/modules/statuses"
 	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
 	apperrors "logistics/internal/shared/errors"
@@ -40,6 +42,7 @@ func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.H
 	router.Use(appmiddleware.ProtectBrowserWrites(allowedOrigins))
 	router.Use(requestDeadline)
 
+	registerAPIDocs(router)
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		response.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -48,6 +51,8 @@ func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.H
 		usersHandler.RegisterRoutes(r)
 		locationsHandler.RegisterRoutes(r)
 		assignmentsHandler.RegisterRoutes(r)
+		addressesHandler.RegisterRoutes(r)
+		statusesHandler.RegisterRoutes(r)
 		for _, m := range more {
 			m.RegisterRoutes(r)
 		}

@@ -19,8 +19,10 @@ import (
 
 	"logistics/internal/database"
 	"logistics/internal/middleware"
+	"logistics/internal/modules/addresses"
 	"logistics/internal/modules/auth"
 	"logistics/internal/modules/locations"
+	"logistics/internal/modules/statuses"
 	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
 	"logistics/internal/ratelimit"
@@ -61,6 +63,7 @@ func TestAuthorizationPostgres(t *testing.T) {
 			{"DELETE FROM refresh_tokens WHERE user_code IN (" + usersInFixture + ")", domain},
 			{"DELETE FROM users WHERE split_part(email, '@', 2) = $1", domain},
 			{"DELETE FROM branches WHERE city_code = $1", cityCode},
+			{"DELETE FROM addresses WHERE city_code = $1", cityCode},
 			{"DELETE FROM cities WHERE code = $1", cityCode},
 		} {
 			if _, err := pool.Exec(deadline, step.sql, step.value); err != nil {
@@ -103,8 +106,10 @@ func TestAuthorizationPostgres(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sessions := auth.NewRepository(pool)
 	accounts := users.NewRepository(pool, sessions)
-	userService := users.NewService(accounts)
+	userService := users.NewService(accounts, users.PendingCarrierChecker{})
 	locationService := locations.NewService(locations.NewRepository(pool))
+	addressService := addresses.NewService(addresses.NewRepository(pool), locationService)
+	locationService.SetAddressChecker(addressService)
 	assignmentService := userbranches.NewService(userbranches.NewRepository(pool), userService, locationService)
 	authService, err := auth.NewService(accounts, sessions, "authorization-test-signing-key-only", 15*time.Minute, 24*time.Hour, logger, assignmentService)
 	if err != nil {
@@ -113,9 +118,11 @@ func TestAuthorizationPostgres(t *testing.T) {
 	authenticate := middleware.Auth(authService.AuthenticateAccessToken)
 	branch := middleware.Branch(assignmentService.ResolveActiveBranch)
 	protected := func(next http.Handler) http.Handler { return authenticate(branch(next)) }
+	statusService := statuses.NewService(statuses.NewRepository(pool))
 	router := NewRouter(logger, []string{"http://localhost:3000"}, auth.NewHandler(authService, logger, false, ratelimit.NewMemory(5, time.Minute)),
 		users.NewHandler(userService, logger, protected), locations.NewHandler(locationService, logger, protected),
-		userbranches.NewHandler(assignmentService, logger, protected))
+		userbranches.NewHandler(assignmentService, logger, protected), addresses.NewHandler(addressService, logger, protected),
+		statuses.NewHandler(statusService, logger, protected))
 
 	request := func(t *testing.T, method, path, token, body, remote string, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -152,6 +159,59 @@ func TestAuthorizationPostgres(t *testing.T) {
 	const remote = "192.0.2.1:1234"
 	adminBody := fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"full_name":"Second Admin","role":"admin"}`,
 		"second-"+strings.TrimSuffix(domain, ".invalid"), "second@"+domain, password)
+
+	t.Run("addresses CRUD, permissions and branch consistency", func(t *testing.T) {
+		request(t, http.MethodGet, "/addresses", "", "", remote, http.StatusUnauthorized)
+		request(t, http.MethodGet, "/addresses", driver, "", remote, http.StatusForbidden)
+		request(t, http.MethodPost, "/addresses", manager, `{"cityCode":"CTY-999999999999"}`, remote, http.StatusBadRequest)
+		request(t, http.MethodPost, "/addresses", manager, fmt.Sprintf(`{"cityCode":%q,"latitude":90.01}`, cityCode), remote, http.StatusBadRequest)
+		w := request(t, http.MethodPost, "/addresses", manager,
+			fmt.Sprintf(`{"cityCode":%q,"line1":"24 Main Road","latitude":19.076,"longitude":72.8777}`, cityCode), remote, http.StatusCreated)
+		var body struct {
+			Data struct {
+				Code      string `json:"code"`
+				CityCode  string `json:"cityCode"`
+				CreatedBy string `json:"createdBy"`
+				ID        string `json:"id"`
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(body.Data.Code, "ADR-") || body.Data.CityCode != cityCode ||
+			body.Data.CreatedBy != "manager-"+strings.TrimSuffix(domain, ".invalid") || body.Data.ID != "" {
+			t.Fatalf("unexpected address response: %s", w.Body)
+		}
+		path := "/addresses/" + body.Data.Code
+		request(t, http.MethodGet, "/addresses", manager, "", remote, http.StatusOK)
+		request(t, http.MethodGet, path, manager, "", remote, http.StatusOK)
+		request(t, http.MethodPatch, path, manager, `{"line2":"Floor 2"}`, remote, http.StatusOK)
+		request(t, http.MethodPatch, "/branches/"+west, manager,
+			fmt.Sprintf(`{"city_code":"CTY-999999999999","addressCode":%q}`, body.Data.Code), remote, http.StatusBadRequest)
+		request(t, http.MethodPatch, "/branches/"+west, manager,
+			fmt.Sprintf(`{"addressCode":%q}`, body.Data.Code), remote, http.StatusOK)
+		request(t, http.MethodPost, "/branches", admin,
+			fmt.Sprintf(`{"name":"Derived city","addressCode":%q}`, body.Data.Code), remote, http.StatusCreated)
+		request(t, http.MethodPatch, path, manager, `{"isActive":false}`, remote, http.StatusOK)
+		request(t, http.MethodPatch, "/branches/"+east, manager,
+			fmt.Sprintf(`{"addressCode":%q}`, body.Data.Code), remote, http.StatusBadRequest)
+		request(t, http.MethodPatch, "/branches/"+west, manager, `{"addressCode":null}`, remote, http.StatusOK)
+	})
+
+	t.Run("vendor role and pending carrier checker", func(t *testing.T) {
+		body := fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"full_name":"Vendor","role":"vendor"}`,
+			"vendor-"+strings.TrimSuffix(domain, ".invalid"), "vendor@"+domain, password)
+		request(t, http.MethodPost, "/users", manager, body, remote, http.StatusCreated)
+		login(t, "vendor")
+		request(t, http.MethodPatch, "/users/"+driverCode, manager,
+			`{"carrierCode":"CAR-000001"}`, remote, http.StatusBadRequest)
+		var vendorCode string
+		if err := pool.QueryRow(ctx, "SELECT code FROM users WHERE email = $1", "vendor@"+domain).Scan(&vendorCode); err != nil {
+			t.Fatal(err)
+		}
+		request(t, http.MethodPatch, "/users/"+vendorCode, manager,
+			`{"carrierCode":"CAR-000001"}`, remote, http.StatusBadRequest)
+	})
 
 	t.Run("route permissions and account policy", func(t *testing.T) {
 		for _, path := range []string{"/users", "/cities", "/users/" + driverCode + "/branches"} {

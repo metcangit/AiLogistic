@@ -106,7 +106,7 @@ func TestServiceCreate(t *testing.T) {
 			}
 			testInput := input
 			testInput.Email, testInput.Role = tt.email, tt.role
-			user, err := NewService(repo).Create(ctx, testInput)
+			user, err := NewService(repo, PendingCarrierChecker{}).Create(ctx, testInput)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Create error = %v, want %v", err, tt.want)
 			}
@@ -125,7 +125,7 @@ func TestServiceCreate(t *testing.T) {
 
 func TestCreateRejectsInvalidUsername(t *testing.T) {
 	for _, username := range []string{"", "ab", "User", "user+1", "abcdefghijklmnopqrstuvwxyz12345"} {
-		_, err := NewService(fakeRepository{}).Create(context.Background(), CreateUserInput{
+		_, err := NewService(fakeRepository{}, PendingCarrierChecker{}).Create(context.Background(), CreateUserInput{
 			Email: "test@example.invalid", Username: username,
 		})
 		var field *fieldError
@@ -154,7 +154,7 @@ func TestServiceGetByCode(t *testing.T) {
 				}
 				return User{Base: basemodel.Base{Code: code}}, tt.repoErr
 			}}
-			user, err := NewService(repo).GetByCode(context.Background(), tt.code)
+			user, err := NewService(repo, PendingCarrierChecker{}).GetByCode(context.Background(), tt.code)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("GetByCode error = %v, want %v", err, tt.want)
 			}
@@ -175,7 +175,7 @@ func TestServiceUpdate(t *testing.T) {
 		return User{}, pgx.ErrNoRows
 	}}
 	ctx := basemodel.WithActor(context.Background(), basemodel.SystemUsername)
-	_, err := NewService(repo).Update(ctx, "USR-000002",
+	_, err := NewService(repo, PendingCarrierChecker{}).Update(ctx, "USR-000002",
 		UpdateUserInput{Email: &email, FullName: &name, IsActive: &active})
 	if !errors.Is(err, apperrors.ErrNotFound) {
 		t.Errorf("Update error = %v, want not found", err)
