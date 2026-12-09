@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -10,15 +11,18 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	appmiddleware "logistics/internal/middleware"
 	"logistics/internal/modules/auth"
 	"logistics/internal/modules/locations"
+	"logistics/internal/modules/userbranches"
+	"logistics/internal/modules/users"
 	apperrors "logistics/internal/shared/errors"
 	"logistics/internal/shared/response"
 )
 
-func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.Handler, locationsHandler *locations.Handler) http.Handler {
+func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.Handler, usersHandler *users.Handler, locationsHandler *locations.Handler, assignmentsHandler *userbranches.Handler) http.Handler {
 	router := chi.NewRouter()
-	router.Use(middleware.RequestID)
+	router.Use(serverRequestID)
 	router.Use(requestLogger(logger))
 	router.Use(recoverer(logger))
 	router.Use(cors.Handler(cors.Options{
@@ -26,23 +30,43 @@ func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.H
 			return origin != "*" && slices.Contains(allowedOrigins, origin)
 		},
 		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
-		ExposedHeaders:   []string{middleware.RequestIDHeader},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", appmiddleware.BranchCodeHeader},
+		ExposedHeaders:   []string{middleware.RequestIDHeader, "Retry-After"},
 		AllowCredentials: true,
 	}))
+	router.Use(appmiddleware.ProtectBrowserWrites(allowedOrigins))
+	router.Use(requestDeadline)
 
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		response.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	router.Route("/api/v1", func(r chi.Router) {
 		authHandler.RegisterRoutes(r)
+		usersHandler.RegisterRoutes(r)
 		locationsHandler.RegisterRoutes(r)
+		assignmentsHandler.RegisterRoutes(r)
 	})
 	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		status, code := apperrors.HTTP(apperrors.ErrNotFound)
 		response.Error(w, status, code, "Route not found")
 	})
 	return router
+}
+
+func serverRequestID(next http.Handler) http.Handler {
+	withID := middleware.RequestID(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del(middleware.RequestIDHeader)
+		withID.ServeHTTP(w, r)
+	})
+}
+
+func requestDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -54,9 +78,15 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			writer.Header().Set(middleware.RequestIDHeader, requestID)
 
 			next.ServeHTTP(writer, r)
+			method := r.Method
+			switch method {
+			case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+			default:
+				method = "OTHER"
+			}
 			logger.InfoContext(r.Context(), "HTTP request",
 				"request_id", requestID,
-				"method", r.Method,
+				"method", method,
 				"route", chi.RouteContext(r.Context()).RoutePattern(),
 				"status", writer.Status(),
 				"duration_ms", float64(time.Since(start))/float64(time.Millisecond),

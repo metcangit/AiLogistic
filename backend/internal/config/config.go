@@ -27,7 +27,7 @@ func Load() (Config, error) {
 		JWTSecret:    os.Getenv("JWT_SECRET"),
 		CookieSecure: true,
 	}
-	if utf8.RuneCountInString(cfg.JWTSecret) < 32 {
+	if utf8.RuneCountInString(strings.TrimSpace(cfg.JWTSecret)) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 characters")
 	}
 	if strings.TrimSpace(cfg.DatabaseURL) == "" {
@@ -83,8 +83,8 @@ func loadDuration(name string, fallback time.Duration) (time.Duration, error) {
 		return fallback, nil
 	}
 	duration, err := time.ParseDuration(value)
-	if err != nil || duration <= 0 {
-		return 0, fmt.Errorf("%s must be a positive Go duration", name)
+	if err != nil || duration < time.Second || duration%time.Second != 0 {
+		return 0, fmt.Errorf("%s must be a positive duration in whole seconds", name)
 	}
 	return duration, nil
 }

@@ -2,7 +2,7 @@ GO ?= go
 MIGRATE ?= migrate
 MIGRATIONS_DIR ?= internal/database/migrations
 
-.PHONY: run build test lint migrate-up migrate-down seed-admin cleanup-refresh-tokens
+.PHONY: run build test lint migrate-up migrate-down seed-admin cleanup-tokens cleanup-refresh-tokens
 
 run: build
 	./bin/api
@@ -27,5 +27,7 @@ endif
 seed-admin:
 	$(GO) run ./cmd/seed-admin
 
-cleanup-refresh-tokens:
-	$(GO) run ./cmd/cleanup-refresh-tokens
+cleanup-tokens:
+	$(GO) run ./cmd/cleanup-tokens
+
+cleanup-refresh-tokens: cleanup-tokens

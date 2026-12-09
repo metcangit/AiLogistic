@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 
+	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
 	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
@@ -42,13 +43,23 @@ type sessionStub struct {
 	create func(users.User, refreshSession) error
 }
 
+type branchContextStub struct{}
+
+func (branchContextStub) BranchContext(context.Context, string) ([]userbranches.AssignedBranch, error) {
+	return nil, nil
+}
+
+func (branchContextStub) ResolveActiveBranch(context.Context, string, string) (string, string, error) {
+	return "", "", nil
+}
+
 func (s sessionStub) createRefreshSession(_ context.Context, user users.User, session refreshSession) error {
 	return s.create(user, session)
 }
 
 func newTestService(t *testing.T, accounts userLookup, sessions refreshStore) *Service {
 	t.Helper()
-	service, err := NewService(accounts, sessions, testJWTSecret, 15*time.Minute, 7*24*time.Hour, slog.Default())
+	service, err := NewService(accounts, sessions, testJWTSecret, 15*time.Minute, 7*24*time.Hour, slog.Default(), branchContextStub{})
 	if err != nil {
 		t.Fatal(err)
 	}

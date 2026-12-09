@@ -13,18 +13,29 @@ const (
 	RoleDriver     = "driver"
 	RoleCustomer   = "customer"
 
-	LocationsRead   = "locations:read"
-	LocationsCreate = "locations:create"
-	LocationsUpdate = "locations:update"
+	LocationsRead       = "locations:read"
+	LocationsCreate     = "locations:create"
+	LocationsUpdate     = "locations:update"
 	UserBranchesReadOwn = "userbranches:read_own"
+	UserBranchesUpdate  = "userbranches:update"
+	UsersCreate         = "users:create"
+	UsersRead           = "users:read"
+	UsersUpdate         = "users:update"
 )
 
 var grantsByRole = map[string][]string{
 	RoleAdmin:      {"*"},
-	RoleManager:    {"users:create", "users:read", "users:update", "shipments:*", "orders:*", "reports:read", LocationsRead, LocationsUpdate, UserBranchesReadOwn},
+	RoleManager:    {UsersCreate, UsersRead, UsersUpdate, "shipments:*", "orders:*", "reports:read", LocationsRead, LocationsUpdate, UserBranchesReadOwn, UserBranchesUpdate},
 	RoleDispatcher: {"shipments:create", "shipments:read", "shipments:update", "orders:read", LocationsRead, UserBranchesReadOwn},
 	RoleDriver:     {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn},
 	RoleCustomer:   {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn},
+}
+
+// CanAssignRole compares roles from lowest to highest privilege.
+func CanAssignRole(actorRole, targetRole string) bool {
+	ranks := [...]string{RoleCustomer, RoleDriver, RoleDispatcher, RoleManager, RoleAdmin}
+	actor, target := slices.Index(ranks[:], actorRole), slices.Index(ranks[:], targetRole)
+	return target >= 0 && actor >= target
 }
 
 func IsValidRole(role string) bool {

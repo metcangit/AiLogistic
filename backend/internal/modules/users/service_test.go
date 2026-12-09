@@ -40,6 +40,16 @@ func (r fakeRepository) Update(ctx context.Context, code string, changes UserCha
 	return r.update(ctx, code, changes)
 }
 
+func (r fakeRepository) inTx(ctx context.Context, run func(context.Context) error) error {
+	return run(ctx)
+}
+
+func (r fakeRepository) lockMutationUsers(ctx context.Context, actorCode, targetCode string) (User, User, error) {
+	actor, _ := middleware.AuthUserFromContext(ctx)
+	return User{Base: basemodel.Base{Code: actorCode}, Role: actor.Role, IsActive: true},
+		User{Base: basemodel.Base{Code: targetCode}, Role: rbac.RoleCustomer, IsActive: true}, nil
+}
+
 func TestServiceCreate(t *testing.T) {
 	input := CreateUserInput{
 		Username: "new.user", Email: "  NEW@Example.com ", FullName: " New User ", Role: rbac.RoleCustomer, Password: "test-password-12",
@@ -164,7 +174,8 @@ func TestServiceUpdate(t *testing.T) {
 		}
 		return User{}, pgx.ErrNoRows
 	}}
-	_, err := NewService(repo).Update(context.Background(), "USR-000002",
+	ctx := basemodel.WithActor(context.Background(), basemodel.SystemUsername)
+	_, err := NewService(repo).Update(ctx, "USR-000002",
 		UpdateUserInput{Email: &email, FullName: &name, IsActive: &active})
 	if !errors.Is(err, apperrors.ErrNotFound) {
 		t.Errorf("Update error = %v, want not found", err)

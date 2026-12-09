@@ -9,24 +9,29 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/mail"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 
+	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
 	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
 	"logistics/internal/shared/codes"
+	"logistics/internal/shared/emailaddr"
 	apperrors "logistics/internal/shared/errors"
 )
 
 type userLookup interface {
 	GetByEmail(context.Context, string) (users.User, error)
 	GetByCode(context.Context, string) (users.User, error)
+}
+
+type branchContextReader interface {
+	BranchContext(context.Context, string) ([]userbranches.AssignedBranch, error)
+	ResolveActiveBranch(context.Context, string, string) (code, timezone string, err error)
 }
 
 type refreshStore interface {
@@ -51,16 +56,18 @@ type Service struct {
 	accessTTL  time.Duration
 	refreshTTL time.Duration
 	dummyHash  []byte
+	padding    [users.PasswordCost][]byte
 	logger     *slog.Logger
+	branches   branchContextReader
 }
 
-func NewService(accounts userLookup, sessions refreshStore, jwtSecret string, accessTTL, refreshTTL time.Duration, logger *slog.Logger) (*Service, error) {
+func NewService(accounts userLookup, sessions refreshStore, jwtSecret string, accessTTL, refreshTTL time.Duration, logger *slog.Logger, branches branchContextReader) (*Service, error) {
 	// Match the work factor used by the users service.
 	dummyHash, err := bcrypt.GenerateFromPassword([]byte("dummy login comparison"), users.PasswordCost)
 	if err != nil {
 		return nil, fmt.Errorf("prepare dummy bcrypt comparison: %w", err)
 	}
-	return &Service{
+	service := &Service{
 		users: accounts, sessions: sessions, jwtKey: []byte(jwtSecret),
 		parser: jwt.NewParser(
 			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
@@ -68,14 +75,18 @@ func NewService(accounts userLookup, sessions refreshStore, jwtSecret string, ac
 			jwt.WithIssuedAt(),
 			jwt.WithStrictDecoding(),
 		),
-		accessTTL: accessTTL, refreshTTL: refreshTTL, dummyHash: dummyHash, logger: logger,
-	}, nil
+		accessTTL: accessTTL, refreshTTL: refreshTTL, dummyHash: dummyHash, logger: logger, branches: branches,
+	}
+	// Reuse a valid bcrypt salt and checksum at lower costs for work padding.
+	for cost := bcrypt.MinCost; cost < users.PasswordCost; cost++ {
+		service.padding[cost] = fmt.Appendf(nil, "%s%02d%s", dummyHash[:4], cost, dummyHash[6:])
+	}
+	return service, nil
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {
-	email := strings.ToLower(strings.TrimSpace(input.Email))
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email {
+	email := emailaddr.Normalize(input.Email)
+	if !emailaddr.Valid(email) {
 		return LoginResult{}, fmt.Errorf("email must be a valid email address: %w", apperrors.ErrValidation)
 	}
 	if input.Password == "" {
@@ -94,18 +105,23 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("look up login user: %w", err)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil ||
+	if !s.passwordMatches([]byte(user.PasswordHash), []byte(input.Password)) ||
 		!user.IsActive || !codes.Validate(codes.USR, user.Code) || !users.IsValidUsername(user.Username) ||
 		!rbac.IsValidRole(user.Role) {
 		return LoginResult{}, apperrors.ErrUnauthorized
 	}
 
+	branches, err := s.branchContext(ctx, user.Code)
+	if err != nil {
+		return LoginResult{}, err
+	}
 	now := time.Now().UTC()
 	refreshToken := randomToken(32)
 	result, err := s.issueSession(profile(user), refreshToken, now)
 	if err != nil {
 		return LoginResult{}, err
 	}
+	result.BranchContext = &branches
 	session := refreshSession{
 		Base:      basemodel.NewAudit(user.Username),
 		TokenHash: hashRefreshToken(refreshToken), FamilyCode: randomToken(16), ExpiresAt: now.Add(s.refreshTTL),
@@ -117,6 +133,23 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		return LoginResult{}, fmt.Errorf("persist login refresh session: %w", err)
 	}
 	return result, nil
+}
+
+func (s *Service) passwordMatches(hash, password []byte) bool {
+	cost, err := bcrypt.Cost(hash)
+	if err != nil || cost > users.PasswordCost {
+		_ = bcrypt.CompareHashAndPassword(s.dummyHash, password)
+		return false
+	}
+	err = bcrypt.CompareHashAndPassword(hash, password)
+	if err != nil && !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		_ = bcrypt.CompareHashAndPassword(s.dummyHash, password)
+		return false
+	}
+	for extra := cost; extra < users.PasswordCost; extra++ {
+		_ = bcrypt.CompareHashAndPassword(s.padding[extra], password)
+	}
+	return err == nil
 }
 
 func (s *Service) issueSession(user UserProfile, refreshToken string, now time.Time) (LoginResult, error) {
@@ -140,7 +173,7 @@ func (s *Service) issueSession(user UserProfile, refreshToken string, now time.T
 }
 
 func (s *Service) Refresh(ctx context.Context, raw string) (LoginResult, error) {
-	if raw == "" {
+	if !validRefreshToken(raw) {
 		return LoginResult{}, apperrors.ErrUnauthorized
 	}
 	hash := hashRefreshToken(raw)
@@ -178,17 +211,31 @@ func (s *Service) Refresh(ctx context.Context, raw string) (LoginResult, error) 
 		return LoginResult{}, fmt.Errorf("refresh session transaction: %w", err)
 	}
 	if current.Revoked {
-		s.logger.WarnContext(ctx, "refresh token reuse detected", "user_code", current.User.Code)
+		if codes.Validate(codes.USR, current.User.Code) {
+			s.logger.WarnContext(ctx, "refresh token reuse detected", "user_code", current.User.Code)
+		} else {
+			s.logger.WarnContext(ctx, "refresh token reuse detected with an invalid owner code")
+		}
 		return LoginResult{}, apperrors.ErrUnauthorized
 	}
 	return s.issueSession(current.User, nextToken, time.Now().UTC())
 }
 
 func (s *Service) Logout(ctx context.Context, raw string) error {
-	if raw == "" {
+	if !validRefreshToken(raw) {
 		return nil
 	}
 	return s.sessions.revokeRefreshToken(ctx, hashRefreshToken(raw))
+}
+
+func validRefreshToken(raw string) bool {
+	encoding := base64.RawURLEncoding.Strict()
+	if len(raw) != encoding.EncodedLen(32) {
+		return false
+	}
+	var token [32]byte
+	n, err := encoding.Decode(token[:], []byte(raw))
+	return err == nil && n == len(token)
 }
 
 func (s *Service) LogoutAll(ctx context.Context, code string) error {
@@ -203,21 +250,42 @@ func hashRefreshToken(raw string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func (s *Service) Me(ctx context.Context, code string) (UserProfile, error) {
+func (s *Service) Me(ctx context.Context, code string) (MeResult, error) {
 	if !codes.Validate(codes.USR, code) {
-		return UserProfile{}, apperrors.ErrUnauthorized
+		return MeResult{}, apperrors.ErrUnauthorized
 	}
 	user, err := s.users.GetByCode(ctx, code)
 	if missingUser(err) {
-		return UserProfile{}, apperrors.ErrUnauthorized
+		return MeResult{}, apperrors.ErrUnauthorized
 	}
 	if err != nil {
-		return UserProfile{}, fmt.Errorf("look up authenticated user: %w", err)
+		return MeResult{}, fmt.Errorf("look up authenticated user: %w", err)
 	}
 	if !user.IsActive {
-		return UserProfile{}, apperrors.ErrUnauthorized
+		return MeResult{}, apperrors.ErrUnauthorized
 	}
-	return profile(user), nil
+	branches, err := s.branchContext(ctx, user.Code)
+	if err != nil {
+		return MeResult{}, err
+	}
+	return MeResult{User: profile(user), BranchContext: branches}, nil
+}
+
+func (s *Service) branchContext(ctx context.Context, userCode string) (BranchContext, error) {
+	assigned, err := s.branches.BranchContext(ctx, userCode)
+	if err != nil {
+		return BranchContext{}, fmt.Errorf("load auth branch context: %w", err)
+	}
+	result := BranchContext{Branches: make([]BranchProfile, 0, len(assigned))}
+	for _, b := range assigned {
+		result.Branches = append(result.Branches, BranchProfile{
+			Code: b.BranchCode, Name: b.Name, CityCode: b.CityCode, Timezone: b.Timezone, IsDefault: b.IsDefault,
+		})
+		if b.IsDefault {
+			result.DefaultBranchCode = &b.BranchCode
+		}
+	}
+	return result, nil
 }
 
 func (s *Service) ParseAccessToken(raw string) (code, username, role string, err error) {
@@ -233,6 +301,22 @@ func (s *Service) ParseAccessToken(raw string) (code, username, role string, err
 		return "", "", "", apperrors.ErrUnauthorized
 	}
 	return claims.Subject, claims.Username, claims.Role, nil
+}
+
+// AuthenticateAccessToken checks that the signed identity still matches the current account.
+func (s *Service) AuthenticateAccessToken(ctx context.Context, raw string) (code, username, role string, err error) {
+	code, username, role, err = s.ParseAccessToken(raw)
+	if err != nil {
+		return "", "", "", err
+	}
+	user, err := s.users.GetByCode(ctx, code)
+	if missingUser(err) || (err == nil && (!user.IsActive || username != user.Username || role != user.Role)) {
+		return "", "", "", apperrors.ErrUnauthorized
+	}
+	if err != nil {
+		return "", "", "", fmt.Errorf("verify current access account: %w", err)
+	}
+	return code, username, role, nil
 }
 
 func missingUser(err error) bool {

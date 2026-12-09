@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/mail"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -16,6 +15,7 @@ import (
 	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
 	"logistics/internal/shared/codes"
+	"logistics/internal/shared/emailaddr"
 	apperrors "logistics/internal/shared/errors"
 )
 
@@ -25,7 +25,7 @@ const PasswordCost = 12
 var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,30}$`)
 
 func IsValidUsername(username string) bool {
-	return usernamePattern.MatchString(username)
+	return username != basemodel.SystemUsername && usernamePattern.MatchString(username)
 }
 
 type UserRepository interface {
@@ -35,7 +35,8 @@ type UserRepository interface {
 	List(context.Context, int, int) (UserPage, error)
 	Update(context.Context, string, UserChanges) (User, error)
 	SetActive(context.Context, string, bool) (User, error)
-	lockAssignmentUser(context.Context, string) (bool, error)
+	inTx(context.Context, func(context.Context) error) error
+	lockMutationUsers(context.Context, string, string) (actor, target User, err error)
 	setAssignedCity(context.Context, string, string) error
 }
 
@@ -56,14 +57,21 @@ func (s *Service) Create(ctx context.Context, input CreateUserInput) (User, erro
 		return User{}, invalidUsername()
 	}
 	name := strings.TrimSpace(input.FullName)
-	if name == "" {
-		return User{}, invalid("full_name", "is required")
+	if err := validateFullName(name); err != nil {
+		return User{}, err
 	}
 	if err := validateRole(input.Role); err != nil {
 		return User{}, err
 	}
 	if err := validatePassword(input.Password); err != nil {
 		return User{}, err
+	}
+	actor, system, err := mutationActor(ctx, rbac.UsersCreate)
+	if err != nil {
+		return User{}, err
+	}
+	if !system && !rbac.CanAssignRole(actor.Role, input.Role) {
+		return User{}, apperrors.ErrForbidden
 	}
 
 	_, err = s.repo.GetByEmail(ctx, email)
@@ -77,9 +85,20 @@ func (s *Service) Create(ctx context.Context, input CreateUserInput) (User, erro
 	if err != nil {
 		return User{}, err
 	}
-	user, err := s.repo.Create(ctx, User{
-		Base:     basemodel.NewAudit(basemodel.Actor(ctx)),
-		Username: input.Username, Email: email, FullName: name, Role: input.Role, PasswordHash: hash,
+	var user User
+	err = s.repo.inTx(ctx, func(ctx context.Context) error {
+		current, _, err := s.authorizeUserMutation(ctx, "", rbac.UsersCreate)
+		if err != nil {
+			return err
+		}
+		if !rbac.CanAssignRole(current.Role, input.Role) {
+			return apperrors.ErrForbidden
+		}
+		user, err = s.repo.Create(ctx, User{
+			Base:     basemodel.NewAudit(basemodel.Actor(ctx)),
+			Username: input.Username, Email: email, FullName: name, Role: input.Role, PasswordHash: hash,
+		})
+		return err
 	})
 	return user, mapRepositoryError("create user", err)
 }
@@ -107,8 +126,8 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 	}
 	if input.FullName != nil {
 		name := strings.TrimSpace(*input.FullName)
-		if name == "" {
-			return User{}, invalid("full_name", "is required")
+		if err := validateFullName(name); err != nil {
+			return User{}, err
 		}
 		changes.FullName = &name
 	}
@@ -127,16 +146,14 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 		}
 		changes.PasswordHash = &hash
 	}
-	user, err := s.repo.Update(ctx, code, changes)
-	return user, mapRepositoryError("update user", err)
+	return s.mutateUser(ctx, code, changes)
 }
 
 func (s *Service) SetActive(ctx context.Context, code string, active bool) (User, error) {
 	if err := validateCode(code); err != nil {
 		return User{}, err
 	}
-	user, err := s.repo.SetActive(ctx, code, active)
-	return user, mapRepositoryError("set user active status", err)
+	return s.mutateUser(ctx, code, UserChanges{IsActive: &active})
 }
 
 func (s *Service) List(ctx context.Context, limit, offset int) (UserPage, error) {
@@ -176,7 +193,7 @@ func emailConflict() error {
 }
 
 func invalidUsername() error {
-	return invalid("username", "must be 3 to 30 characters using lowercase letters, digits, periods, underscores, or hyphens")
+	return invalid("username", "must be an available username of 3 to 30 lowercase letters, digits, periods, underscores, or hyphens")
 }
 
 func validateCode(code string) error {
@@ -187,12 +204,18 @@ func validateCode(code string) error {
 }
 
 func normalizeEmail(email string) (string, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email {
+	email = emailaddr.Normalize(email)
+	if !emailaddr.Valid(email) {
 		return "", invalid("email", "must be a valid email address")
 	}
 	return email, nil
+}
+
+func validateFullName(name string) error {
+	if name == "" || strings.ContainsRune(name, 0) {
+		return invalid("full_name", "must be nonempty text without NUL characters")
+	}
+	return nil
 }
 
 func validateRole(role string) error {

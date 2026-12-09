@@ -12,7 +12,15 @@ type transactionKey struct{}
 
 // InTransaction lets cooperating modules use the same transaction through their service ports.
 func InTransaction(ctx context.Context, pool *pgxpool.Pool, run func(context.Context) error) error {
-	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	return inTransaction(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, run)
+}
+
+func InReadSnapshot(ctx context.Context, pool *pgxpool.Pool, run func(context.Context) error) error {
+	return inTransaction(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, run)
+}
+
+func inTransaction(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOptions, run func(context.Context) error) error {
+	return pgx.BeginTxFunc(ctx, pool, options, func(tx pgx.Tx) error {
 		return run(context.WithValue(ctx, transactionKey{}, tx))
 	})
 }

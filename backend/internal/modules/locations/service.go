@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	_ "time/tzdata"
 
@@ -12,6 +13,7 @@ import (
 
 	"logistics/internal/shared/basemodel"
 	"logistics/internal/shared/codes"
+	"logistics/internal/shared/emailaddr"
 	apperrors "logistics/internal/shared/errors"
 )
 
@@ -45,6 +47,9 @@ func NewService(repo locationStore) *Service {
 }
 
 func (s *Service) CreateCity(ctx context.Context, input CityInput) (City, error) {
+	if err := validateCityInput(input); err != nil {
+		return City{}, err
+	}
 	country, active := "India", true
 	city := City{Country: &country, IsActive: &active}
 	city.Base = basemodel.NewAudit(basemodel.Actor(ctx))
@@ -73,6 +78,9 @@ func (s *Service) UpdateCity(ctx context.Context, code string, input CityInput) 
 	if input == (CityInput{}) {
 		return City{}, invalid("provide at least one city field to update")
 	}
+	if err := validateCityInput(input); err != nil {
+		return City{}, err
+	}
 
 	var result City
 	err := s.repo.inTx(ctx, func(q locationQueries) error {
@@ -89,7 +97,7 @@ func (s *Service) UpdateCity(ctx context.Context, code string, input CityInput) 
 }
 
 func (s *Service) CreateBranch(ctx context.Context, input BranchInput) (Branch, error) {
-	if err := validateTimezone(input.Timezone); err != nil {
+	if err := validateBranchInput(input); err != nil {
 		return Branch{}, err
 	}
 	active := true
@@ -132,7 +140,7 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 	if input == (BranchInput{}) {
 		return Branch{}, invalid("provide at least one branch field to update")
 	}
-	if err := validateTimezone(input.Timezone); err != nil {
+	if err := validateBranchInput(input); err != nil {
 		return Branch{}, err
 	}
 
@@ -162,6 +170,32 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 
 func validCityCode(code *string) bool {
 	return code != nil && codes.Validate(codes.CTY, *code)
+}
+
+func validateCityInput(input CityInput) error {
+	for _, value := range []*string{input.Name.value, input.State.value, input.Country.value} {
+		if value != nil && strings.ContainsRune(*value, 0) {
+			return invalid("location text cannot contain NUL characters")
+		}
+	}
+	for _, value := range []*string{input.Name.value, input.State.value} {
+		if value != nil && len(*value) > 1020 {
+			return invalid("city name and state must each be at most 1020 bytes")
+		}
+	}
+	return nil
+}
+
+func validateBranchInput(input BranchInput) error {
+	for _, value := range []*string{input.Name.value, input.ContactName.value, input.ContactPhone.value} {
+		if value != nil && strings.ContainsRune(*value, 0) {
+			return invalid("location text cannot contain NUL characters")
+		}
+	}
+	if input.ContactEmail.value != nil && !emailaddr.Valid(*input.ContactEmail.value) {
+		return invalid("contact_email must be a valid email address")
+	}
+	return validateTimezone(input.Timezone)
 }
 
 func validateTimezone(timezone field[string]) error {

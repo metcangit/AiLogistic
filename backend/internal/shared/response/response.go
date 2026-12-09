@@ -2,6 +2,7 @@ package response
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 )
 
@@ -31,5 +32,7 @@ func write(w http.ResponseWriter, status int, body envelope) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(append(payload, '\n'))
+	if _, err := w.Write(append(payload, '\n')); err != nil {
+		slog.Debug("could not write JSON response")
+	}
 }

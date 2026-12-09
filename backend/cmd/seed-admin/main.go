@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,6 +18,7 @@ import (
 	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
 	apperrors "logistics/internal/shared/errors"
+	"logistics/internal/shared/logging"
 )
 
 func main() {
@@ -27,7 +28,9 @@ func main() {
 func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	logger := logging.NewJSON(os.Stdout)
 	created, err := seedAdmin(ctx)
 	if err != nil {
 		logger.Error("admin seed failed", "error", err)

@@ -16,6 +16,7 @@ type AssignedBranch struct {
 	City       *string `json:"city"`
 	Timezone   *string `json:"timezone"`
 	IsDefault  bool    `json:"isDefault"`
+	Active     bool    `json:"-"`
 }
 
 type AssignCityInput struct {

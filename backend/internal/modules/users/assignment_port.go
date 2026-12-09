@@ -7,16 +7,32 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"logistics/internal/database"
+	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
 	"logistics/internal/shared/codes"
+	apperrors "logistics/internal/shared/errors"
 )
 
-func (s *Service) LockAssignmentUser(ctx context.Context, code string) (bool, error) {
-	if err := validateCode(code); err != nil {
+func (s *Service) AuthorizeCityAssignment(ctx context.Context, code string) (bool, error) {
+	_, target, err := s.authorizeUserMutation(ctx, code, rbac.UsersUpdate)
+	return target.IsActive, err
+}
+
+func (s *Service) AuthorizeBranchAssignment(ctx context.Context, code string, shares func(context.Context, string, string) (bool, error)) (bool, error) {
+	actor, target, err := s.authorizeUserMutation(ctx, code, rbac.UsersUpdate)
+	if err != nil {
 		return false, err
 	}
-	active, err := s.repo.lockAssignmentUser(ctx, code)
-	return active, mapRepositoryError("lock assignment user", err)
+	if actor.Role != rbac.RoleAdmin {
+		shared, err := shares(ctx, actor.Code, target.Code)
+		if err != nil {
+			return false, err
+		}
+		if !shared {
+			return false, apperrors.ErrForbidden
+		}
+	}
+	return target.IsActive, nil
 }
 
 func (s *Service) SetAssignedCity(ctx context.Context, userCode, cityCode string) error {
@@ -26,20 +42,10 @@ func (s *Service) SetAssignedCity(ctx context.Context, userCode, cityCode string
 	if !codes.Validate(codes.CTY, cityCode) {
 		return invalid("cityCode", "must be a city code")
 	}
+	if _, _, err := s.authorizeUserMutation(ctx, userCode, rbac.UsersUpdate); err != nil {
+		return err
+	}
 	return mapRepositoryError("set assigned city", s.repo.setAssignedCity(ctx, userCode, cityCode))
-}
-
-func (r *Repository) lockAssignmentUser(ctx context.Context, code string) (bool, error) {
-	tx, err := database.Transaction(ctx)
-	if err != nil {
-		return false, err
-	}
-	var active bool
-	err = tx.QueryRow(ctx, "SELECT is_active FROM users WHERE code = $1 FOR UPDATE", code).Scan(&active)
-	if err != nil {
-		return false, fmt.Errorf("read locked user: %w", err)
-	}
-	return active, nil
 }
 
 func (r *Repository) setAssignedCity(ctx context.Context, userCode, cityCode string) error {

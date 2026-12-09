@@ -20,6 +20,7 @@ import (
 	"logistics/internal/database"
 	"logistics/internal/middleware"
 	"logistics/internal/modules/users"
+	"logistics/internal/ratelimit"
 	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
 )
@@ -37,17 +38,21 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		t.Fatal("connect to test PostgreSQL")
 	}
 	defer pool.Close()
+	var zone string
+	if err := pool.QueryRow(ctx, "SHOW timezone").Scan(&zone); err != nil || zone != "UTC" {
+		t.Fatalf("session timezone = %q, want UTC (query error: %v)", zone, err)
+	}
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	sessions := NewRepository(pool)
 	accounts := users.NewRepository(pool, sessions)
-	service, err := NewService(accounts, sessions, testJWTSecret, 15*time.Minute, 24*time.Hour, logger)
+	service, err := NewService(accounts, sessions, testJWTSecret, 15*time.Minute, 24*time.Hour, logger, branchContextStub{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
-	router.Route("/api/v1", NewHandler(service, logger, true).RegisterRoutes)
+	router.Route("/api/v1", NewHandler(service, logger, true, ratelimit.NewMemory(5, time.Minute)).RegisterRoutes)
 
 	createUser := func(t *testing.T) users.User {
 		t.Helper()
@@ -90,6 +95,18 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 			FROM refresh_tokens WHERE family_code = $1`, family).Scan(&gotTotal, &gotActive)
 		if err != nil || gotTotal != total || gotActive != active {
 			t.Fatalf("family has %d tokens and %d unrevoked, want %d and %d (query error: %v)", gotTotal, gotActive, total, active, err)
+		}
+	}
+	assertRevokeAudit := func(t *testing.T, raw, username string) {
+		t.Helper()
+		var actor string
+		var created, updated, revoked time.Time
+		err := pool.QueryRow(ctx, `
+			SELECT updated_by, created_at, updated_at, revoked_at
+			FROM refresh_tokens WHERE token_hash = $1`, hashRefreshToken(raw)).Scan(&actor, &created, &updated, &revoked)
+		if err != nil || actor != username || !updated.Equal(revoked) || updated.Before(created) {
+			t.Fatalf("revocation audit actor %q, want %q, created %s, updated %s, revoked %s (query error: %v)",
+				actor, username, created.UTC(), updated.UTC(), revoked.UTC(), err)
 		}
 	}
 	post := func(path, cookie, bearer string) *httptest.ResponseRecorder {
@@ -140,6 +157,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 			t.Fatal("replacement token did not keep the family, receive a fresh TTL, or use the account's username")
 		}
 		assertFamily(t, family, 2, 1)
+		assertRevokeAudit(t, first, user.Username)
 
 		reuse := post("refresh", first, "")
 		if reuse.Code != http.StatusUnauthorized {
@@ -148,6 +166,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		checkSessionCookies(t, reuse, true)
 		assertFamily(t, family, 2, 0)
 		assertFamily(t, separate, 1, 1)
+		assertRevokeAudit(t, next, user.Username)
 		if log := logs.String(); !strings.Contains(log, `"level":"WARN"`) ||
 			!strings.Contains(log, `"user_code":"`+user.Code+`"`) ||
 			strings.Contains(log, first) || strings.Contains(log, next) ||
@@ -170,6 +189,22 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		assertFamily(t, family, 1, 1)
 	})
 
+	t.Run("ambiguous refresh cookie", func(t *testing.T) {
+		user := createUser(t)
+		family := randomToken(16)
+		raw := createToken(t, user.Code, family, time.Now().UTC().Add(time.Hour))
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/auth/refresh", nil)
+		r.AddCookie(&http.Cookie{Name: "refresh_token", Value: raw})
+		r.AddCookie(&http.Cookie{Name: "refresh_token", Value: randomToken(32)})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("ambiguous cookie status = %d, want 401", w.Code)
+		}
+		checkSessionCookies(t, w, true)
+		assertFamily(t, family, 1, 1)
+	})
+
 	t.Run("missing user", func(t *testing.T) {
 		family := randomToken(16)
 		code := "USR-" + strconv.FormatInt(time.Now().UTC().UnixNano(), 10)
@@ -185,6 +220,32 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		}
 		checkSessionCookies(t, w, true)
 		assertFamily(t, family, 1, 1)
+		if _, err := pool.Exec(ctx, `
+			UPDATE refresh_tokens
+			SET created_at = statement_timestamp() + interval '1 minute',
+			    updated_at = statement_timestamp() + interval '1 minute'
+			WHERE token_hash = $1`, hashRefreshToken(raw)); err != nil {
+			t.Fatal("simulate a refresh token written by a host clock ahead of PostgreSQL")
+		}
+		if w := post("logout", raw, ""); w.Code != http.StatusNoContent {
+			t.Fatalf("orphaned token logout status = %d", w.Code)
+		}
+		assertRevokeAudit(t, raw, basemodel.SystemUsername)
+	})
+
+	t.Run("failed replacement rolls back revocation", func(t *testing.T) {
+		user := createUser(t)
+		family := randomToken(16)
+		raw := createToken(t, user.Code, family, time.Now().UTC().Add(time.Hour))
+		failingService := *service
+		failingService.sessions = failingRotationStore{sessions}
+		if _, err := failingService.Refresh(ctx, raw); !errors.Is(err, errRotation) {
+			t.Fatalf("refresh returned %v, want replacement failure", err)
+		}
+		assertFamily(t, family, 1, 1)
+		if w := post("refresh", raw, ""); w.Code != http.StatusOK {
+			t.Fatalf("rolled-back token could not be refreshed, status = %d", w.Code)
+		}
 	})
 
 	t.Run("concurrent refresh", func(t *testing.T) {
@@ -212,21 +273,26 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 
 	t.Run("user deactivation", func(t *testing.T) {
 		user := createUser(t)
+		operator := createUser(t)
+		if _, err := pool.Exec(ctx, "UPDATE users SET role = $1 WHERE code = $2", rbac.RoleAdmin, operator.Code); err != nil {
+			t.Fatal("give test operator the admin role")
+		}
 		firstFamily, secondFamily := randomToken(16), randomToken(16)
 		raw := createToken(t, user.Code, firstFamily, time.Now().UTC().Add(time.Hour))
 		createToken(t, user.Code, secondFamily, time.Now().UTC().Add(time.Hour))
-		actorCtx := middleware.WithAuthUser(ctx, middleware.AuthUser{Code: "USR-000010", Username: "operator", Role: rbac.RoleAdmin})
+		actorCtx := middleware.WithAuthUser(ctx, middleware.AuthUser{Code: operator.Code, Username: operator.Username, Role: rbac.RoleAdmin})
 		user, err := users.NewService(accounts).SetActive(actorCtx, user.Code, false)
-		if err != nil || user.IsActive || user.UpdatedBy == nil || *user.UpdatedBy != "operator" {
+		if err != nil || user.IsActive || user.UpdatedBy == nil || *user.UpdatedBy != operator.Username {
 			t.Fatal("deactivate user")
 		}
 		var auditCount int
-		err = pool.QueryRow(ctx, "SELECT count(*) FROM refresh_tokens WHERE user_code = $1 AND updated_by = $2", user.Code, "operator").Scan(&auditCount)
+		err = pool.QueryRow(ctx, "SELECT count(*) FROM refresh_tokens WHERE user_code = $1 AND updated_by = $2", user.Code, operator.Username).Scan(&auditCount)
 		if err != nil || auditCount != 2 {
 			t.Fatal("revocation did not use the acting username")
 		}
 		assertFamily(t, firstFamily, 1, 0)
 		assertFamily(t, secondFamily, 1, 0)
+		assertRevokeAudit(t, raw, operator.Username)
 		w := post("refresh", raw, "")
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("inactive user's refresh status = %d", w.Code)
@@ -238,6 +304,11 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 			t.Fatalf("inactive user with unrevoked token returned %d", w.Code)
 		}
 		checkSessionCookies(t, w, true)
+		systemCtx := basemodel.WithActor(ctx, basemodel.SystemUsername)
+		if _, err := users.NewService(accounts).SetActive(systemCtx, user.Code, false); err != nil {
+			t.Fatal("system deactivation failed")
+		}
+		assertRevokeAudit(t, unrevoked, basemodel.SystemUsername)
 	})
 
 	t.Run("logout and logout all", func(t *testing.T) {
@@ -256,6 +327,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		checkSessionCookies(t, w, true)
 		assertFamily(t, firstFamily, 1, 0)
 		assertFamily(t, secondFamily, 1, 1)
+		assertRevokeAudit(t, first, user.Username)
 
 		if w := post("logout-all", "", expired.AccessToken); w.Code != http.StatusUnauthorized {
 			t.Fatalf("logout all accepted expired access token with status %d", w.Code)
@@ -280,7 +352,8 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 	t.Run("failed revocation rolls back deactivation", func(t *testing.T) {
 		user := createUser(t)
 		failing := users.NewRepository(pool, failingRevoker{})
-		_, err := users.NewService(failing).SetActive(ctx, user.Code, false)
+		systemCtx := basemodel.WithActor(ctx, basemodel.SystemUsername)
+		_, err := users.NewService(failing).SetActive(systemCtx, user.Code, false)
 		if !errors.Is(err, errRevocation) {
 			t.Fatalf("SetActive returned %v, want revocation failure", err)
 		}
@@ -292,6 +365,21 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 }
 
 var errRevocation = errors.New("test revocation failure")
+var errRotation = errors.New("test refresh replacement failure")
+
+type failingRotationStore struct{ *Repository }
+
+func (s failingRotationStore) withRefreshTransaction(ctx context.Context, run func(refreshTransaction) error) error {
+	return s.Repository.withRefreshTransaction(ctx, func(tx refreshTransaction) error {
+		return run(failingRotationTransaction{tx})
+	})
+}
+
+type failingRotationTransaction struct{ refreshTransaction }
+
+func (failingRotationTransaction) insertRefreshSession(context.Context, string, refreshSession) error {
+	return errRotation
+}
 
 type failingRevoker struct{}
 
@@ -302,7 +390,11 @@ func (failingRevoker) RevokeUserRefreshTokens(context.Context, pgx.Tx, string) e
 func checkSessionCookies(t *testing.T, w *httptest.ResponseRecorder, cleared bool) map[string]*http.Cookie {
 	t.Helper()
 	result := w.Result()
-	defer result.Body.Close()
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			t.Error("close test response:", err)
+		}
+	}()
 	cookies := make(map[string]*http.Cookie)
 	for _, cookie := range result.Cookies() {
 		cookies[cookie.Name] = cookie

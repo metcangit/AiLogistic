@@ -12,6 +12,13 @@ LEFT JOIN cities AS c ON c.code = u.city_code
 WHERE u.city_code IS NOT NULL AND c.code IS NULL
 ORDER BY u.code;
 
+-- Refresh tokens whose user code has no user.
+SELECT rt.code AS token_code, rt.user_code
+FROM refresh_tokens AS rt
+LEFT JOIN users AS u ON u.code = rt.user_code
+WHERE u.code IS NULL
+ORDER BY rt.code;
+
 -- Assignments whose user or branch code has no matching row.
 SELECT ub.code AS assignment_code, ub.user_code, ub.branch_code,
        (u.code IS NULL) AS missing_user, (b.code IS NULL) AS missing_branch

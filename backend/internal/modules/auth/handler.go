@@ -5,12 +5,18 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
+	"net"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"time"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
 	"logistics/internal/middleware"
+	"logistics/internal/ratelimit"
+	"logistics/internal/shared/emailaddr"
 	apperrors "logistics/internal/shared/errors"
 	"logistics/internal/shared/response"
 )
@@ -20,22 +26,36 @@ type Handler struct {
 	logger       *slog.Logger
 	cookieSecure bool
 	cookieMaxAge int
+	loginLimiter ratelimit.Limiter
 }
 
-func NewHandler(service *Service, logger *slog.Logger, cookieSecure bool) *Handler {
+func NewHandler(service *Service, logger *slog.Logger, cookieSecure bool, loginLimiter ratelimit.Limiter) *Handler {
 	return &Handler{
 		service: service, logger: logger, cookieSecure: cookieSecure,
 		cookieMaxAge: max(1, int(service.refreshTTL/time.Second)),
+		loginLimiter: loginLimiter,
 	}
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		response.Error(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json")
+		return
+	}
 	var input *LoginInput
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil || input == nil || decoder.Decode(new(any)) != io.EOF {
 		response.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Body must be a JSON object with email and password")
+		return
+	}
+	email := emailaddr.Normalize(input.Email)
+	if allowed, wait := h.loginLimiter.Allow(clientIP(r.RemoteAddr) + "\x00" + email); !allowed {
+		seconds := max(1, int((wait+time.Second-1)/time.Second))
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		response.Error(w, http.StatusTooManyRequests, "RATE_LIMITED", "Too many login attempts")
 		return
 	}
 
@@ -54,6 +74,17 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 
 	h.writeSessionCookies(w, result.RefreshToken, h.cookieMaxAge)
 	response.JSON(w, http.StatusOK, result)
+}
+
+func clientIP(remoteAddr string) string {
+	host := remoteAddr
+	if ip, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		host = ip
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().String()
+	}
+	return host
 }
 
 func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
@@ -101,11 +132,11 @@ func (h *Handler) logoutAll(w http.ResponseWriter, r *http.Request) {
 }
 
 func refreshCookie(r *http.Request) string {
-	cookie, err := r.Cookie("refresh_token")
-	if err != nil {
+	cookies := r.CookiesNamed("refresh_token")
+	if len(cookies) != 1 {
 		return ""
 	}
-	return cookie.Value
+	return cookies[0].Value
 }
 
 func (h *Handler) writeSessionCookies(w http.ResponseWriter, refreshToken string, maxAge int) {

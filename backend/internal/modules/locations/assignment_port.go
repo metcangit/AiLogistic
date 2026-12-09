@@ -14,7 +14,7 @@ type BranchAssignmentDetails struct {
 	Code     string
 	Name     *string
 	CityCode *string
-	City      *string
+	City     *string
 	Timezone string
 	Active   bool
 }
@@ -61,7 +61,11 @@ func lockAssignmentLocation(ctx context.Context, query, code string) (bool, erro
 }
 
 func (r *Repository) branchAssignmentDetails(ctx context.Context, branchCodes []string) ([]BranchAssignmentDetails, error) {
-	rows, err := r.pool.Query(ctx, `
+	var db locationDB = r.pool
+	if tx, err := database.Transaction(ctx); err == nil {
+		db = tx
+	}
+	rows, err := db.Query(ctx, `
 		SELECT b.code, b.name, b.city_code, c.name AS city, b.timezone, b.is_active IS TRUE AS active
 		FROM branches b LEFT JOIN cities c ON c.code = b.city_code
 		WHERE b.code = ANY($1)`, branchCodes)

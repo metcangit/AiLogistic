@@ -18,7 +18,8 @@ import (
 
 type UserPort interface {
 	GetByCode(context.Context, string) (users.User, error)
-	LockAssignmentUser(context.Context, string) (bool, error)
+	AuthorizeCityAssignment(context.Context, string) (bool, error)
+	AuthorizeBranchAssignment(context.Context, string, func(context.Context, string, string) (bool, error)) (bool, error)
 	SetAssignedCity(context.Context, string, string) error
 }
 
@@ -30,11 +31,13 @@ type LocationPort interface {
 
 type assignmentStore interface {
 	inTx(context.Context, func(context.Context) error) error
+	inReadSnapshot(context.Context, func(context.Context) error) error
 	list(context.Context, string) ([]Assignment, error)
 	insert(context.Context, Assignment) (Assignment, error)
 	clearOtherDefault(context.Context, string, string) error
 	setDefault(context.Context, string, string) error
 	remove(context.Context, string, string) (bool, error)
+	shareBranch(context.Context, string, string) (bool, error)
 }
 
 type Service struct {
@@ -52,7 +55,7 @@ func (s *Service) AssignCity(ctx context.Context, userCode, cityCode string) err
 		return err
 	}
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
-		if err := requireActiveUser(s.users.LockAssignmentUser(ctx, userCode)); err != nil {
+		if err := requireActiveUser(s.users.AuthorizeCityAssignment(ctx, userCode)); err != nil {
 			return err
 		}
 		active, err := s.locations.LockAssignmentCity(ctx, cityCode)
@@ -71,6 +74,20 @@ func (s *Service) ListBranches(ctx context.Context, userCode string) ([]Assigned
 	if _, err := s.users.GetByCode(ctx, userCode); err != nil {
 		return nil, assignmentError("get assignment user", err)
 	}
+	return s.BranchContext(ctx, userCode)
+}
+
+func (s *Service) BranchContext(ctx context.Context, userCode string) ([]AssignedBranch, error) {
+	var result []AssignedBranch
+	err := s.repo.inReadSnapshot(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = s.branchContext(ctx, userCode)
+		return err
+	})
+	return result, err
+}
+
+func (s *Service) branchContext(ctx context.Context, userCode string) ([]AssignedBranch, error) {
 	assignments, err := s.repo.list(ctx, userCode)
 	if err != nil {
 		return nil, assignmentError("list branch assignments", err)
@@ -103,6 +120,7 @@ func (s *Service) ListBranches(ctx context.Context, userCode string) ([]Assigned
 		result[i].CityCode = branch.CityCode
 		result[i].City = branch.City
 		result[i].Timezone = &branch.Timezone
+		result[i].Active = branch.Active
 		if branch.Active {
 			if fallback == -1 {
 				fallback = i
@@ -121,13 +139,29 @@ func (s *Service) ListBranches(ctx context.Context, userCode string) ([]Assigned
 	return result, nil
 }
 
+func (s *Service) ResolveActiveBranch(ctx context.Context, userCode, requestedCode string) (code, timezone string, err error) {
+	branches, err := s.BranchContext(ctx, userCode)
+	if err != nil {
+		return "", "", err
+	}
+	for _, b := range branches {
+		if b.Active && (b.BranchCode == requestedCode || (requestedCode == "" && b.IsDefault)) {
+			return b.BranchCode, *b.Timezone, nil
+		}
+	}
+	if requestedCode != "" {
+		return "", "", apperrors.ErrForbidden
+	}
+	return "", "", nil
+}
+
 func (s *Service) AssignBranch(ctx context.Context, userCode string, input AssignBranchInput) (Assignment, error) {
 	if err := validateCodes(userCode, codes.BRN, input.BranchCode); err != nil {
 		return Assignment{}, err
 	}
 	var result Assignment
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
-		if err := requireActiveUser(s.users.LockAssignmentUser(ctx, userCode)); err != nil {
+		if err := requireActiveUser(s.users.AuthorizeBranchAssignment(ctx, userCode, s.repo.shareBranch)); err != nil {
 			return err
 		}
 		active, err := s.locations.LockAssignmentBranch(ctx, input.BranchCode)
@@ -158,7 +192,7 @@ func (s *Service) SwitchDefault(ctx context.Context, userCode, branchCode string
 		return err
 	}
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
-		if _, err := s.users.LockAssignmentUser(ctx, userCode); err != nil {
+		if _, err := s.users.AuthorizeBranchAssignment(ctx, userCode, s.repo.shareBranch); err != nil {
 			return err
 		}
 		assignments, err := s.repo.list(ctx, userCode)
@@ -185,7 +219,7 @@ func (s *Service) RemoveBranch(ctx context.Context, userCode, branchCode string)
 		return err
 	}
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
-		if _, err := s.users.LockAssignmentUser(ctx, userCode); err != nil {
+		if _, err := s.users.AuthorizeBranchAssignment(ctx, userCode, s.repo.shareBranch); err != nil {
 			return err
 		}
 		wasDefault, err := s.repo.remove(ctx, userCode, branchCode)

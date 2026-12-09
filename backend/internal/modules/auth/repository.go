@@ -67,8 +67,8 @@ func (q refreshQueries) loadRefreshSession(ctx context.Context, hash string) (st
 	}
 	// Lock the user before the token, in the same order as account-wide revocation.
 	err := q.db.QueryRow(ctx, `
-		SELECT username, email, full_name, role, is_active FROM users WHERE code = $1 FOR UPDATE`, session.User.Code).
-		Scan(&session.User.Username, &session.User.Email, &session.User.FullName, &session.User.Role, &session.UserActive)
+		SELECT username, email, full_name, role, city_code, is_active FROM users WHERE code = $1 FOR UPDATE`, session.User.Code).
+		Scan(&session.User.Username, &session.User.Email, &session.User.FullName, &session.User.Role, &session.User.CityCode, &session.UserActive)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return session, fmt.Errorf("lock refresh session owner: %w", err)
 	}
@@ -100,11 +100,13 @@ func (q refreshQueries) insertRefreshSession(ctx context.Context, code string, s
 }
 
 func (q refreshQueries) revokeRefreshToken(ctx context.Context, hash string) error {
+	// Keep the audit order when the API and database clocks differ.
 	_, err := q.db.Exec(ctx, `
 		UPDATE refresh_tokens AS t
-		SET revoked_at = statement_timestamp(), updated_at = statement_timestamp(),
-			updated_by = COALESCE(NULLIF($2, ''), (SELECT username FROM users WHERE code = t.user_code))
-		WHERE token_hash = $1 AND revoked_at IS NULL`, hash, basemodel.Actor(ctx))
+		SET revoked_at = GREATEST(statement_timestamp(), created_at, updated_at),
+			updated_at = GREATEST(statement_timestamp(), created_at, updated_at),
+			updated_by = COALESCE(NULLIF($2, ''), (SELECT username FROM users WHERE code = t.user_code), $3)
+		WHERE token_hash = $1 AND revoked_at IS NULL`, hash, basemodel.Actor(ctx), basemodel.SystemUsername)
 	if err != nil {
 		return fmt.Errorf("revoke refresh token: %w", err)
 	}
@@ -114,9 +116,10 @@ func (q refreshQueries) revokeRefreshToken(ctx context.Context, hash string) err
 func (q refreshQueries) revokeRefreshFamily(ctx context.Context, family string) error {
 	_, err := q.db.Exec(ctx, `
 		UPDATE refresh_tokens AS t
-		SET revoked_at = statement_timestamp(), updated_at = statement_timestamp(),
-			updated_by = COALESCE(NULLIF($2, ''), (SELECT username FROM users WHERE code = t.user_code))
-		WHERE family_code = $1 AND revoked_at IS NULL`, family, basemodel.Actor(ctx))
+		SET revoked_at = GREATEST(statement_timestamp(), created_at, updated_at),
+			updated_at = GREATEST(statement_timestamp(), created_at, updated_at),
+			updated_by = COALESCE(NULLIF($2, ''), (SELECT username FROM users WHERE code = t.user_code), $3)
+		WHERE family_code = $1 AND revoked_at IS NULL`, family, basemodel.Actor(ctx), basemodel.SystemUsername)
 	if err != nil {
 		return fmt.Errorf("revoke refresh token family: %w", err)
 	}
@@ -126,8 +129,10 @@ func (q refreshQueries) revokeRefreshFamily(ctx context.Context, family string) 
 func (r *Repository) RevokeUserRefreshTokens(ctx context.Context, tx pgx.Tx, code string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE refresh_tokens
-		SET revoked_at = statement_timestamp(), updated_at = statement_timestamp(), updated_by = NULLIF($2, '')
-		WHERE user_code = $1 AND revoked_at IS NULL`, code, basemodel.Actor(ctx))
+		SET revoked_at = GREATEST(statement_timestamp(), created_at, updated_at),
+			updated_at = GREATEST(statement_timestamp(), created_at, updated_at),
+			updated_by = COALESCE(NULLIF($2, ''), $3)
+		WHERE user_code = $1 AND revoked_at IS NULL`, code, basemodel.Actor(ctx), basemodel.SystemUsername)
 	if err != nil {
 		return fmt.Errorf("revoke user refresh tokens: %w", err)
 	}

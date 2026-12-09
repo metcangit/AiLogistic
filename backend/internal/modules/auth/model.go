@@ -15,15 +15,34 @@ type LoginInput struct {
 }
 
 type UserProfile struct {
-	Code     string `json:"code"`
-	Username string `json:"username"`
-	Email    string `json:"email"`
-	FullName string `json:"full_name"`
-	Role     string `json:"role"`
+	Code     string  `json:"code"`
+	Username string  `json:"username"`
+	Email    string  `json:"email"`
+	FullName string  `json:"fullName"`
+	Role     string  `json:"role"`
+	CityCode *string `json:"cityCode"`
 }
 
 func profile(user users.User) UserProfile {
-	return UserProfile{Code: user.Code, Username: user.Username, Email: user.Email, FullName: user.FullName, Role: user.Role}
+	return UserProfile{Code: user.Code, Username: user.Username, Email: user.Email, FullName: user.FullName, Role: user.Role, CityCode: user.CityCode}
+}
+
+type BranchProfile struct {
+	Code      string  `json:"code"`
+	Name      *string `json:"name"`
+	CityCode  *string `json:"cityCode"`
+	Timezone  *string `json:"timezone"`
+	IsDefault bool    `json:"isDefault"`
+}
+
+type BranchContext struct {
+	Branches          []BranchProfile `json:"branches"`
+	DefaultBranchCode *string         `json:"defaultBranchCode"`
+}
+
+type MeResult struct {
+	User UserProfile `json:"user"`
+	BranchContext
 }
 
 type LoginResult struct {
@@ -31,6 +50,7 @@ type LoginResult struct {
 	ExpiresIn    int64       `json:"expires_in"`
 	User         UserProfile `json:"user"`
 	RefreshToken string      `json:"-"`
+	*BranchContext
 }
 
 type refreshSession struct {

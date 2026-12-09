@@ -1,6 +1,7 @@
 package users
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,12 +17,13 @@ import (
 )
 
 type Handler struct {
-	service *Service
-	logger  *slog.Logger
+	service      *Service
+	logger       *slog.Logger
+	authenticate func(http.Handler) http.Handler
 }
 
-func NewHandler(service *Service, logger *slog.Logger) *Handler {
-	return &Handler{service: service, logger: logger}
+func NewHandler(service *Service, logger *slog.Logger, authenticate func(http.Handler) http.Handler) *Handler {
+	return &Handler{service: service, logger: logger, authenticate: authenticate}
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
@@ -102,16 +104,30 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 
 func decodeUserInput(w http.ResponseWriter, r *http.Request, input any) error {
 	reader := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
-	reader.DisallowUnknownFields()
-	if err := reader.Decode(input); err != nil {
+	var raw json.RawMessage
+	if err := reader.Decode(&raw); err != nil {
+		return invalid("body", "must be a JSON object with supported user fields")
+	}
+	if err := reader.Decode(new(any)); err != io.EOF {
+		return invalid("body", "must contain exactly one JSON object")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return invalid("body", "must be a JSON object with supported user fields")
+	}
+	typed := json.NewDecoder(bytes.NewReader(raw))
+	typed.DisallowUnknownFields()
+	if err := typed.Decode(input); err != nil {
 		var typeError *json.UnmarshalTypeError
 		if errors.As(err, &typeError) && typeError.Field != "" {
 			return invalid(typeError.Field, "must be a JSON "+typeError.Type.Kind().String())
 		}
 		return invalid("body", "must be a JSON object with supported user fields")
 	}
-	if err := reader.Decode(new(any)); err != io.EOF {
-		return invalid("body", "must contain exactly one JSON object")
+	for _, value := range fields {
+		if bytes.Equal(value, []byte("null")) {
+			return invalid("body", "user fields cannot be null")
+		}
 	}
 	return nil
 }

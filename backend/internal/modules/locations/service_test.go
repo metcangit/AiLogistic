@@ -14,7 +14,7 @@ import (
 )
 
 type fakeRepository struct {
-	locationQueries
+	locationStore
 	findCity   func(string, bool) (City, error)
 	saveCity   func(City) (City, error)
 	saveBranch func(Branch) (Branch, error)
