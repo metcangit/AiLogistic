@@ -1,0 +1,157 @@
+'use client'
+
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { Loader2 } from 'lucide-react'
+import { ApiError } from '@/lib/api'
+import { canAssignRole, ROLE_LABEL, ROLES } from '@/lib/permissions'
+import { changedOnly } from '@/lib/form'
+import type { CreateUserInput, ManagedUser, Role, UpdateUserInput } from '@/lib/types'
+import { Button } from './ui/button'
+import { Input } from './ui/input'
+import { Field } from './ui/field'
+import { Alert } from './ui/alert'
+import { SwitchField } from './ui/switch-field'
+import { saveErrorMessage } from './query-state'
+
+const FIELDS = ['full_name', 'username', 'email', 'role', 'password', 'is_active'] as const
+type FieldName = (typeof FIELDS)[number]
+
+const bytes = (s: string) => new TextEncoder().encode(s).length
+
+function makeSchema(creating: boolean) {
+  return z.object({
+    full_name: z.string().trim().min(1, 'Enter the person’s full name'),
+    username: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9._-]{3,30}$/, 'Use 3 to 30 lowercase letters, digits, periods, underscores or hyphens'),
+    email: z.string().trim().email('Enter a valid email address'),
+    role: z.enum(['admin', 'manager', 'dispatcher', 'driver', 'customer', 'vendor']),
+    password: z
+      .string()
+      .refine((p) => (creating ? p.length > 0 : true), 'Set a password')
+      .refine((p) => p === '' || p.length >= 10, 'Use at least 10 characters')
+      .refine((p) => bytes(p) <= 72, 'Keep the password under 72 bytes'),
+    is_active: z.boolean(),
+  })
+}
+type Values = z.infer<ReturnType<typeof makeSchema>>
+
+export function UserForm({
+  user,
+  actorRole,
+  isSelf,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  user?: ManagedUser
+  actorRole: Role
+  isSelf?: boolean
+  submitLabel: string
+  onSubmit: (input: CreateUserInput | UpdateUserInput) => Promise<unknown>
+  onCancel?: () => void
+}) {
+  const creating = !user
+  const form = useForm<Values>({
+    resolver: zodResolver(makeSchema(creating)),
+    defaultValues: {
+      full_name: user?.full_name ?? '',
+      username: user?.username ?? '',
+      email: user?.email ?? '',
+      role: user?.role ?? 'customer',
+      password: '',
+      is_active: user?.is_active ?? true,
+    },
+  })
+  const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
+  const roles = ROLES.filter((r) => canAssignRole(actorRole, r) || r === user?.role)
+
+  async function submit(values: Values) {
+    const clean = { ...values, full_name: values.full_name.trim(), username: values.username.trim(), email: values.email.trim() }
+    try {
+      if (creating) {
+        const { is_active: _ignored, ...input } = clean
+        await onSubmit(input)
+      } else {
+        const input: UpdateUserInput = changedOnly(clean, dirtyFields)
+        if (!input.password) delete input.password
+        await onSubmit(input)
+      }
+      form.reset({ ...values, password: '' })
+    } catch (e) {
+      // User errors read "field: message"; show them next to the field when we can.
+      const m = e instanceof ApiError ? /^(\w+): (.+)$/.exec(e.message) : null
+      if (m && (FIELDS as readonly string[]).includes(m[1])) {
+        form.setError(m[1] as FieldName, { message: m[2].charAt(0).toUpperCase() + m[2].slice(1) })
+      } else if (e instanceof ApiError && e.status === 409) {
+        form.setError('root', { message: 'That username or email is already used by another account.' })
+      } else {
+        form.setError('root', { message: saveErrorMessage(e) })
+      }
+    }
+  }
+
+  return (
+    <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
+      {errors.root && <Alert>{errors.root.message}</Alert>}
+      <Field id="user-full-name" label="Full name" error={errors.full_name?.message}>
+        <Input autoComplete="off" {...form.register('full_name')} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="user-username" label="Username" hint="Shown in change history." error={errors.username?.message}>
+          <Input autoComplete="off" autoCapitalize="none" spellCheck={false} {...form.register('username')} />
+        </Field>
+        <Field id="user-email" label="Email" hint="Used to sign in." error={errors.email?.message}>
+          <Input type="email" autoComplete="off" {...form.register('email')} />
+        </Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          id="user-role"
+          label="Role"
+          hint={isSelf ? 'You can’t change your own role.' : 'You can give roles up to your own.'}
+          error={errors.role?.message}
+        >
+          <select
+            disabled={isSelf}
+            className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            {...form.register('role')}
+          >
+            {roles.map((r) => (
+              <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          id="user-password"
+          label={creating ? 'Password' : 'New password'}
+          hint={creating ? 'At least 10 characters. Share it with the person securely.' : 'Leave empty to keep the current password.'}
+          error={errors.password?.message}
+        >
+          <Input type="password" autoComplete="new-password" {...form.register('password')} />
+        </Field>
+      </div>
+      {!creating && (
+        <SwitchField
+          id="user-active"
+          label="Active"
+          hint={isSelf ? 'You can’t deactivate your own account.' : 'Inactive users can’t sign in. Their sessions end.'}
+          disabled={isSelf}
+          {...form.register('is_active')}
+        />
+      )}
+      <div className="flex gap-2 pt-1">
+        <Button type="submit" disabled={isSubmitting || (!creating && !isDirty)}>
+          {isSubmitting && <Loader2 className="animate-spin" />}
+          {submitLabel}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+        )}
+      </div>
+    </form>
+  )
+}

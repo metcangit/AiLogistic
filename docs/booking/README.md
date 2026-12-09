@@ -1,0 +1,57 @@
+# Booking Bid
+
+Dispatchers create a booking request; it is broadcast to every active carrier that owns an active vehicle of the requested type. Vendors accept (with a rate, in `ACCEPT_WITH_RATE` mode), the dispatcher approves one accepted bid, the other open bids are rejected, and the winning vendor adds the vehicle and driver to confirm the booking.
+
+The API contract is in `Booking-Bid-API-and-Frontend-Contract.pdf` in this folder; the table design is in `Booking-System-Database-Design.pdf`.
+
+## Where the code is
+
+- API: `backend/internal/modules/bookings` (requests, bids, state machine, expiry job) and `backend/internal/modules/fleet` (vehicle types, carriers, vehicles, drivers, vendor accounts).
+- Tables: migrations `000008_fleet` and `000009_bookings`.
+- Screens: `frontend/app/(app)/bookings` (dispatcher board), `frontend/app/(app)/my-bids` (vendor inbox), `frontend/app/(app)/carriers` (fleet admin).
+
+## Run the demo locally
+
+```sh
+cd backend
+cp .env.example .env          # set JWT_SECRET (openssl rand -hex 32)
+make migrate-up
+make seed-admin               # ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_PASSWORD
+DEMO_PASSWORD=choose-a-password make seed-demo
+make run                      # API on :8081
+
+cd ../frontend
+npm install && npm run dev    # http://localhost:3000
+```
+
+`make seed-demo` adds branches, vehicle types, five carriers with vehicles and drivers, and six requests, one in each stage. Run it again with `DEMO_RESET=true` to clear booking data and start the demo fresh.
+
+On a Mac you can do all of this in one step: double-click `scripts/demo-setup.command`. It installs Go and golang-migrate if missing, starts the database in Docker, creates `backend/.env`, runs the migrations and both seeds (password `demo-password-1`), and starts the API and dashboard. Run it again any time to reset the demo.
+
+Demo accounts (all use `DEMO_PASSWORD`):
+
+| Who | Email |
+| --- | --- |
+| Dispatcher | dispatcher@demo.ailogistic.in |
+| Vendors | northline@, sagar@, blueaxle@, kaveri@, metrohaul@demo.ailogistic.in |
+| Customers | customer1@ to customer3@demo.ailogistic.in |
+
+## Suggested walkthrough
+
+1. Dispatcher: open the request in Pending approval. Bids are ranked lowest rate first; approve rank 1 and the others are rejected.
+2. Dispatcher: show the Closed column. The demo request whose bidding deadline had passed is already Expired: the API runs the expiry job every minute by itself. Run expiry job now does the same on demand, so it only changes something when a deadline has just passed.
+3. Dispatcher: New booking request, choose Tempo 14 ft, create and broadcast.
+4. Vendor (northline@): the request appears under New requests. Accept with a rate, then update the rate.
+5. Dispatcher: the new rate and rank show in the request panel and history.
+6. Vendor (blueaxle@): Vehicle info due, choose vehicle and driver, confirm. The dispatcher board shows it as Confirmed.
+
+## Where this differs from the contract
+
+- Validation errors return `400 VALIDATION_ERROR` with field messages in `error.details`, the same as the rest of the API, rather than `422 VALIDATION_FAILED`.
+- Codes follow the repo convention: `BKR-000001` for requests and `BKB-000001` for bids.
+- Booking requests are not scoped to the dispatcher's branches yet.
+- There is no `/internal/demo/reset`; use `make seed-demo` with `DEMO_RESET=true`.
+
+## Settings
+
+`BID_MODE` (`ACCEPT_ONLY` or `ACCEPT_WITH_RATE`), `BID_MAX_RESPONSES`, `BID_DEFAULT_WINDOW_HOURS`, `BID_VEHICLE_INFO_HOURS`, `BID_EXPIRY_EVERY` (how often the API runs the expiry job itself) and `INTERNAL_SECRET` (lets an outside scheduler call the expiry job). See `backend/.env.example`.

@@ -220,7 +220,7 @@ func validateFullName(name string) error {
 
 func validateRole(role string) error {
 	if !rbac.IsValidRole(role) {
-		return invalid("role", "must be admin, manager, dispatcher, driver, or customer")
+		return invalid("role", "must be admin, manager, dispatcher, driver, customer, or vendor")
 	}
 	return nil
 }

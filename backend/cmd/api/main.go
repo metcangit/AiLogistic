@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,6 +13,8 @@ import (
 	"logistics/internal/database"
 	"logistics/internal/middleware"
 	"logistics/internal/modules/auth"
+	"logistics/internal/modules/bookings"
+	"logistics/internal/modules/fleet"
 	"logistics/internal/modules/locations"
 	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
@@ -59,9 +62,40 @@ func run() int {
 	usersHandler := users.NewHandler(usersService, logger, protected)
 	locationsHandler := locations.NewHandler(locationsService, logger, protected)
 	assignmentsHandler := userbranches.NewHandler(assignments, logger, protected)
-	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler), logger); err != nil {
+
+	fleetService := fleet.NewService(fleet.NewRepository(pool))
+	bookingService := bookings.NewService(bookings.NewRepository(pool), fleetService, locationsService, bookings.Config{
+		BidMode: cfg.Bid.BidMode, MaxBidResponses: cfg.Bid.MaxBidResponses,
+		DefaultBidWindowHours: cfg.Bid.DefaultBidWindowHours, VehicleInfoHours: cfg.Bid.VehicleInfoHours,
+	})
+	fleetHandler := fleet.NewHandler(fleetService, logger, protected)
+	bookingHandler := bookings.NewHandler(bookingService, logger, protected, cfg.InternalSecret)
+	go runExpiry(ctx, bookingService, cfg.Bid.ExpiryEvery, logger)
+
+	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler), logger); err != nil {
 		logger.Error("HTTP server failed", "error", err)
 		return 1
 	}
 	return 0
+}
+
+// runExpiry closes bidding on requests whose deadline passed, once a minute by default.
+func runExpiry(ctx context.Context, service *bookings.Service, every time.Duration, logger *slog.Logger) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCtx, cancel := context.WithTimeout(ctx, every)
+			processed, err := service.Expire(runCtx)
+			cancel()
+			if err != nil {
+				logger.ErrorContext(ctx, "booking expiry job failed", "error", err)
+			} else if len(processed) > 0 {
+				logger.InfoContext(ctx, "booking expiry job ran", "processed", len(processed))
+			}
+		}
+	}
 }

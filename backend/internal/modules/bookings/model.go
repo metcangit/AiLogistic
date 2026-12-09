@@ -1,0 +1,232 @@
+package bookings
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Status keys from the contract. The statuses table holds their names and colours.
+const (
+	BRPendingBID         = "BR_PENDING_BID"
+	BRPendingApproval    = "BR_PENDING_APPROVAL"
+	BRVehicleInfoPending = "BR_VEHICLE_INFO_PENDING"
+	BRConfirmed          = "BR_CONFIRMED"
+	BRRejected           = "BR_REJECTED"
+	BRExpired            = "BR_EXPIRED"
+	BRCancelled          = "BR_CANCELLED"
+
+	BBPending   = "BB_PENDING"
+	BBAccepted  = "BB_ACCEPTED"
+	BBApproved  = "BB_APPROVED"
+	BBConfirmed = "BB_CONFIRMED"
+	BBRejected  = "BB_REJECTED"
+	BBExpired   = "BB_EXPIRED"
+	BBCancelled = "BB_CANCELLED"
+
+	ModeAcceptOnly     = "ACCEPT_ONLY"
+	ModeAcceptWithRate = "ACCEPT_WITH_RATE"
+
+	ApprovalManual          = "MANUAL"
+	ApprovalAutoFirstAccept = "AUTO_FIRST_ACCEPT"
+	ApprovalAutoLowestRate  = "AUTO_LOWEST_RATE"
+)
+
+var approvalModes = []string{ApprovalManual, ApprovalAutoFirstAccept, ApprovalAutoLowestRate}
+
+// Config mirrors config.BidConfig so this package does not import the config package.
+type Config struct {
+	BidMode               string   `json:"bidMode"`
+	MaxBidResponses       int      `json:"maxBidResponses"`
+	DefaultBidWindowHours int      `json:"defaultBidWindowHours"`
+	ApprovalModes         []string `json:"approvalModes"`
+	VehicleInfoHours      int      `json:"vehicleInfoHours"`
+}
+
+type Status struct {
+	Code string  `json:"code"`
+	Name *string `json:"name"`
+	Type *string `json:"type"`
+	Tone *string `json:"tone"`
+}
+
+// request is a booking_requests row.
+type request struct {
+	Code                  string
+	OriginBranchCode      *string
+	DestinationBranchCode *string
+	CustomerCode          *string
+	VehicleTypeCode       *string
+	AppointmentTime       *time.Time
+	DeliveryTime          *time.Time
+	BaseRate              *float64
+	BidMode               *string
+	MaxBidResponses       *int
+	ApprovalMode          *string
+	BidExpiresAt          *time.Time
+	VehicleInfoDueAt      *time.Time
+	StatusCode            *string
+	Version               *int
+	AdditionalData        json.RawMessage
+	CreatedBy             *string
+	CreatedAt             *time.Time
+}
+
+// bid is a booking_bids row.
+type bid struct {
+	Code               string
+	BookingRequestCode *string
+	VendorCode         *string
+	StatusCode         *string
+	VehicleCode        *string
+	DriverCode         *string
+	HelperDriverCode   *string
+	Rate               *float64
+	Rank               *int
+	ResponseCount      *int
+	IsApproved         *bool
+	ApprovedBy         *string
+	ApprovedAt         *time.Time
+	RespondedAt        *time.Time
+	Version            *int
+}
+
+// ---- API shapes (camelCase, as in the contract) ----
+
+type BookingRequest struct {
+	Code                  string          `json:"code"`
+	OriginBranchCode      *string         `json:"originBranchCode"`
+	OriginBranchName      *string         `json:"originBranchName"`
+	DestinationBranchCode *string         `json:"destinationBranchCode"`
+	DestinationBranchName *string         `json:"destinationBranchName"`
+	CustomerCode          *string         `json:"customerCode"`
+	CustomerName          *string         `json:"customerName"`
+	VehicleType           *string         `json:"vehicleType"`
+	VehicleTypeName       *string         `json:"vehicleTypeName"`
+	AppointmentTime       *time.Time      `json:"appointmentTime"`
+	DeliveryTime          *time.Time      `json:"deliveryTime"`
+	BaseRate              *float64        `json:"baseRate"`
+	BidMode               *string         `json:"bidMode"`
+	MaxBidResponses       *int            `json:"maxBidResponses"`
+	ApprovalMode          *string         `json:"approvalMode"`
+	BidExpiresAt          *time.Time      `json:"bidExpiresAt"`
+	VehicleInfoDueAt      *time.Time      `json:"vehicleInfoDueAt,omitempty"`
+	StatusCode            *string         `json:"statusCode"`
+	Version               *int            `json:"version"`
+	CreatedBy             *string         `json:"createdBy"`
+	CreatedAt             *time.Time      `json:"createdAt"`
+	BidCount              *int            `json:"bidCount,omitempty"`
+	AcceptedCount         *int            `json:"acceptedCount,omitempty"`
+	BestRate              *float64        `json:"bestRate,omitempty"`
+	AdditionalData        json.RawMessage `json:"additionalData,omitempty"`
+	Bids                  []Bid           `json:"bids,omitempty"`
+	History               []HistoryItem   `json:"history,omitempty"`
+}
+
+type Bid struct {
+	Code               string          `json:"code"`
+	BookingRequestCode *string         `json:"bookingRequestCode"`
+	VendorCode         *string         `json:"vendorCode"`
+	VendorName         *string         `json:"vendorName"`
+	StatusCode         *string         `json:"statusCode"`
+	Rate               *float64        `json:"rate"`
+	Rank               *int            `json:"rank"`
+	ResponseCount      *int            `json:"responseCount"`
+	IsApproved         *bool           `json:"isApproved"`
+	ApprovedBy         *string         `json:"approvedBy"`
+	ApprovedAt         *time.Time      `json:"approvedAt"`
+	RespondedAt        *time.Time      `json:"respondedAt"`
+	Vehicle            *string         `json:"vehicle"`
+	VehicleNumber      *string         `json:"vehicleNumber,omitempty"`
+	Driver             *string         `json:"driver"`
+	DriverName         *string         `json:"driverName,omitempty"`
+	HelperDriver       *string         `json:"helperDriver"`
+	HelperDriverName   *string         `json:"helperDriverName,omitempty"`
+	Version            *int            `json:"version"`
+	Request            *BookingRequest `json:"request,omitempty"`
+}
+
+type BidResponse struct {
+	Sequence  int       `json:"sequence"`
+	Rate      *float64  `json:"rate"`
+	Rank      *int      `json:"rank"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type HistoryItem struct {
+	BookingRequestCode *string   `json:"bookingRequestCode"`
+	BookingBidCode     *string   `json:"bookingBidCode,omitempty"`
+	StatusCode         *string   `json:"statusCode"`
+	Text               *string   `json:"text"`
+	Remarks            *string   `json:"remarks,omitempty"`
+	Actor              *string   `json:"actor"`
+	At                 time.Time `json:"at"`
+}
+
+type Customer struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// BidActionResult is what the vendor and approve calls return.
+type BidActionResult struct {
+	Bid              Bid              `json:"bid"`
+	Request          RequestStatusRef `json:"request"`
+	AutoApproved     bool             `json:"autoApproved"`
+	RejectedBidCodes []string         `json:"rejectedBidCodes,omitempty"`
+}
+
+type RequestStatusRef struct {
+	Code       string `json:"code"`
+	StatusCode string `json:"statusCode"`
+}
+
+type Page struct {
+	Page     int `json:"page"`
+	PageSize int `json:"pageSize"`
+	Total    int `json:"total"`
+}
+
+type ListFilter struct {
+	Status      string
+	StatusGroup string
+	VehicleType string
+	Q           string
+	Page        int
+	PageSize    int
+}
+
+// ---- inputs ----
+
+type CreateRequestInput struct {
+	OriginBranchCode      string          `json:"originBranchCode"`
+	DestinationBranchCode string          `json:"destinationBranchCode"`
+	CustomerCode          string          `json:"customerCode"`
+	VehicleType           string          `json:"vehicleType"`
+	AppointmentTime       time.Time       `json:"appointmentTime"`
+	DeliveryTime          time.Time       `json:"deliveryTime"`
+	BaseRate              float64         `json:"baseRate"`
+	ApprovalMode          string          `json:"approvalMode"`
+	BidWindowHours        int             `json:"bidWindowHours"`
+	AdditionalData        json.RawMessage `json:"additionalData"`
+}
+
+type RemarksInput struct {
+	Remarks string `json:"remarks"`
+}
+
+type StatusInput struct {
+	Status  string   `json:"status"`
+	Rate    *float64 `json:"rate"`
+	Version *int     `json:"version"`
+}
+
+type RateInput struct {
+	Rate    float64 `json:"rate"`
+	Version *int    `json:"version"`
+}
+
+type VehicleDetailsInput struct {
+	Vehicle      string  `json:"vehicle"`
+	Driver       string  `json:"driver"`
+	HelperDriver *string `json:"helperDriver"`
+}

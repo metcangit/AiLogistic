@@ -1,0 +1,61 @@
+package bookings
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"logistics/internal/middleware"
+	"logistics/internal/rbac"
+	"logistics/internal/shared/response"
+)
+
+func (h *Handler) RegisterRoutes(r chi.Router) {
+	protected := r.With(h.authenticate)
+	protected.Get("/config/bid", h.config)
+	protected.Get("/statuses", h.statuses)
+
+	read := protected.With(middleware.RequirePermission(rbac.BookingsRead))
+	read.Get("/booking-requests", h.listRequests)
+	read.Get("/booking-requests/summary", h.summary)
+	read.Get("/booking-requests/{code}", h.getRequest)
+	read.Get("/booking-requests/{code}/history", h.history)
+
+	create := protected.With(middleware.RequirePermission(rbac.BookingsCreate))
+	create.Get("/customers", h.customers)
+	create.Post("/booking-requests", h.idempotent(h.createRequest))
+	protected.With(middleware.RequirePermission(rbac.BookingsCancel)).Post("/booking-requests/{code}/cancel", h.idempotent(h.cancel))
+	protected.With(middleware.RequirePermission(rbac.BookingsApprove)).Post("/booking-bids/{code}/approve", h.idempotent(h.approve))
+
+	// Staff see all bids of their requests; a vendor sees only its own (enforced in the service).
+	bids := protected.With(anyPermission(rbac.BookingsRead, rbac.BidsReadOwn))
+	bids.Get("/booking-bids", h.listBids)
+	bids.Get("/booking-bids/{code}", h.getBid)
+	bids.Get("/booking-bids/{code}/responses", h.responses)
+
+	vendor := protected.With(middleware.RequirePermission(rbac.BidsRespond))
+	vendor.Patch("/booking-bids/{code}/status", h.idempotent(h.updateStatus))
+	vendor.Patch("/booking-bids/{code}/rate", h.idempotent(h.updateRate))
+	vendor.Put("/booking-bids/{code}/vehicle-details", h.idempotent(h.vehicleDetails))
+
+	r.Method(http.MethodPost, "/internal/jobs/expire", h.internalOnly(h.expire))
+}
+
+func anyPermission(perms ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			user, ok := middleware.AuthUserFromContext(r.Context())
+			if !ok {
+				response.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "Unauthorized")
+				return
+			}
+			for _, p := range perms {
+				if rbac.Can(user.Role, p) {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			response.Error(w, http.StatusForbidden, "FORBIDDEN", "Forbidden")
+		})
+	}
+}

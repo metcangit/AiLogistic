@@ -20,7 +20,10 @@ import (
 	"logistics/internal/shared/response"
 )
 
-func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.Handler, usersHandler *users.Handler, locationsHandler *locations.Handler, assignmentsHandler *userbranches.Handler) http.Handler {
+// RouteRegistrar is a module handler that adds its endpoints under /api/v1.
+type RouteRegistrar interface{ RegisterRoutes(chi.Router) }
+
+func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.Handler, usersHandler *users.Handler, locationsHandler *locations.Handler, assignmentsHandler *userbranches.Handler, more ...RouteRegistrar) http.Handler {
 	router := chi.NewRouter()
 	router.Use(serverRequestID)
 	router.Use(requestLogger(logger))
@@ -30,7 +33,7 @@ func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.H
 			return origin != "*" && slices.Contains(allowedOrigins, origin)
 		},
 		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", appmiddleware.BranchCodeHeader},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", appmiddleware.BranchCodeHeader, "Idempotency-Key"},
 		ExposedHeaders:   []string{middleware.RequestIDHeader, "Retry-After"},
 		AllowCredentials: true,
 	}))
@@ -45,6 +48,9 @@ func NewRouter(logger *slog.Logger, allowedOrigins []string, authHandler *auth.H
 		usersHandler.RegisterRoutes(r)
 		locationsHandler.RegisterRoutes(r)
 		assignmentsHandler.RegisterRoutes(r)
+		for _, m := range more {
+			m.RegisterRoutes(r)
+		}
 	})
 	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		status, code := apperrors.HTTP(apperrors.ErrNotFound)

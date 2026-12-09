@@ -2,7 +2,7 @@ GO ?= go
 MIGRATE ?= migrate
 MIGRATIONS_DIR ?= internal/database/migrations
 
-.PHONY: run build test lint migrate-up migrate-down seed-admin cleanup-tokens cleanup-refresh-tokens
+.PHONY: run build test lint migrate-up migrate-down seed-admin seed-demo cleanup-tokens cleanup-refresh-tokens
 
 run: build
 	./bin/api
@@ -26,6 +26,10 @@ endif
 
 seed-admin:
 	$(GO) run ./cmd/seed-admin
+
+# Booking Bid demo data. Needs DEMO_PASSWORD; DEMO_RESET=true clears booking requests first.
+seed-demo:
+	$(GO) run ./cmd/seed-demo
 
 cleanup-tokens:
 	$(GO) run ./cmd/cleanup-tokens

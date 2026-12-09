@@ -1,0 +1,84 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Operations console palette: cool paper, petrol sidebar, teal for actions. */
+:root {
+  --background: #f3f5f6;
+  --foreground: #14232a;
+  --card: #ffffff;
+  --card-foreground: #14232a;
+  --primary: #0b6e6a;
+  --primary-foreground: #ffffff;
+  --secondary: #e6ecee;
+  --secondary-foreground: #14232a;
+  --muted: #eaeef0;
+  --muted-foreground: #5b6b73;
+  --accent: #e9f2f1;
+  --accent-foreground: #0b4f4c;
+  --destructive: #b8332b;
+  --success: #2c7d4a;
+  --border: #dbe2e5;
+  --input: #cfd8dc;
+  --ring: #0b6e6a;
+  --sidebar: #10262e;
+  --sidebar-foreground: #c9d6da;
+  --sidebar-active: #1b3a44;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-feature-settings: 'tnum' 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/* Booking status colours (names and tones come from GET /statuses), shared by pills and bid bars. */
+@layer components {
+  .tone-warn { background: #fbf1cf; color: #7d5800; }
+  .tone-info { background: #e2ecfb; color: #1e4fb5; }
+  .tone-violet { background: #ece6fa; color: #573fae; }
+  .tone-good { background: #dff1e6; color: #236c45; }
+  .tone-crit { background: #f8e3df; color: #a2382a; }
+  .tone-mute { background: #eaedf0; color: #56606b; }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: #d6dce0; }
+  .bar-acc { background: #2457d6; }
+  .bar-win { background: #6a4fc1; }
+  .bar-ok { background: #2f7d50; }
+  .bar-no { background: #a8402f; }
+  .bar-off { background: #5d6670; }
+}

@@ -1,0 +1,504 @@
+package bookings
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"logistics/internal/database"
+)
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+
+type dbtx interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func (r *Repository) db(ctx context.Context) dbtx {
+	if tx, err := database.Transaction(ctx); err == nil {
+		return tx
+	}
+	return r.pool
+}
+
+func (r *Repository) inTx(ctx context.Context, run func(context.Context) error) error {
+	return database.InTransaction(ctx, r.pool, run)
+}
+
+// acceptedLike are the bid statuses that count as "this vendor said yes".
+const acceptedLike = "('BB_ACCEPTED','BB_APPROVED','BB_CONFIRMED')"
+
+// ---- request rows ----
+
+const requestColumns = `code, origin_branch_code, destination_branch_code, customer_code, vehicle_type_code,
+	appointment_time, delivery_time, base_rate::float8, bid_mode, max_bid_responses, approval_mode, bid_expires_at,
+	vehicle_info_due_at, status_code, version, additional_data, created_by, created_at`
+
+func scanRequest(row pgx.Row) (request, error) {
+	var q request
+	err := row.Scan(&q.Code, &q.OriginBranchCode, &q.DestinationBranchCode, &q.CustomerCode, &q.VehicleTypeCode,
+		&q.AppointmentTime, &q.DeliveryTime, &q.BaseRate, &q.BidMode, &q.MaxBidResponses, &q.ApprovalMode, &q.BidExpiresAt,
+		&q.VehicleInfoDueAt, &q.StatusCode, &q.Version, &q.AdditionalData, &q.CreatedBy, &q.CreatedAt)
+	if err != nil {
+		return request{}, fmt.Errorf("scan booking request: %w", err)
+	}
+	return q, nil
+}
+
+func (r *Repository) insertRequest(ctx context.Context, q request, actor string) (string, error) {
+	var code string
+	err := r.db(ctx).QueryRow(ctx, `
+		INSERT INTO booking_requests (origin_branch_code, destination_branch_code, customer_code, vehicle_type_code,
+			appointment_time, delivery_time, base_rate, bid_mode, max_bid_responses, approval_mode, bid_expires_at,
+			status_code, version, additional_data, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, NULLIF($14, ''), NULLIF($14, ''), statement_timestamp(), statement_timestamp())
+		RETURNING code`,
+		q.OriginBranchCode, q.DestinationBranchCode, q.CustomerCode, q.VehicleTypeCode, q.AppointmentTime, q.DeliveryTime,
+		q.BaseRate, q.BidMode, q.MaxBidResponses, q.ApprovalMode, q.BidExpiresAt, q.StatusCode, nullJSON(q.AdditionalData), actor).Scan(&code)
+	if err != nil {
+		return "", fmt.Errorf("insert booking request: %w", err)
+	}
+	return code, nil
+}
+
+func (r *Repository) getRequest(ctx context.Context, code string, lock bool) (request, error) {
+	sql := "SELECT " + requestColumns + " FROM booking_requests WHERE code = $1"
+	if lock {
+		sql += " FOR UPDATE"
+	}
+	return scanRequest(r.db(ctx).QueryRow(ctx, sql, code))
+}
+
+// setRequestStatus moves the request and bumps its version. vehicleInfoDueAt is only written when given.
+func (r *Repository) setRequestStatus(ctx context.Context, code, status, actor string, vehicleInfoDueAt *time.Time) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE booking_requests SET status_code = $2, version = COALESCE(version, 0) + 1,
+			vehicle_info_due_at = COALESCE($4, vehicle_info_due_at),
+			updated_by = NULLIF($3, ''), updated_at = statement_timestamp()
+		WHERE code = $1`, code, status, actor, vehicleInfoDueAt)
+	if err != nil {
+		return fmt.Errorf("update booking request status: %w", err)
+	}
+	return nil
+}
+
+// ---- request views (with names and counts for the board) ----
+
+const requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destination_branch_code, dbr.name,
+	r.customer_code, cu.full_name, r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate::float8,
+	r.bid_mode, r.max_bid_responses, r.approval_mode, r.bid_expires_at, r.vehicle_info_due_at, r.status_code, r.version,
+	r.created_by, r.created_at, r.additional_data,
+	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code)::int,
+	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code AND b.status_code IN ` + acceptedLike + `)::int,
+	(SELECT min(b.rate)::float8 FROM booking_bids b WHERE b.booking_request_code = r.code AND b.status_code IN ` + acceptedLike + `)
+	FROM booking_requests r
+	LEFT JOIN branches ob ON ob.code = r.origin_branch_code
+	LEFT JOIN branches dbr ON dbr.code = r.destination_branch_code
+	LEFT JOIN users cu ON cu.code = r.customer_code
+	LEFT JOIN vehicle_types vt ON vt.code = r.vehicle_type_code`
+
+func scanRequestView(row pgx.Row) (BookingRequest, error) {
+	var v BookingRequest
+	var bidCount, acceptedCount int
+	err := row.Scan(&v.Code, &v.OriginBranchCode, &v.OriginBranchName, &v.DestinationBranchCode, &v.DestinationBranchName,
+		&v.CustomerCode, &v.CustomerName, &v.VehicleType, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
+		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.BidExpiresAt, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
+		&v.CreatedBy, &v.CreatedAt, &v.AdditionalData, &bidCount, &acceptedCount, &v.BestRate)
+	if err != nil {
+		return BookingRequest{}, fmt.Errorf("scan booking request view: %w", err)
+	}
+	v.BidCount, v.AcceptedCount = &bidCount, &acceptedCount
+	utc(v.AppointmentTime, v.DeliveryTime, v.BidExpiresAt, v.VehicleInfoDueAt, v.CreatedAt)
+	return v, nil
+}
+
+func (r *Repository) requestView(ctx context.Context, code string) (BookingRequest, error) {
+	return scanRequestView(r.db(ctx).QueryRow(ctx, requestViewSelect+" WHERE r.code = $1", code))
+}
+
+func (r *Repository) listRequests(ctx context.Context, f ListFilter) ([]BookingRequest, int, error) {
+	where, args := []string{"true"}, []any{}
+	add := func(cond string, v any) { args = append(args, v); where = append(where, fmt.Sprintf(cond, len(args))) }
+	if f.Status != "" {
+		add("r.status_code = $%d", f.Status)
+	}
+	switch f.StatusGroup {
+	case "OPEN":
+		where = append(where, "r.status_code IN ('BR_PENDING_BID','BR_PENDING_APPROVAL','BR_VEHICLE_INFO_PENDING')")
+	case "CLOSED":
+		where = append(where, "r.status_code IN ('BR_REJECTED','BR_EXPIRED','BR_CANCELLED')")
+	}
+	if f.VehicleType != "" {
+		add("r.vehicle_type_code = $%d", f.VehicleType)
+	}
+	if f.Q != "" {
+		args = append(args, "%"+strings.ToLower(f.Q)+"%")
+		n := len(args)
+		where = append(where, fmt.Sprintf("(lower(r.code) LIKE $%d OR lower(ob.name) LIKE $%d OR lower(dbr.name) LIKE $%d)", n, n, n))
+	}
+	cond := " WHERE " + strings.Join(where, " AND ")
+	var total int
+	countSQL := `SELECT count(*) FROM booking_requests r LEFT JOIN branches ob ON ob.code = r.origin_branch_code
+		LEFT JOIN branches dbr ON dbr.code = r.destination_branch_code` + cond
+	if err := r.db(ctx).QueryRow(ctx, countSQL, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count booking requests: %w", err)
+	}
+	args = append(args, f.PageSize, (f.Page-1)*f.PageSize)
+	rows, err := r.db(ctx).Query(ctx, requestViewSelect+cond+fmt.Sprintf(" ORDER BY r.created_at DESC, r.code DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args)), args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query booking requests: %w", err)
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (BookingRequest, error) { return scanRequestView(row) })
+	return list, total, err
+}
+
+func (r *Repository) summary(ctx context.Context) (map[string]int, error) {
+	out := map[string]int{"ALL": 0, BRPendingBID: 0, BRPendingApproval: 0, BRVehicleInfoPending: 0, BRConfirmed: 0, "CLOSED": 0}
+	rows, err := r.db(ctx).Query(ctx, "SELECT status_code, count(*)::int FROM booking_requests GROUP BY status_code")
+	if err != nil {
+		return nil, fmt.Errorf("summarise booking requests: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status *string
+		var n int
+		if err := rows.Scan(&status, &n); err != nil {
+			return nil, fmt.Errorf("scan summary: %w", err)
+		}
+		out["ALL"] += n
+		s := deref(status)
+		switch s {
+		case BRRejected, BRExpired, BRCancelled:
+			out["CLOSED"] += n
+		default:
+			if _, ok := out[s]; ok {
+				out[s] += n
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// ---- bids ----
+
+const bidColumns = `code, booking_request_code, vendor_code, status_code, vehicle_code, driver_code, helper_driver_code,
+	rate::float8, rank, response_count, is_approved, approved_by, approved_at, responded_at, version`
+
+func scanBid(row pgx.Row) (bid, error) {
+	var b bid
+	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.StatusCode, &b.VehicleCode, &b.DriverCode, &b.HelperDriverCode,
+		&b.Rate, &b.Rank, &b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.Version)
+	if err != nil {
+		return bid{}, fmt.Errorf("scan booking bid: %w", err)
+	}
+	return b, nil
+}
+
+func (r *Repository) insertBid(ctx context.Context, requestCode, vendorCode, actor string) (string, error) {
+	var code string
+	err := r.db(ctx).QueryRow(ctx, `
+		INSERT INTO booking_bids (booking_request_code, vendor_code, status_code, response_count, is_approved, version,
+			created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, 'BB_PENDING', 0, false, 1, NULLIF($3, ''), NULLIF($3, ''), statement_timestamp(), statement_timestamp())
+		RETURNING code`, requestCode, vendorCode, actor).Scan(&code)
+	if err != nil {
+		return "", fmt.Errorf("insert booking bid: %w", err)
+	}
+	return code, nil
+}
+
+func (r *Repository) getBid(ctx context.Context, code string, lock bool) (bid, error) {
+	sql := "SELECT " + bidColumns + " FROM booking_bids WHERE code = $1"
+	if lock {
+		sql += " FOR UPDATE"
+	}
+	return scanBid(r.db(ctx).QueryRow(ctx, sql, code))
+}
+
+// bidsOfRequest locks every bid of the request (always after the request row, so callers never deadlock).
+func (r *Repository) bidsOfRequest(ctx context.Context, requestCode string, lock bool) ([]bid, error) {
+	sql := "SELECT " + bidColumns + " FROM booking_bids WHERE booking_request_code = $1 ORDER BY code"
+	if lock {
+		sql += " FOR UPDATE"
+	}
+	rows, err := r.db(ctx).Query(ctx, sql, requestCode)
+	if err != nil {
+		return nil, fmt.Errorf("query bids of request: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (bid, error) { return scanBid(row) })
+}
+
+func (r *Repository) saveBid(ctx context.Context, b bid, actor string) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE booking_bids SET status_code = $2, vehicle_code = $3, driver_code = $4, helper_driver_code = $5, rate = $6,
+			rank = $7, response_count = $8, is_approved = $9, approved_by = $10, approved_at = $11, responded_at = $12,
+			version = COALESCE(version, 0) + 1, updated_by = NULLIF($13, ''), updated_at = statement_timestamp()
+		WHERE code = $1`,
+		b.Code, b.StatusCode, b.VehicleCode, b.DriverCode, b.HelperDriverCode, b.Rate, b.Rank, b.ResponseCount,
+		b.IsApproved, b.ApprovedBy, b.ApprovedAt, b.RespondedAt, actor)
+	if err != nil {
+		return fmt.Errorf("update booking bid: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) setRanks(ctx context.Context, ranks map[string]*int) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	for code, rank := range ranks {
+		if _, err := tx.Exec(ctx, "UPDATE booking_bids SET rank = $2 WHERE code = $1 AND rank IS DISTINCT FROM $2", code, rank); err != nil {
+			return fmt.Errorf("update bid rank: %w", err)
+		}
+	}
+	return nil
+}
+
+const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.name, b.status_code, b.rate::float8, b.rank,
+	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.vehicle_code, v.registration_number,
+	b.driver_code, d.name, b.helper_driver_code, hd.name, b.version
+	FROM booking_bids b
+	LEFT JOIN carriers c ON c.code = b.vendor_code
+	LEFT JOIN vehicles v ON v.code = b.vehicle_code
+	LEFT JOIN drivers d ON d.code = b.driver_code
+	LEFT JOIN drivers hd ON hd.code = b.helper_driver_code`
+
+func scanBidView(row pgx.Row) (Bid, error) {
+	var b Bid
+	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.VendorName, &b.StatusCode, &b.Rate, &b.Rank,
+		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.Vehicle, &b.VehicleNumber,
+		&b.Driver, &b.DriverName, &b.HelperDriver, &b.HelperDriverName, &b.Version)
+	if err != nil {
+		return Bid{}, fmt.Errorf("scan booking bid view: %w", err)
+	}
+	utc(b.ApprovedAt, b.RespondedAt)
+	return b, nil
+}
+
+func (r *Repository) bidView(ctx context.Context, code string) (Bid, error) {
+	return scanBidView(r.db(ctx).QueryRow(ctx, bidViewSelect+" WHERE b.code = $1", code))
+}
+
+// bidViews lists bids of one request (dispatcher) or of one vendor (vendor inbox).
+func (r *Repository) bidViews(ctx context.Context, requestCode, vendorCode, status string) ([]Bid, error) {
+	where, args := []string{"true"}, []any{}
+	add := func(cond string, v any) { args = append(args, v); where = append(where, fmt.Sprintf(cond, len(args))) }
+	if requestCode != "" {
+		add("b.booking_request_code = $%d", requestCode)
+	}
+	if vendorCode != "" {
+		add("b.vendor_code = $%d", vendorCode)
+	}
+	if status != "" {
+		add("b.status_code = $%d", status)
+	}
+	order := " ORDER BY b.rank NULLS LAST, b.responded_at NULLS LAST, b.code"
+	if requestCode == "" {
+		order = " ORDER BY b.created_at DESC, b.code DESC"
+	}
+	rows, err := r.db(ctx).Query(ctx, bidViewSelect+" WHERE "+strings.Join(where, " AND ")+order, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query booking bids: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Bid, error) { return scanBidView(row) })
+}
+
+// ---- responses ----
+
+func (r *Repository) insertResponse(ctx context.Context, bidCode string, sequence int, rate float64, actor string) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO booking_bid_responses (booking_bid_code, sequence, rate, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($4, ''), statement_timestamp(), statement_timestamp())`, bidCode, sequence, rate, actor)
+	if err != nil {
+		return fmt.Errorf("insert bid response: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) setLatestResponseRank(ctx context.Context, bidCode string, rank *int) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE booking_bid_responses SET rank = $2 WHERE booking_bid_code = $1
+		AND sequence = (SELECT max(sequence) FROM booking_bid_responses WHERE booking_bid_code = $1)`, bidCode, rank)
+	if err != nil {
+		return fmt.Errorf("update response rank: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) responses(ctx context.Context, bidCode string) ([]BidResponse, error) {
+	rows, err := r.db(ctx).Query(ctx, `SELECT sequence, rate::float8, rank, created_at FROM booking_bid_responses
+		WHERE booking_bid_code = $1 ORDER BY sequence`, bidCode)
+	if err != nil {
+		return nil, fmt.Errorf("query bid responses: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BidResponse, error) {
+		var x BidResponse
+		err := row.Scan(&x.Sequence, &x.Rate, &x.Rank, &x.CreatedAt)
+		x.CreatedAt = x.CreatedAt.UTC()
+		return x, err
+	})
+}
+
+// ---- history ----
+
+func (r *Repository) addHistory(ctx context.Context, requestCode string, bidCode *string, status, text, remarks, actor string) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO booking_histories (booking_request_code, booking_bid_code, status_code, description, remarks,
+			created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($6, ''), clock_timestamp(), clock_timestamp())`,
+		requestCode, bidCode, status, text, remarks, actor)
+	if err != nil {
+		return fmt.Errorf("insert booking history: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) history(ctx context.Context, requestCode string) ([]HistoryItem, error) {
+	rows, err := r.db(ctx).Query(ctx, `SELECT booking_request_code, booking_bid_code, status_code, description, remarks,
+		created_by, created_at FROM booking_histories WHERE booking_request_code = $1 ORDER BY created_at DESC, code DESC`, requestCode)
+	if err != nil {
+		return nil, fmt.Errorf("query booking history: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HistoryItem, error) {
+		var h HistoryItem
+		err := row.Scan(&h.BookingRequestCode, &h.BookingBidCode, &h.StatusCode, &h.Text, &h.Remarks, &h.Actor, &h.At)
+		h.At = h.At.UTC()
+		return h, err
+	})
+}
+
+// ---- lookups ----
+
+func (r *Repository) statuses(ctx context.Context, typ string) ([]Status, error) {
+	rows, err := r.db(ctx).Query(ctx, `SELECT code, name, type, tone FROM statuses WHERE ($1 = '' OR type = $1)
+		ORDER BY type, sort_order, code`, typ)
+	if err != nil {
+		return nil, fmt.Errorf("query statuses: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Status, error) {
+		var s Status
+		return s, row.Scan(&s.Code, &s.Name, &s.Type, &s.Tone)
+	})
+}
+
+func (r *Repository) customers(ctx context.Context) ([]Customer, error) {
+	rows, err := r.db(ctx).Query(ctx, `SELECT code, full_name FROM users WHERE role = 'customer' AND is_active ORDER BY full_name, code`)
+	if err != nil {
+		return nil, fmt.Errorf("query customers: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Customer, error) {
+		var c Customer
+		return c, row.Scan(&c.Code, &c.Name)
+	})
+}
+
+func (r *Repository) activeCustomer(ctx context.Context, code string) (bool, error) {
+	var ok bool
+	err := r.db(ctx).QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE code = $1 AND role = 'customer' AND is_active)", code).Scan(&ok)
+	return ok, err
+}
+
+func (r *Repository) carrierName(ctx context.Context, code string) string {
+	var name *string
+	_ = r.db(ctx).QueryRow(ctx, "SELECT name FROM carriers WHERE code = $1", code).Scan(&name)
+	if name == nil {
+		return code
+	}
+	return *name
+}
+
+// nextDueRequest claims one open request whose bidding deadline passed, skipping rows someone else holds.
+func (r *Repository) nextDueRequest(ctx context.Context, exclude []string) (request, bool, error) {
+	q, err := scanRequest(r.db(ctx).QueryRow(ctx, "SELECT "+requestColumns+` FROM booking_requests
+		WHERE status_code IN ('BR_PENDING_BID','BR_PENDING_APPROVAL') AND bid_expires_at <= statement_timestamp()
+		AND (status_code = 'BR_PENDING_BID' OR approval_mode = 'AUTO_LOWEST_RATE'
+			OR EXISTS (SELECT 1 FROM booking_bids b WHERE b.booking_request_code = booking_requests.code AND b.status_code = 'BB_PENDING'))
+		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) ORDER BY bid_expires_at, code LIMIT 1 FOR UPDATE SKIP LOCKED`, exclude))
+	if err != nil {
+		if isNoRows(err) {
+			return request{}, false, nil
+		}
+		return request{}, false, err
+	}
+	return q, true, nil
+}
+
+// ---- idempotency ----
+
+type storedResponse struct {
+	Hash   string
+	Status int
+	Body   json.RawMessage
+}
+
+func (r *Repository) idempotent(ctx context.Context, userCode, key string) (storedResponse, bool, error) {
+	var s storedResponse
+	err := r.pool.QueryRow(ctx, `SELECT request_hash, response_status, response_body FROM idempotency_keys
+		WHERE user_code = $1 AND key = $2`, userCode, key).Scan(&s.Hash, &s.Status, &s.Body)
+	if isNoRows(err) {
+		return s, false, nil
+	}
+	return s, err == nil, err
+}
+
+func (r *Repository) remember(ctx context.Context, userCode, actor, key, hash string, status int, body []byte) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO idempotency_keys (key, user_code, request_hash, response_status, response_body,
+		created_by, updated_by, created_at, updated_at)
+		VALUES ($2, $1, $3, $4, $5, NULLIF($6, ''), NULLIF($6, ''), statement_timestamp(), statement_timestamp())
+		ON CONFLICT (user_code, key) DO NOTHING`, userCode, key, hash, status, body, actor)
+	return err
+}
+
+// ---- helpers ----
+
+func utc(ts ...*time.Time) {
+	for _, t := range ts {
+		if t != nil {
+			*t = t.UTC()
+		}
+	}
+}
+
+func nullJSON(raw json.RawMessage) any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return []byte(raw)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

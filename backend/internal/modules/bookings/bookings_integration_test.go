@@ -1,0 +1,529 @@
+package bookings
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"logistics/internal/database"
+	"logistics/internal/middleware"
+	"logistics/internal/modules/fleet"
+	"logistics/internal/modules/locations"
+	"logistics/internal/rbac"
+)
+
+// BOOKINGS_TEST_DATABASE_URL must point to a disposable, migrated PostgreSQL database.
+type fixture struct {
+	t                 *testing.T
+	pool              *pgxpool.Pool
+	svc               *Service
+	tag               string
+	origin, dest      string
+	customer          string
+	truck, reefer     string
+	carriers          []string // three carriers with a truck; a fourth with only a reefer
+	vendors           []string // vendor user codes, same order
+	vehicles, drivers [][]string
+	dispatcher        string
+}
+
+func newFixture(t *testing.T, cfg Config) *fixture {
+	t.Helper()
+	url := os.Getenv("BOOKINGS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("set BOOKINGS_TEST_DATABASE_URL to run the booking integration tests")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pool, err := database.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	f := &fixture{t: t, pool: pool, tag: strconv.FormatInt(time.Now().UnixNano(), 36)}
+	one := func(sql string, args ...any) string {
+		t.Helper()
+		var code string
+		if err := pool.QueryRow(ctx, sql, args...).Scan(&code); err != nil {
+			t.Fatalf("fixture %q: %v", sql, err)
+		}
+		return code
+	}
+	city := one("INSERT INTO cities (name, state) VALUES ($1, 'Test') RETURNING code", "City "+f.tag)
+	f.origin = one("INSERT INTO branches (name, city_code) VALUES ($1, $2) RETURNING code", "Origin "+f.tag, city)
+	f.dest = one("INSERT INTO branches (name, city_code) VALUES ($1, $2) RETURNING code", "Dest "+f.tag, city)
+	user := func(role, name string) string {
+		return one(`INSERT INTO users (email, password_hash, full_name, role, username, is_active) VALUES ($1, 'x', $2, $3, $4, true) RETURNING code`,
+			strings.ToLower(name)+"@"+f.tag+".invalid", name, role, strings.ToLower(name)+"-"+f.tag)
+	}
+	f.customer = user(rbac.RoleCustomer, "Customer")
+	f.dispatcher = user(rbac.RoleDispatcher, "Dispatcher")
+	f.truck = one("INSERT INTO vehicle_types (name) VALUES ($1) RETURNING code", "Truck "+f.tag)
+	f.reefer = one("INSERT INTO vehicle_types (name) VALUES ($1) RETURNING code", "Reefer "+f.tag)
+	for i := 0; i < 4; i++ {
+		c := one("INSERT INTO carriers (name) VALUES ($1) RETURNING code", fmt.Sprintf("Carrier %d %s", i, f.tag))
+		typ := f.truck
+		if i == 3 {
+			typ = f.reefer
+		}
+		v1 := one("INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code) VALUES ($1, $2, $3) RETURNING code", fmt.Sprintf("T%d-%s-A", i, f.tag), typ, c)
+		v2 := one("INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code) VALUES ($1, $2, $3) RETURNING code", fmt.Sprintf("T%d-%s-B", i, f.tag), f.reefer, c)
+		d1 := one("INSERT INTO drivers (name, carrier_code) VALUES ('Driver A', $1) RETURNING code", c)
+		d2 := one("INSERT INTO drivers (name, carrier_code) VALUES ('Driver B', $1) RETURNING code", c)
+		u := user(rbac.RoleVendor, fmt.Sprintf("Vendor%d", i))
+		one("INSERT INTO carrier_users (carrier_code, user_code) VALUES ($1, $2) RETURNING code", c, u)
+		f.carriers, f.vendors = append(f.carriers, c), append(f.vendors, u)
+		f.vehicles, f.drivers = append(f.vehicles, []string{v1, v2}), append(f.drivers, []string{d1, d2})
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, q := range []string{
+			`DELETE FROM booking_bid_responses WHERE booking_bid_code IN (SELECT code FROM booking_bids WHERE vendor_code = ANY($1))`,
+			`DELETE FROM booking_histories WHERE booking_request_code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,
+			`DELETE FROM booking_requests WHERE code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,
+			`DELETE FROM booking_bids WHERE vendor_code = ANY($1)`,
+			`DELETE FROM vehicles WHERE carrier_code = ANY($1)`, `DELETE FROM drivers WHERE carrier_code = ANY($1)`,
+			`DELETE FROM carrier_users WHERE carrier_code = ANY($1)`, `DELETE FROM carriers WHERE code = ANY($1)`,
+		} {
+			if _, err := pool.Exec(ctx, q, f.carriers); err != nil {
+				t.Error("cleanup:", err)
+			}
+		}
+		_, _ = pool.Exec(ctx, "DELETE FROM idempotency_keys WHERE user_code IN (SELECT code FROM users WHERE email LIKE $1)", "%@"+f.tag+".invalid")
+		_, _ = pool.Exec(ctx, "DELETE FROM users WHERE email LIKE $1", "%@"+f.tag+".invalid")
+		_, _ = pool.Exec(ctx, "DELETE FROM vehicle_types WHERE code = ANY($1)", []string{f.truck, f.reefer})
+		_, _ = pool.Exec(ctx, "DELETE FROM branches WHERE code = ANY($1)", []string{f.origin, f.dest})
+		_, _ = pool.Exec(ctx, "DELETE FROM cities WHERE code = $1", city)
+	})
+	if cfg.BidMode == "" {
+		cfg = Config{BidMode: ModeAcceptWithRate, MaxBidResponses: 3, DefaultBidWindowHours: 4, VehicleInfoHours: 6}
+	}
+	f.svc = NewService(NewRepository(pool), fleet.NewService(fleet.NewRepository(pool)), locations.NewService(locations.NewRepository(pool)), cfg)
+	return f
+}
+
+func (f *fixture) as(userCode, role string) context.Context {
+	return middleware.WithAuthUser(context.Background(), middleware.AuthUser{Code: userCode, Username: role + "-" + f.tag, Role: role})
+}
+func (f *fixture) dispatch() context.Context { return f.as(f.dispatcher, rbac.RoleDispatcher) }
+func (f *fixture) vendor(i int) context.Context {
+	return f.as(f.vendors[i], rbac.RoleVendor)
+}
+
+func (f *fixture) create(mode string) BookingRequest {
+	f.t.Helper()
+	r, err := f.svc.CreateRequest(f.dispatch(), CreateRequestInput{
+		OriginBranchCode: f.origin, DestinationBranchCode: f.dest, CustomerCode: f.customer, VehicleType: f.truck,
+		AppointmentTime: time.Now().Add(24 * time.Hour), DeliveryTime: time.Now().Add(34 * time.Hour), BaseRate: 42000, ApprovalMode: mode,
+	})
+	if err != nil {
+		f.t.Fatal("create request:", err)
+	}
+	return r
+}
+
+func (f *fixture) bidFor(r BookingRequest, vendor int) string {
+	for _, b := range r.Bids {
+		if deref(b.VendorCode) == f.carriers[vendor] {
+			return b.Code
+		}
+	}
+	f.t.Fatalf("no bid for vendor %d", vendor)
+	return ""
+}
+
+func (f *fixture) accept(r BookingRequest, vendor int, rate float64) (BidActionResult, error) {
+	return f.svc.Accept(f.vendor(vendor), f.bidFor(r, vendor), StatusInput{Status: "ACCEPTED", Rate: &rate})
+}
+
+func (f *fixture) reload(code string) BookingRequest {
+	f.t.Helper()
+	r, err := f.svc.GetRequest(context.Background(), code)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return r
+}
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+	e, ok := asBookingError(err)
+	if !ok || e.Code != code {
+		t.Fatalf("want error %s, got %v", code, err)
+	}
+}
+
+func bidStatus(r BookingRequest, code string) string {
+	for _, b := range r.Bids {
+		if b.Code == code {
+			return deref(b.StatusCode)
+		}
+	}
+	return ""
+}
+
+func TestBroadcastAndValidation(t *testing.T) {
+	f := newFixture(t, Config{})
+	r := f.create(ApprovalManual)
+	if deref(r.StatusCode) != BRPendingBID || len(r.Bids) != 3 {
+		t.Fatalf("want BR_PENDING_BID with 3 bids (carriers owning the type), got %s with %d", deref(r.StatusCode), len(r.Bids))
+	}
+	for _, b := range r.Bids {
+		if deref(b.VendorCode) == f.carriers[3] {
+			t.Fatal("a carrier without the vehicle type received a bid")
+		}
+	}
+	// No carrier owns a third type: nothing is created.
+	empty := ""
+	if err := f.pool.QueryRow(context.Background(), "INSERT INTO vehicle_types (name) VALUES ($1) RETURNING code", "Empty "+f.tag).Scan(&empty); err != nil {
+		t.Fatal(err)
+	}
+	defer f.pool.Exec(context.Background(), "DELETE FROM vehicle_types WHERE code = $1", empty)
+	_, err := f.svc.CreateRequest(f.dispatch(), CreateRequestInput{OriginBranchCode: f.origin, DestinationBranchCode: f.dest, CustomerCode: f.customer,
+		VehicleType: empty, AppointmentTime: time.Now().Add(time.Hour), DeliveryTime: time.Now().Add(2 * time.Hour), BaseRate: 1})
+	wantCode(t, err, "NO_ELIGIBLE_VENDOR")
+	_, err = f.svc.CreateRequest(f.dispatch(), CreateRequestInput{OriginBranchCode: f.origin, DestinationBranchCode: f.origin, CustomerCode: f.customer,
+		VehicleType: f.truck, AppointmentTime: time.Now().Add(2 * time.Hour), DeliveryTime: time.Now().Add(time.Hour), BaseRate: 0})
+	e, _ := asBookingError(err)
+	if e == nil || e.Code != "VALIDATION_ERROR" || len(e.Details) < 3 {
+		t.Fatalf("want field errors for same branch, delivery before appointment, zero rate; got %v", err)
+	}
+}
+
+func TestAcceptRulesAndRanking(t *testing.T) {
+	f := newFixture(t, Config{})
+	r := f.create(ApprovalManual)
+	_, err := f.svc.Accept(f.vendor(0), f.bidFor(r, 0), StatusInput{Status: "ACCEPTED"})
+	wantCode(t, err, "RATE_REQUIRED")
+	_, err = f.svc.Accept(f.vendor(1), f.bidFor(r, 0), StatusInput{Status: "ACCEPTED", Rate: ptr(1.0)})
+	wantCode(t, err, "FORBIDDEN")
+	stale := 99
+	_, err = f.svc.Accept(f.vendor(0), f.bidFor(r, 0), StatusInput{Status: "ACCEPTED", Rate: ptr(40000.0), Version: &stale})
+	wantCode(t, err, "STALE_VERSION")
+
+	res, err := f.accept(r, 0, 41000)
+	if err != nil || res.Request.StatusCode != BRPendingApproval || deref(res.Bid.StatusCode) != BBAccepted {
+		t.Fatalf("first accept: %v %+v", err, res)
+	}
+	_, err = f.accept(r, 0, 40000)
+	wantCode(t, err, "INVALID_TRANSITION")
+	if _, err := f.accept(r, 1, 39000); err != nil {
+		t.Fatal(err)
+	}
+	r = f.reload(r.Code)
+	if intv(r.Bids[0].Rank) != 1 || deref(r.Bids[0].VendorCode) != f.carriers[1] {
+		t.Fatalf("lowest rate must rank first, got %+v", r.Bids[0])
+	}
+	// Rate updates: max 3 responses per bid including the first.
+	for _, rate := range []float64{38000, 37000} {
+		if _, err := f.svc.UpdateRate(f.vendor(0), f.bidFor(r, 0), RateInput{Rate: rate}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = f.svc.UpdateRate(f.vendor(0), f.bidFor(r, 0), RateInput{Rate: 36000})
+	wantCode(t, err, "RATE_UPDATE_LIMIT_REACHED")
+	resp, err := f.svc.Responses(f.vendor(0), f.bidFor(r, 0))
+	if err != nil || len(resp) != 3 || intv(resp[2].Rank) != 1 {
+		t.Fatalf("want 3 responses with the last ranked 1, got %v %+v", err, resp)
+	}
+	if _, err := f.svc.Responses(f.vendor(1), f.bidFor(r, 0)); err == nil {
+		t.Fatal("a vendor must not read another vendor's rate history")
+	}
+	// A vendor's view of the request hides other vendors' rates.
+	b, err := f.svc.GetBid(f.vendor(1), f.bidFor(r, 1))
+	if err != nil || b.Request.BestRate != nil || b.Request.AcceptedCount != nil {
+		t.Fatalf("vendor view must hide best rate and counts: %v %+v", err, b.Request)
+	}
+}
+
+func TestTwoVendorsAcceptAtOnce(t *testing.T) {
+	f := newFixture(t, Config{})
+	r := f.create(ApprovalManual)
+	var wg sync.WaitGroup
+	errs := make([]error, 3)
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func(i int) { defer wg.Done(); _, errs[i] = f.accept(r, i, float64(40000-i*500)) }(i)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = f.reload(r.Code)
+	ranks := map[int]bool{}
+	for _, b := range r.Bids {
+		ranks[intv(b.Rank)] = true
+	}
+	if deref(r.StatusCode) != BRPendingApproval || !ranks[1] || !ranks[2] || !ranks[3] {
+		t.Fatalf("want pending approval with ranks 1..3, got %s %v", deref(r.StatusCode), ranks)
+	}
+	moves := 0
+	for _, h := range r.History {
+		if strings.Contains(deref(h.Text), "accepted") {
+			moves++
+		}
+	}
+	if moves != 3 {
+		t.Fatalf("want 3 accept history rows, got %d", moves)
+	}
+}
+
+func TestApproveRacingAccept(t *testing.T) {
+	f := newFixture(t, Config{})
+	r := f.create(ApprovalManual)
+	if _, err := f.accept(r, 0, 40000); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var approveErr, acceptErr error
+	wg.Add(2)
+	go func() { defer wg.Done(); _, approveErr = f.svc.Approve(f.dispatch(), f.bidFor(r, 0), "") }()
+	go func() { defer wg.Done(); _, acceptErr = f.accept(r, 1, 39000) }()
+	wg.Wait()
+	if approveErr != nil {
+		t.Fatal(approveErr)
+	}
+	if acceptErr != nil {
+		wantCode(t, acceptErr, "REQUEST_CLOSED")
+	}
+	r = f.reload(r.Code)
+	if deref(r.StatusCode) != BRVehicleInfoPending || bidStatus(r, f.bidFor(r, 0)) != BBApproved {
+		t.Fatalf("approve must win: %s", deref(r.StatusCode))
+	}
+	for _, b := range r.Bids {
+		if s := deref(b.StatusCode); s == BBPending || s == BBAccepted {
+			t.Fatalf("bid %s left open after approval: %s", b.Code, s)
+		}
+	}
+}
+
+func TestApproveVehicleAndCancelRules(t *testing.T) {
+	f := newFixture(t, Config{})
+	r := f.create(ApprovalManual)
+	_, err := f.svc.Approve(f.dispatch(), f.bidFor(r, 0), "")
+	wantCode(t, err, "INVALID_TRANSITION")
+	if _, err := f.accept(r, 0, 40000); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Approve(f.dispatch(), f.bidFor(r, 1), "")
+	wantCode(t, err, "INVALID_TRANSITION") // still pending, not accepted
+	res, err := f.svc.Approve(f.dispatch(), f.bidFor(r, 0), "good record")
+	if err != nil || len(res.RejectedBidCodes) != 2 {
+		t.Fatalf("approve: %v %+v", err, res)
+	}
+	bidCode := f.bidFor(r, 0)
+	_, err = f.svc.SubmitVehicleDetails(f.vendor(0), bidCode, VehicleDetailsInput{Vehicle: f.vehicles[0][1], Driver: f.drivers[0][0]})
+	wantCode(t, err, "VEHICLE_NOT_ELIGIBLE") // wrong type
+	_, err = f.svc.SubmitVehicleDetails(f.vendor(0), bidCode, VehicleDetailsInput{Vehicle: f.vehicles[1][0], Driver: f.drivers[0][0]})
+	wantCode(t, err, "VEHICLE_NOT_ELIGIBLE") // another carrier's truck
+	_, err = f.svc.SubmitVehicleDetails(f.vendor(0), bidCode, VehicleDetailsInput{Vehicle: f.vehicles[0][0], Driver: f.drivers[0][0], HelperDriver: &f.drivers[0][0]})
+	wantCode(t, err, "DRIVER_NOT_ELIGIBLE")
+	_, err = f.svc.SubmitVehicleDetails(f.vendor(0), bidCode, VehicleDetailsInput{Vehicle: f.vehicles[0][0], Driver: f.drivers[1][0]})
+	wantCode(t, err, "DRIVER_NOT_ELIGIBLE")
+	res, err = f.svc.SubmitVehicleDetails(f.vendor(0), bidCode, VehicleDetailsInput{Vehicle: f.vehicles[0][0], Driver: f.drivers[0][0], HelperDriver: &f.drivers[0][1]})
+	if err != nil || res.Request.StatusCode != BRConfirmed || deref(res.Bid.StatusCode) != BBConfirmed {
+		t.Fatalf("vehicle details: %v %+v", err, res)
+	}
+	_, err = f.svc.Cancel(f.dispatch(), r.Code, "")
+	wantCode(t, err, "INVALID_TRANSITION")
+
+	c := f.create(ApprovalManual)
+	if _, err := f.accept(c, 2, 40000); err != nil {
+		t.Fatal(err)
+	}
+	c, err = f.svc.Cancel(f.dispatch(), c.Code, "Customer withdrew")
+	if err != nil || deref(c.StatusCode) != BRCancelled {
+		t.Fatal(err)
+	}
+	for _, b := range c.Bids {
+		if deref(b.StatusCode) != BBCancelled {
+			t.Fatalf("bid %s not cancelled: %s", b.Code, deref(b.StatusCode))
+		}
+	}
+	_, err = f.accept(c, 0, 1)
+	wantCode(t, err, "REQUEST_CLOSED")
+}
+
+func TestUniqueBidPerVendor(t *testing.T) {
+	f := newFixture(t, Config{})
+	r := f.create(ApprovalManual)
+	_, err := f.pool.Exec(context.Background(), "INSERT INTO booking_bids (booking_request_code, vendor_code) VALUES ($1, $2)", r.Code, f.carriers[0])
+	if err == nil || !strings.Contains(err.Error(), "booking_bids_request_vendor_key") {
+		t.Fatalf("second bid for the same vendor and request must be refused, got %v", err)
+	}
+}
+
+func TestExpiryAndAutoApproval(t *testing.T) {
+	f := newFixture(t, Config{})
+	expire := func(code string) {
+		if _, err := f.pool.Exec(context.Background(), "UPDATE booking_requests SET bid_expires_at = now() - interval '1 minute' WHERE code = $1", code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nobody := f.create(ApprovalManual)
+	manual := f.create(ApprovalManual)
+	lowest := f.create(ApprovalAutoLowestRate)
+	for _, x := range []struct {
+		r    BookingRequest
+		v    int
+		rate float64
+	}{{manual, 0, 40000}, {lowest, 0, 40000}, {lowest, 1, 38000}} {
+		if _, err := f.accept(x.r, x.v, x.rate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire(nobody.Code)
+	expire(manual.Code)
+	expire(lowest.Code)
+	_, err := f.accept(nobody, 0, 1)
+	wantCode(t, err, "BID_EXPIRED")
+	processed, err := f.svc.Expire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsAll(processed, nobody.Code, manual.Code, lowest.Code) {
+		t.Fatalf("expiry processed %v", processed)
+	}
+	if got := f.reload(nobody.Code); deref(got.StatusCode) != BRExpired || bidStatus(got, f.bidFor(got, 0)) != BBExpired {
+		t.Fatalf("no accepted bid: want BR_EXPIRED, got %s", deref(got.StatusCode))
+	}
+	if got := f.reload(manual.Code); deref(got.StatusCode) != BRPendingApproval || bidStatus(got, f.bidFor(got, 1)) != BBExpired {
+		t.Fatalf("manual with an accept: want pending approval with pending bids expired, got %s", deref(got.StatusCode))
+	}
+	if got := f.reload(lowest.Code); deref(got.StatusCode) != BRVehicleInfoPending || bidStatus(got, f.bidFor(got, 1)) != BBApproved {
+		t.Fatalf("AUTO_LOWEST_RATE: want the lowest bid approved, got %s", deref(got.StatusCode))
+	}
+	again, err := f.svc.Expire(context.Background())
+	if err != nil || containsAll(again, manual.Code) {
+		t.Fatalf("a second run must leave handled requests alone: %v %v", again, err)
+	}
+
+	first := f.create(ApprovalAutoFirstAccept)
+	res, err := f.accept(first, 2, 41000)
+	if err != nil || !res.AutoApproved || res.Request.StatusCode != BRVehicleInfoPending {
+		t.Fatalf("AUTO_FIRST_ACCEPT: %v %+v", err, res)
+	}
+}
+
+func TestAcceptOnlyMode(t *testing.T) {
+	f := newFixture(t, Config{BidMode: ModeAcceptOnly, MaxBidResponses: 1, DefaultBidWindowHours: 4, VehicleInfoHours: 6})
+	r := f.create(ApprovalManual)
+	_, err := f.accept(r, 0, 100)
+	wantCode(t, err, "RATE_NOT_ALLOWED")
+	if _, err := f.svc.Accept(f.vendor(0), f.bidFor(r, 0), StatusInput{Status: "ACCEPTED"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.UpdateRate(f.vendor(0), f.bidFor(r, 0), RateInput{Rate: 5})
+	wantCode(t, err, "RATE_NOT_ALLOWED")
+}
+
+// HTTP: role guards and Idempotency-Key replay through the real routes.
+func TestRoutesPermissionsAndIdempotency(t *testing.T) {
+	f := newFixture(t, Config{})
+	users := map[string]middleware.AuthUser{
+		"dispatcher": {Code: f.dispatcher, Username: "disp-" + f.tag, Role: rbac.RoleDispatcher},
+		"vendor":     {Code: f.vendors[0], Username: "vend-" + f.tag, Role: rbac.RoleVendor},
+	}
+	auth := middleware.Auth(func(_ context.Context, token string) (string, string, string, error) {
+		u, ok := users[token]
+		if !ok {
+			return "", "", "", errors.New("bad token")
+		}
+		return u.Code, u.Username, u.Role, nil
+	})
+	h := NewHandler(f.svc, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
+	router := chi.NewRouter()
+	h.RegisterRoutes(router)
+	call := func(who, method, path, key string, body any) (int, map[string]any) {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+who)
+		req.Header.Set("Content-Type", "application/json")
+		if key != "" {
+			req.Header.Set("Idempotency-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	body := map[string]any{"originBranchCode": f.origin, "destinationBranchCode": f.dest, "customerCode": f.customer, "vehicleType": f.truck,
+		"appointmentTime": time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339), "deliveryTime": time.Now().Add(30 * time.Hour).UTC().Format(time.RFC3339), "baseRate": 42000}
+	if code, _ := call("vendor", http.MethodPost, "/booking-requests", "", body); code != http.StatusForbidden {
+		t.Fatalf("vendor creating a request: want 403, got %d", code)
+	}
+	key := "k-" + f.tag
+	code1, first := call("dispatcher", http.MethodPost, "/booking-requests", key, body)
+	code2, second := call("dispatcher", http.MethodPost, "/booking-requests", key, body)
+	if code1 != http.StatusCreated || code2 != http.StatusCreated {
+		t.Fatalf("create: %d then %d (%v)", code1, code2, first)
+	}
+	c1, c2 := first["data"].(map[string]any)["code"], second["data"].(map[string]any)["code"]
+	if c1 != c2 {
+		t.Fatalf("a repeated Idempotency-Key must return the first request, got %v and %v", c1, c2)
+	}
+	body["baseRate"] = 43000
+	if code, out := call("dispatcher", http.MethodPost, "/booking-requests", key, body); code != http.StatusUnprocessableEntity || out["error"].(map[string]any)["code"] != "IDEMPOTENCY_KEY_REUSED" {
+		t.Fatalf("reused key with another body: %d %v", code, out)
+	}
+	r := f.reload(c1.(string))
+	bid := f.bidFor(r, 0)
+	if code, _ := call("dispatcher", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": 1}); code != http.StatusForbidden {
+		t.Fatalf("dispatcher answering a bid: want 403, got %d", code)
+	}
+	code, out := call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": 40000, "version": 1})
+	if code != http.StatusOK {
+		t.Fatalf("vendor accept: %d %v", code, out)
+	}
+	code, out = call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": 40000})
+	if code != http.StatusConflict || out["error"].(map[string]any)["details"].(map[string]any)["current"] != BBAccepted {
+		t.Fatalf("second accept: want 409 INVALID_TRANSITION with details.current, got %d %v", code, out)
+	}
+	if code, _ := call("vendor", http.MethodGet, "/booking-requests", "", nil); code != http.StatusForbidden {
+		t.Fatalf("vendor listing requests: want 403, got %d", code)
+	}
+	code, out = call("vendor", http.MethodGet, "/booking-bids", "", nil)
+	if code != http.StatusOK || len(out["data"].([]any)) == 0 {
+		t.Fatalf("vendor inbox: %d %v", code, out)
+	}
+	if code, _ := call("vendor", http.MethodPost, "/internal/jobs/expire", "", nil); code != http.StatusForbidden {
+		t.Fatalf("vendor running jobs: want 403, got %d", code)
+	}
+	if code, _ := call("dispatcher", http.MethodPost, "/internal/jobs/expire", "", nil); code != http.StatusOK {
+		t.Fatalf("dispatcher running expiry: want 200, got %d", code)
+	}
+}
+
+func containsAll(list []string, want ...string) bool {
+	for _, w := range want {
+		found := false
+		for _, x := range list {
+			if x == w {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}

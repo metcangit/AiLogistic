@@ -19,6 +19,18 @@ type Config struct {
 	RefreshTTL   time.Duration
 	CookieSecure bool
 	CORSOrigins  []string
+	Bid          BidConfig
+	// InternalSecret protects /internal/* for schedulers. Empty leaves those routes to signed-in staff only.
+	InternalSecret string
+}
+
+// BidConfig is the booking bid configuration the contract says comes from settings, not from each request.
+type BidConfig struct {
+	BidMode               string
+	MaxBidResponses       int
+	DefaultBidWindowHours int
+	VehicleInfoHours      int
+	ExpiryEvery           time.Duration
 }
 
 func Load() (Config, error) {
@@ -74,7 +86,45 @@ func Load() (Config, error) {
 		}
 		cfg.CORSOrigins = append(cfg.CORSOrigins, origin)
 	}
+	if cfg.Bid, err = loadBidConfig(); err != nil {
+		return Config{}, err
+	}
+	cfg.InternalSecret = os.Getenv("INTERNAL_SECRET")
+	if cfg.InternalSecret != "" && utf8.RuneCountInString(cfg.InternalSecret) < 24 {
+		return Config{}, errors.New("INTERNAL_SECRET must be at least 24 characters when set")
+	}
 	return cfg, nil
+}
+
+func loadBidConfig() (BidConfig, error) {
+	bid := BidConfig{BidMode: "ACCEPT_WITH_RATE", MaxBidResponses: 3, DefaultBidWindowHours: 4, VehicleInfoHours: 6, ExpiryEvery: time.Minute}
+	if v := os.Getenv("BID_MODE"); v != "" {
+		if v != "ACCEPT_ONLY" && v != "ACCEPT_WITH_RATE" {
+			return BidConfig{}, errors.New("BID_MODE must be ACCEPT_ONLY or ACCEPT_WITH_RATE")
+		}
+		bid.BidMode = v
+	}
+	for _, item := range []struct {
+		name string
+		dst  *int
+		max  int
+	}{{"BID_MAX_RESPONSES", &bid.MaxBidResponses, 20}, {"BID_DEFAULT_WINDOW_HOURS", &bid.DefaultBidWindowHours, 168}, {"BID_VEHICLE_INFO_HOURS", &bid.VehicleInfoHours, 168}} {
+		if v := os.Getenv(item.name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > item.max {
+				return BidConfig{}, fmt.Errorf("%s must be an integer between 1 and %d", item.name, item.max)
+			}
+			*item.dst = n
+		}
+	}
+	if bid.BidMode == "ACCEPT_ONLY" {
+		bid.MaxBidResponses = 1
+	}
+	var err error
+	if bid.ExpiryEvery, err = loadDuration("BID_EXPIRY_EVERY", time.Minute); err != nil {
+		return BidConfig{}, err
+	}
+	return bid, nil
 }
 
 func loadDuration(name string, fallback time.Duration) (time.Duration, error) {

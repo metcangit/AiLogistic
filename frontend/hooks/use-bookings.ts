@@ -1,0 +1,66 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { get, patch, post, put } from '@/lib/api'
+import type {
+  Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, Driver, StatusInfo, Vehicle, VehicleType,
+} from '@/lib/bookings'
+
+// Lists refresh every 10 s (and on focus), so a vendor's accept shows on the dispatcher board without a reload.
+const POLL = 10_000
+
+export const useBidConfig = () => useQuery({ queryKey: ['bid-config'], queryFn: () => get<BidConfig>('/config/bid'), staleTime: Infinity })
+export const useStatuses = () => useQuery({ queryKey: ['statuses'], queryFn: () => get<StatusInfo[]>('/statuses'), staleTime: Infinity })
+export const useVehicleTypes = () => useQuery({ queryKey: ['vehicle-types'], queryFn: () => get<VehicleType[]>('/vehicle-types'), staleTime: 60_000 })
+export const useCustomers = () => useQuery({ queryKey: ['customers'], queryFn: () => get<Customer[]>('/customers'), staleTime: 60_000 })
+
+export const useSummary = () =>
+  useQuery({ queryKey: ['bookings', 'summary'], queryFn: () => get<Record<string, number>>('/booking-requests/summary'), refetchInterval: POLL, refetchOnWindowFocus: true })
+
+export function useRequests(tab: string) {
+  const q = tab === 'ALL' ? '' : tab === 'CLOSED' ? '&statusGroup=CLOSED' : `&status=${tab}`
+  return useQuery({
+    queryKey: ['bookings', 'list', tab],
+    queryFn: () => get<BookingRequest[]>(`/booking-requests?pageSize=200${q}`),
+    refetchInterval: POLL,
+    refetchOnWindowFocus: true,
+  })
+}
+
+export const useRequest = (code?: string | null) =>
+  useQuery({ queryKey: ['bookings', 'request', code], enabled: !!code, queryFn: () => get<BookingRequest>(`/booking-requests/${code}`), refetchInterval: POLL })
+
+export const useMyBids = () =>
+  useQuery({ queryKey: ['bids', 'mine'], queryFn: () => get<Bid[]>('/booking-bids'), refetchInterval: POLL, refetchOnWindowFocus: true })
+export const useBid = (code?: string | null) =>
+  useQuery({ queryKey: ['bids', 'one', code], enabled: !!code, queryFn: () => get<Bid>(`/booking-bids/${code}`), refetchInterval: POLL })
+export const useResponses = (code?: string | null) =>
+  useQuery({ queryKey: ['bids', 'responses', code], enabled: !!code, queryFn: () => get<BidResponse[]>(`/booking-bids/${code}/responses`) })
+export const useMyVehicles = (vehicleType?: string | null) =>
+  useQuery({ queryKey: ['fleet', 'my-vehicles', vehicleType], enabled: !!vehicleType, queryFn: () => get<Vehicle[]>(`/carriers/me/vehicles?vehicleType=${vehicleType}`) })
+export const useMyDrivers = (enabled: boolean) =>
+  useQuery({ queryKey: ['fleet', 'my-drivers'], enabled, queryFn: () => get<Driver[]>('/carriers/me/drivers') })
+
+/** After any write, refresh everything booking-related so the screen shows what the server holds. */
+function useWrite<V, R>(fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['bookings'] })
+      qc.invalidateQueries({ queryKey: ['bids'] })
+    },
+  })
+}
+
+export const useCreateRequest = () => useWrite((b: CreateRequestBody) => post<BookingRequest>('/booking-requests', b))
+export const useCancelRequest = () => useWrite((v: { code: string; remarks?: string }) => post<BookingRequest>(`/booking-requests/${v.code}/cancel`, { remarks: v.remarks ?? '' }))
+export const useApprove = () => useWrite((v: { code: string; remarks?: string }) => post<BidActionResult>(`/booking-bids/${v.code}/approve`, { remarks: v.remarks ?? '' }))
+export const useAccept = () =>
+  useWrite((v: { code: string; rate?: number; version?: number | null }) =>
+    patch<BidActionResult>(`/booking-bids/${v.code}/status`, { status: 'ACCEPTED', ...(v.rate != null ? { rate: v.rate } : {}), ...(v.version != null ? { version: v.version } : {}) }))
+export const useUpdateRate = () => useWrite((v: { code: string; rate: number }) => patch<BidActionResult>(`/booking-bids/${v.code}/rate`, { rate: v.rate }))
+export const useVehicleDetails = () =>
+  useWrite((v: { code: string; vehicle: string; driver: string; helperDriver?: string }) =>
+    put<BidActionResult>(`/booking-bids/${v.code}/vehicle-details`, { vehicle: v.vehicle, driver: v.driver, ...(v.helperDriver ? { helperDriver: v.helperDriver } : {}) }))
+export const useRunExpiry = () => useWrite(() => post<{ processed: string[] }>('/internal/jobs/expire', {}))

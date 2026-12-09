@@ -1,0 +1,311 @@
+// Command seed-demo loads the Booking Bid demo: branches, vehicle types, carriers with vehicles and
+// drivers, demo accounts, and booking requests in every status (made through the real booking service).
+// It is safe to run again. DEMO_RESET=true first removes all booking requests, bids and history.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"logistics/internal/config"
+	"logistics/internal/database"
+	"logistics/internal/middleware"
+	"logistics/internal/modules/auth"
+	"logistics/internal/modules/bookings"
+	"logistics/internal/modules/fleet"
+	"logistics/internal/modules/locations"
+	"logistics/internal/modules/users"
+	"logistics/internal/rbac"
+	"logistics/internal/shared/basemodel"
+	apperrors "logistics/internal/shared/errors"
+	"logistics/internal/shared/logging"
+)
+
+func main() { os.Exit(run()) }
+
+func run() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	logger := logging.NewJSON(os.Stdout)
+	if err := seed(ctx); err != nil {
+		logger.Error("demo seed failed", "error", err)
+		return 1
+	}
+	logger.Info("demo seed finished")
+	return 0
+}
+
+type carrierSeed struct {
+	name, contact, phone, login string
+	vehicles                    [][2]string // registration, vehicle type name
+	drivers                     []string
+}
+
+var (
+	branchSeeds = [][3]string{ // branch, city, state
+		{"Delhi Hub", "Delhi", "Delhi"}, {"Jaipur Depot", "Jaipur", "Rajasthan"}, {"Mumbai Hub", "Mumbai", "Maharashtra"},
+		{"Pune Hub", "Pune", "Maharashtra"}, {"Bengaluru Hub", "Bengaluru", "Karnataka"}, {"Chennai Hub", "Chennai", "Tamil Nadu"},
+		{"Hyderabad Hub", "Hyderabad", "Telangana"}, {"Ahmedabad Depot", "Ahmedabad", "Gujarat"},
+	}
+	vehicleTypeSeeds = []string{"Tempo 14 ft", "Truck 20 ft", "Truck 32 ft MXL", "Reefer 20 ft"}
+	carrierSeeds     = []carrierSeed{
+		{"Northline Carriers", "Harpreet Gill", "+91 98110 20001", "northline", [][2]string{{"DL 1L AB 4821", "Tempo 14 ft"}, {"HR 55 AC 7712", "Truck 20 ft"}}, []string{"Ramesh Yadav", "Sunil Verma"}},
+		{"Sagar Roadlines", "Mahendra Sagar", "+91 94140 30002", "sagar", [][2]string{{"RJ 14 GB 3390", "Tempo 14 ft"}, {"RJ 14 GC 8841", "Truck 20 ft"}, {"RJ 14 GD 1207", "Truck 32 ft MXL"}}, []string{"Mahipal Singh", "Dilip Meena"}},
+		{"BlueAxle Transport", "Kiran Shetty", "+91 98450 40003", "blueaxle", [][2]string{{"KA 01 AF 5520", "Truck 20 ft"}, {"KA 01 AG 6634", "Truck 32 ft MXL"}}, []string{"Arun Kumar", "Prakash Gowda"}},
+		{"Kaveri Freight", "Lakshmi Narayanan", "+91 94440 50004", "kaveri", [][2]string{{"TN 09 BK 1180", "Tempo 14 ft"}, {"TN 09 BL 9921", "Truck 20 ft"}}, []string{"Senthil Raj", "Murugan S"}},
+		{"Metro Haul", "Farhan Qureshi", "+91 98200 60005", "metrohaul", [][2]string{{"MH 04 KL 2210", "Reefer 20 ft"}, {"MH 04 KM 3318", "Truck 32 ft MXL"}}, []string{"Vijay Patil", "Imran Shaikh"}},
+	}
+	customerSeeds = []string{"Aarav Retail", "Meridian Foods", "Orchid Pharma"}
+)
+
+func seed(ctx context.Context) error {
+	url := os.Getenv("DATABASE_URL")
+	password := os.Getenv("DEMO_PASSWORD")
+	if strings.TrimSpace(url) == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	if len(password) < 10 {
+		return errors.New("DEMO_PASSWORD (at least 10 characters) is required: every demo account uses it")
+	}
+	cfg, err := config.Load()
+	bid := config.BidConfig{BidMode: "ACCEPT_WITH_RATE", MaxBidResponses: 3, DefaultBidWindowHours: 4, VehicleInfoHours: 6}
+	if err == nil {
+		bid = cfg.Bid
+	}
+	pool, err := database.Open(ctx, url)
+	if err != nil {
+		return errors.New("PostgreSQL startup check failed")
+	}
+	defer pool.Close()
+	sys := basemodel.WithActor(ctx, basemodel.SystemUsername)
+
+	if os.Getenv("DEMO_RESET") == "true" {
+		if _, err := pool.Exec(ctx, `DELETE FROM booking_bid_responses; DELETE FROM booking_histories; DELETE FROM booking_change_requests;
+			DELETE FROM booking_bids; DELETE FROM booking_requests; DELETE FROM idempotency_keys;`); err != nil {
+			return fmt.Errorf("reset booking data: %w", err)
+		}
+	}
+
+	// Branches and their cities.
+	branch := map[string]string{}
+	for _, b := range branchSeeds {
+		var city string
+		err := pool.QueryRow(sys, `INSERT INTO cities (name, state, created_by, updated_by) VALUES ($1, $2, 'system', 'system')
+			ON CONFLICT (lower(name), lower(state)) DO UPDATE SET name = EXCLUDED.name RETURNING code`, b[1], b[2]).Scan(&city)
+		if err != nil {
+			return fmt.Errorf("seed city %s: %w", b[1], err)
+		}
+		code, err := findOrInsert(sys, pool, "SELECT code FROM branches WHERE lower(name) = lower($1)", []any{b[0]},
+			`INSERT INTO branches (name, city_code, created_by, updated_by) VALUES ($1, $2, 'system', 'system') RETURNING code`, []any{b[0], city})
+		if err != nil {
+			return fmt.Errorf("seed branch %s: %w", b[0], err)
+		}
+		branch[b[0]] = code
+	}
+
+	fleetSvc := fleet.NewService(fleet.NewRepository(pool))
+	vtype := map[string]string{}
+	for _, name := range vehicleTypeSeeds {
+		code, err := findOrInsert(sys, pool, "SELECT code FROM vehicle_types WHERE lower(name) = lower($1)", []any{name},
+			"INSERT INTO vehicle_types (name, created_by, updated_by) VALUES ($1, 'system', 'system') RETURNING code", []any{name})
+		if err != nil {
+			return fmt.Errorf("seed vehicle type %s: %w", name, err)
+		}
+		vtype[name] = code
+	}
+
+	userRepo := users.NewRepository(pool, auth.NewRepository(pool))
+	userSvc := users.NewService(userRepo)
+	account := func(email, username, name, role string) (users.User, error) {
+		if u, err := userRepo.GetByEmail(ctx, email); err == nil {
+			return u, nil
+		}
+		u, err := userSvc.Create(sys, users.CreateUserInput{Email: email, Username: username, Password: password, FullName: name, Role: role})
+		if errors.Is(err, apperrors.ErrConflict) {
+			return userRepo.GetByEmail(ctx, email)
+		}
+		return u, err
+	}
+
+	dispatcher, err := account("dispatcher@demo.ailogistic.in", "a.kapoor", "Anika Kapoor", rbac.RoleDispatcher)
+	if err != nil {
+		return fmt.Errorf("seed dispatcher: %w", err)
+	}
+	customer := map[string]string{}
+	for i, name := range customerSeeds {
+		u, err := account(fmt.Sprintf("customer%d@demo.ailogistic.in", i+1), fmt.Sprintf("customer%d", i+1), name, rbac.RoleCustomer)
+		if err != nil {
+			return fmt.Errorf("seed customer %s: %w", name, err)
+		}
+		customer[name] = u.Code
+	}
+
+	carrier, vendor := map[string]string{}, map[string]users.User{}
+	vehicle, driver := map[string]string{}, map[string]string{}
+	for _, c := range carrierSeeds {
+		code, err := findOrInsert(sys, pool, "SELECT code FROM carriers WHERE lower(name) = lower($1)", []any{c.name},
+			`INSERT INTO carriers (name, contact_name, contact_phone, created_by, updated_by) VALUES ($1, $2, $3, 'system', 'system') RETURNING code`,
+			[]any{c.name, c.contact, c.phone})
+		if err != nil {
+			return fmt.Errorf("seed carrier %s: %w", c.name, err)
+		}
+		carrier[c.name] = code
+		for _, v := range c.vehicles {
+			vc, err := findOrInsert(sys, pool, "SELECT code FROM vehicles WHERE upper(registration_number) = upper($1)", []any{v[0]},
+				`INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code, created_by, updated_by) VALUES ($1, $2, $3, 'system', 'system') RETURNING code`,
+				[]any{v[0], vtype[v[1]], code})
+			if err != nil {
+				return fmt.Errorf("seed vehicle %s: %w", v[0], err)
+			}
+			vehicle[v[0]] = vc
+		}
+		for _, d := range c.drivers {
+			dc, err := findOrInsert(sys, pool, "SELECT code FROM drivers WHERE lower(name) = lower($1) AND carrier_code = $2", []any{d, code},
+				`INSERT INTO drivers (name, carrier_code, created_by, updated_by) VALUES ($1, $2, 'system', 'system') RETURNING code`, []any{d, code})
+			if err != nil {
+				return fmt.Errorf("seed driver %s: %w", d, err)
+			}
+			driver[d] = dc
+		}
+		u, err := account(c.login+"@demo.ailogistic.in", c.login, c.name, rbac.RoleVendor)
+		if err != nil {
+			return fmt.Errorf("seed vendor account %s: %w", c.login, err)
+		}
+		vendor[c.name] = u
+		if err := fleetSvc.LinkUser(sys, code, u.Code); err != nil {
+			return fmt.Errorf("link vendor %s: %w", c.login, err)
+		}
+	}
+
+	// Booking requests in every status, made the way the app makes them.
+	var existing int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM booking_requests").Scan(&existing); err != nil {
+		return err
+	}
+	if existing > 0 {
+		return nil
+	}
+	svc := bookings.NewService(bookings.NewRepository(pool), fleetSvc, locations.NewService(locations.NewRepository(pool)), bookings.Config{
+		BidMode: bid.BidMode, MaxBidResponses: bid.MaxBidResponses, DefaultBidWindowHours: bid.DefaultBidWindowHours, VehicleInfoHours: bid.VehicleInfoHours,
+	})
+	as := func(u users.User) context.Context {
+		return middleware.WithAuthUser(ctx, middleware.AuthUser{Code: u.Code, Username: u.Username, Role: u.Role})
+	}
+	disp := as(dispatcher)
+	now := time.Now().UTC()
+	create := func(from, to, vt, cust string, rate float64, inHours, window int, mode string) (bookings.BookingRequest, error) {
+		return svc.CreateRequest(disp, bookings.CreateRequestInput{
+			OriginBranchCode: branch[from], DestinationBranchCode: branch[to], CustomerCode: customer[cust], VehicleType: vtype[vt],
+			AppointmentTime: now.Add(time.Duration(inHours) * time.Hour), DeliveryTime: now.Add(time.Duration(inHours+10) * time.Hour),
+			BaseRate: rate, ApprovalMode: mode, BidWindowHours: window,
+		})
+	}
+	bidOf := func(r bookings.BookingRequest, carrierName string) string {
+		for _, b := range r.Bids {
+			if b.VendorCode != nil && *b.VendorCode == carrier[carrierName] {
+				return b.Code
+			}
+		}
+		return ""
+	}
+	accept := func(r bookings.BookingRequest, carrierName string, rate float64) error {
+		in := bookings.StatusInput{Status: "ACCEPTED"}
+		if bid.BidMode == bookings.ModeAcceptWithRate {
+			in.Rate = &rate
+		}
+		_, err := svc.Accept(as(vendor[carrierName]), bidOf(r, carrierName), in)
+		return err
+	}
+	step := func(err error, what string) error {
+		if err != nil {
+			return fmt.Errorf("demo request %s: %w", what, err)
+		}
+		return nil
+	}
+
+	// Cancelled.
+	r, err := create("Delhi Hub", "Ahmedabad Depot", "Truck 32 ft MXL", "Orchid Pharma", 88000, 40, 4, bookings.ApprovalManual)
+	if e := step(err, "to cancel"); e != nil {
+		return e
+	}
+	if _, err := svc.Cancel(disp, r.Code, "Customer withdrew the order"); err != nil {
+		return step(err, "cancel")
+	}
+	// Will expire: bidding window already passed, nobody accepted. "Run expiry job now" closes it.
+	r, err = create("Pune Hub", "Mumbai Hub", "Tempo 14 ft", "Aarav Retail", 14500, 20, 1, bookings.ApprovalManual)
+	if e := step(err, "to expire"); e != nil {
+		return e
+	}
+	if _, err := pool.Exec(ctx, "UPDATE booking_requests SET bid_expires_at = now() - interval '5 minutes' WHERE code = $1", r.Code); err != nil {
+		return err
+	}
+	// Confirmed.
+	r, err = create("Hyderabad Hub", "Bengaluru Hub", "Truck 20 ft", "Meridian Foods", 42000, 8, 4, bookings.ApprovalManual)
+	if e := step(err, "to confirm"); e != nil {
+		return e
+	}
+	if err := accept(r, "BlueAxle Transport", 39800); err != nil {
+		return step(err, "accept")
+	}
+	if _, err := svc.Approve(disp, bidOf(r, "BlueAxle Transport"), "Lowest rate"); err != nil {
+		return step(err, "approve")
+	}
+	if _, err := svc.SubmitVehicleDetails(as(vendor["BlueAxle Transport"]), bidOf(r, "BlueAxle Transport"),
+		bookings.VehicleDetailsInput{Vehicle: vehicle["KA 01 AF 5520"], Driver: driver["Arun Kumar"], HelperDriver: ptr(driver["Prakash Gowda"])}); err != nil {
+		return step(err, "vehicle details")
+	}
+	// Vehicle info pending.
+	r, err = create("Bengaluru Hub", "Chennai Hub", "Truck 32 ft MXL", "Aarav Retail", 65000, 14, 4, bookings.ApprovalManual)
+	if e := step(err, "vehicle info"); e != nil {
+		return e
+	}
+	if err := accept(r, "Sagar Roadlines", 61500); err != nil {
+		return step(err, "accept")
+	}
+	if err := accept(r, "BlueAxle Transport", 63000); err != nil {
+		return step(err, "accept")
+	}
+	if _, err := svc.Approve(disp, bidOf(r, "Sagar Roadlines"), ""); err != nil {
+		return step(err, "approve")
+	}
+	// Pending approval, two ranked bids.
+	r, err = create("Mumbai Hub", "Pune Hub", "Truck 20 ft", "Meridian Foods", 42000, 26, 6, bookings.ApprovalManual)
+	if e := step(err, "pending approval"); e != nil {
+		return e
+	}
+	if err := accept(r, "Northline Carriers", 41000); err != nil {
+		return step(err, "accept")
+	}
+	if err := accept(r, "BlueAxle Transport", 37800); err != nil {
+		return step(err, "accept")
+	}
+	// Pending bid, nobody answered yet.
+	_, err = create("Delhi Hub", "Jaipur Depot", "Tempo 14 ft", "Aarav Retail", 14500, 20, 4, bookings.ApprovalManual)
+	return step(err, "pending bid")
+}
+
+func findOrInsert(ctx context.Context, pool *pgxpool.Pool, find string, findArgs []any, insert string, insertArgs []any) (string, error) {
+	var code string
+	err := pool.QueryRow(ctx, find, findArgs...).Scan(&code)
+	if err == nil {
+		return code, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	err = pool.QueryRow(ctx, insert, insertArgs...).Scan(&code)
+	return code, err
+}
+
+func ptr[T any](v T) *T { return &v }
