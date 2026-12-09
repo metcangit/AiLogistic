@@ -55,7 +55,7 @@ export default function CitiesPage() {
       ) : (
         <>
           <ListToolbar query={query} onQuery={setQuery} status={status} onStatus={setStatus} placeholder="Search by name, state or code" />
-          <Table head={['City', 'Country', 'Branches', 'Status', 'Last changed']}>
+          <Table head={['City', ['Country', 'hidden sm:table-cell'], 'Branches', 'Status', ['Last changed', 'hidden md:table-cell']]}>
             {rows.length === 0 ? (
               <EmptyRow cols={5}>
                 {cities.data.length === 0 ? 'No cities yet. Add the first city to start creating branches.' : 'No cities match this search.'}
@@ -69,10 +69,10 @@ export default function CitiesPage() {
                     </Link>
                     <div className="text-xs text-muted-foreground">{c.state || 'No state'}</div>
                   </td>
-                  <td className="px-4 py-3">{c.country || '—'}</td>
+                  <td className="hidden px-4 py-3 sm:table-cell">{c.country || '—'}</td>
                   <td className="px-4 py-3 tabular-nums">{branches.data ? (branchCount.get(c.code) ?? 0) : '…'}</td>
                   <td className="px-4 py-3"><StatusBadge active={c.is_active} /></td>
-                  <td className="px-4 py-3 text-muted-foreground">{formatDate(c.updatedAt)}</td>
+                  <td className="hidden px-4 py-3 text-muted-foreground md:table-cell">{formatDate(c.updatedAt)}</td>
                 </tr>
               ))
             )}

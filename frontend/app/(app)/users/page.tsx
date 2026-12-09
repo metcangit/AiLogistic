@@ -30,7 +30,7 @@ function UserList() {
 
   return (
     <>
-      <Table head={['User', 'Email', 'Role', 'City', 'Status']}>
+      <Table head={['User', ['Email', 'hidden md:table-cell'], 'Role', ['City', 'hidden sm:table-cell'], 'Status']}>
         {users.data.users.length === 0 ? (
           <EmptyRow cols={5}>{total === 0 ? 'No users yet.' : 'This page is empty.'}</EmptyRow>
         ) : (
@@ -41,10 +41,11 @@ function UserList() {
                   {u.full_name || u.username}
                 </Link>
                 <div className="text-xs text-muted-foreground">@{u.username}</div>
+                <div className="text-xs text-muted-foreground md:hidden">{u.email.replace('@', '@\u200b') /* lets a long address wrap after the @ */}</div>
               </td>
-              <td className="px-4 py-3">{u.email}</td>
+              <td className="hidden px-4 py-3 md:table-cell">{u.email}</td>
               <td className="px-4 py-3">{ROLE_LABEL[u.role] ?? u.role}</td>
-              <td className="px-4 py-3">{u.city_code ? (cityName.get(u.city_code) ?? u.city_code) : '—'}</td>
+              <td className="hidden px-4 py-3 sm:table-cell">{u.city_code ? (cityName.get(u.city_code) ?? u.city_code) : '—'}</td>
               <td className="px-4 py-3"><StatusBadge active={u.is_active} /></td>
             </tr>
           ))

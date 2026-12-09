@@ -56,7 +56,7 @@ export default function BranchesPage() {
       ) : (
         <>
           <ListToolbar query={query} onQuery={setQuery} status={status} onStatus={setStatus} placeholder="Search by name, city or contact" />
-          <Table head={['Branch', 'City', 'Contact', 'Timezone', 'Status']}>
+          <Table head={['Branch', 'City', ['Contact', 'hidden sm:table-cell'], ['Timezone', 'hidden lg:table-cell'], 'Status']}>
             {rows.length === 0 ? (
               <EmptyRow cols={5}>
                 {branches.data.length === 0 ? 'No branches yet.' : 'No branches match this search.'}
@@ -79,11 +79,11 @@ export default function BranchesPage() {
                       '—'
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="hidden px-4 py-3 sm:table-cell">
                     <div>{b.contact_name || '—'}</div>
-                    {b.contact_phone && <div className="text-xs text-muted-foreground">{b.contact_phone}</div>}
+                    {b.contact_phone && <div className="whitespace-nowrap text-xs text-muted-foreground">{b.contact_phone}</div>}
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">{b.timezone}</td>
+                  <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{b.timezone}</td>
                   <td className="px-4 py-3"><StatusBadge active={b.is_active} /></td>
                 </tr>
               ))

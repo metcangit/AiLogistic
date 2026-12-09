@@ -67,6 +67,23 @@ var (
 		{"Metro Haul", "Farhan Qureshi", "+91 98200 60005", "metrohaul", [][2]string{{"MH 04 KL 2210", "Reefer 20 ft"}, {"MH 04 KM 3318", "Truck 32 ft MXL"}}, []string{"Vijay Patil", "Imran Shaikh"}},
 	}
 	customerSeeds = []string{"Aarav Retail", "Meridian Foods", "Orchid Pharma"}
+	// Branch contacts shown on the Branches pages.
+	branchContacts = map[string][2]string{
+		"Delhi Hub": {"Rohit Malhotra", "+91 98100 11001"}, "Jaipur Depot": {"Neha Rathore", "+91 94140 11002"},
+		"Mumbai Hub": {"Sameer Kulkarni", "+91 98200 11003"}, "Pune Hub": {"Aditi Joshi", "+91 98220 11004"},
+		"Bengaluru Hub": {"Kavya Rao", "+91 98450 11005"}, "Chennai Hub": {"Arvind Iyer", "+91 94440 11006"},
+		"Hyderabad Hub": {"Sanjana Reddy", "+91 98490 11007"}, "Ahmedabad Depot": {"Hardik Patel", "+91 98250 11008"},
+	}
+	// Home city and branches for each demo account; the first branch is the default.
+	homeSeeds = map[string]struct {
+		city     string
+		branches []string
+	}{
+		"a.kapoor":  {"Mumbai", []string{"Mumbai Hub", "Pune Hub"}},
+		"customer1": {"Pune", []string{"Pune Hub"}}, "customer2": {"Mumbai", []string{"Mumbai Hub"}}, "customer3": {"Hyderabad", []string{"Hyderabad Hub"}},
+		"northline": {"Delhi", []string{"Delhi Hub"}}, "sagar": {"Jaipur", []string{"Jaipur Depot"}}, "blueaxle": {"Bengaluru", []string{"Bengaluru Hub"}},
+		"kaveri": {"Chennai", []string{"Chennai Hub"}}, "metrohaul": {"Mumbai", []string{"Mumbai Hub"}},
+	}
 )
 
 func seed(ctx context.Context) error {
@@ -97,8 +114,8 @@ func seed(ctx context.Context) error {
 		}
 	}
 
-	// Branches and their cities.
-	branch := map[string]string{}
+	// Branches, their cities and contacts.
+	branch, cityCode := map[string]string{}, map[string]string{}
 	for _, b := range branchSeeds {
 		var city string
 		err := pool.QueryRow(sys, `INSERT INTO cities (name, state, created_by, updated_by) VALUES ($1, $2, 'system', 'system')
@@ -112,6 +129,14 @@ func seed(ctx context.Context) error {
 			return fmt.Errorf("seed branch %s: %w", b[0], err)
 		}
 		branch[b[0]] = code
+		cityCode[b[1]] = city
+		if c, ok := branchContacts[b[0]]; ok {
+			// Fill the contact only where none is set, so edits made in the app are kept.
+			if _, err := pool.Exec(sys, `UPDATE branches SET contact_name = $2, contact_phone = $3, updated_by = 'system', updated_at = now()
+				WHERE code = $1 AND contact_name IS NULL AND contact_phone IS NULL`, code, c[0], c[1]); err != nil {
+				return fmt.Errorf("seed branch contact %s: %w", b[0], err)
+			}
+		}
 	}
 
 	fleetSvc := fleet.NewService(fleet.NewRepository(pool))
@@ -202,6 +227,26 @@ func seed(ctx context.Context) error {
 	as := func(u users.User) context.Context {
 		return middleware.WithAuthUser(ctx, middleware.AuthUser{Code: u.Code, Username: u.Username, Role: u.Role})
 	}
+	// Give each demo account a home city and branches, so user and account pages are complete.
+	for username, home := range homeSeeds {
+		var userCode string
+		if err := pool.QueryRow(sys, "SELECT code FROM users WHERE username = $1", username).Scan(&userCode); err != nil {
+			return fmt.Errorf("find %s for home branches: %w", username, err)
+		}
+		if _, err := pool.Exec(sys, `UPDATE users SET city_code = $2, updated_by = 'system', updated_at = now()
+			WHERE code = $1 AND city_code IS NULL`, userCode, cityCode[home.city]); err != nil {
+			return fmt.Errorf("seed city for %s: %w", username, err)
+		}
+		for i, name := range home.branches {
+			// The first branch becomes the default unless the account already has one.
+			if _, err := pool.Exec(sys, `INSERT INTO user_branches (user_code, branch_code, is_default, created_by, updated_by)
+				SELECT $1, $2, $3 AND NOT EXISTS (SELECT 1 FROM user_branches WHERE user_code = $1 AND is_default), 'system', 'system'
+				ON CONFLICT (user_code, branch_code) DO NOTHING`, userCode, branch[name], i == 0); err != nil {
+				return fmt.Errorf("seed branch %s for %s: %w", name, username, err)
+			}
+		}
+	}
+
 	disp := as(dispatcher)
 	now := time.Now().UTC()
 	create := func(from, to, vt, cust string, rate float64, inHours, window int, mode string) (bookings.BookingRequest, error) {

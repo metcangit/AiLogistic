@@ -11,6 +11,13 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { Facts, Note, problem, SectionLabel, SidePanel, StatusPill } from './parts'
 
+const rejectedText = (vendor: string | null | undefined, n: number) =>
+  `${vendor} approved. ${n === 0 ? 'No other bids to reject.' : n === 1 ? '1 other bid rejected.' : `${n} other bids rejected.`}`
+const expiryText = (n: number) =>
+  n === 0 ? 'Expiry job ran. No request had passed its deadline.'
+    : n === 1 ? 'Expiry job closed 1 request whose deadline had passed.'
+    : `Expiry job closed ${n} requests whose deadline had passed.`
+
 export function RequestPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const { user } = useAuth()
   const { data: r, error } = useRequest(code)
@@ -52,8 +59,8 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-xs text-muted-foreground">
-            <tr className="border-b"><th className="py-1.5 pr-2 text-left font-medium">Rank</th><th className="py-1.5 pr-2 text-left font-medium">Vendor</th><th className="py-1.5 pr-2 text-left font-medium">Status</th>
-              {rateMode && <th className="py-1.5 pr-2 text-left font-medium">Rate</th>}{rateMode && <th className="py-1.5 pr-2 text-left font-medium">Updates</th>}<th /></tr>
+            <tr className="border-b"><th className="py-1.5 pr-2 text-left font-medium">Rank</th><th className="py-1.5 pr-2 text-left font-medium">Vendor</th><th className="hidden py-1.5 pr-2 text-left font-medium sm:table-cell">Status</th>
+              {rateMode && <th className="py-1.5 pr-2 text-left font-medium">Rate</th>}{rateMode && <th className="hidden py-1.5 pr-2 text-left font-medium sm:table-cell">Updates</th>}<th /></tr>
           </thead>
           <tbody>
             {r.bids?.map((b) => (
@@ -61,14 +68,23 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
                 <td className="py-2.5 pr-2">
                   {b.rank != null ? <span className={cn('inline-grid size-6 place-items-center rounded-full text-xs font-semibold', b.rank === 1 ? 'bg-success text-white' : 'tone-info')}>{b.rank}</span> : <span className="text-muted-foreground">-</span>}
                 </td>
-                <td className="py-2.5 pr-2"><div className="font-medium">{b.vendorName}</div><div className="font-mono text-[11px] text-muted-foreground">{b.code}</div></td>
-                <td className="py-2.5 pr-2"><StatusPill code={b.statusCode} /></td>
-                {rateMode && <td className="py-2.5 pr-2 font-mono">{inr(b.rate)}</td>}
-                {rateMode && <td className="py-2.5 pr-2 font-mono">{b.responseCount ?? 0}/{r.maxBidResponses}</td>}
+                <td className="py-2.5 pr-2">
+                  <div className="font-medium">{b.vendorName}</div><div className="font-mono text-[11px] text-muted-foreground">{b.code}</div>
+                  {/* On phones status and update count move into the vendor and rate cells so Approve stays visible. */}
+                  <div className="mt-1 sm:hidden"><StatusPill code={b.statusCode} /></div>
+                </td>
+                <td className="hidden py-2.5 pr-2 sm:table-cell"><StatusPill code={b.statusCode} /></td>
+                {rateMode && (
+                  <td className="whitespace-nowrap py-2.5 pr-2 font-mono">
+                    {inr(b.rate)}
+                    <div className="font-sans text-[11px] text-muted-foreground sm:hidden">{b.responseCount ?? 0}/{r.maxBidResponses} updates</div>
+                  </td>
+                )}
+                {rateMode && <td className="hidden py-2.5 pr-2 font-mono sm:table-cell">{b.responseCount ?? 0}/{r.maxBidResponses}</td>}
                 <td className="py-2.5 text-right">
                   {canApprove && b.statusCode === 'BB_ACCEPTED' && (
                     <Button size="sm" disabled={approve.isPending}
-                      onClick={() => approve.mutate({ code: b.code }, { onSuccess: (x) => done(`${b.vendorName} approved. ${x.rejectedBidCodes?.length ?? 0} other bid(s) rejected.`), onError: failed })}>
+                      onClick={() => approve.mutate({ code: b.code }, { onSuccess: (x) => done(rejectedText(b.vendorName, x.rejectedBidCodes?.length ?? 0)), onError: failed })}>
                       Approve
                     </Button>
                   )}
@@ -86,7 +102,7 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {bidding && !confirmCancel && can(user?.role, 'bookings:run_jobs') && (
             <Button variant="outline" disabled={expiry.isPending}
-              onClick={() => expiry.mutate(undefined, { onSuccess: (x) => done(x.processed.length ? `Expiry job closed ${x.processed.length} request(s) whose deadline had passed.` : 'Expiry job ran. No request had passed its deadline.'), onError: failed })}>
+              onClick={() => expiry.mutate(undefined, { onSuccess: (x) => done(expiryText(x.processed.length)), onError: failed })}>
               Run expiry job now
             </Button>
           )}

@@ -38,6 +38,8 @@ Demo accounts (all use `DEMO_PASSWORD`):
 
 ## Suggested walkthrough
 
+A 3-minute recording of this walkthrough, followed by the admin screens (carriers, cities, branches, users), is in `booking-bid-demo.mp4` in this folder.
+
 1. Dispatcher: open the request in Pending approval. Bids are ranked lowest rate first; approve rank 1 and the others are rejected.
 2. Dispatcher: show the Closed column. The demo request whose bidding deadline had passed is already Expired: the API runs the expiry job every minute by itself. Run expiry job now does the same on demand, so it only changes something when a deadline has just passed.
 3. Dispatcher: New booking request, choose Tempo 14 ft, create and broadcast.

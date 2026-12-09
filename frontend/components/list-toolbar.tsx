@@ -57,17 +57,21 @@ export function matchesStatus(active: boolean | null | undefined, status: Status
   return status === 'active' ? active !== false : active === false
 }
 
-export function Table({ head, children }: { head: string[]; children: React.ReactNode }) {
+// A heading is a label, or [label, classes] to hide that column on small screens (e.g. 'hidden md:table-cell').
+export function Table({ head, children }: { head: (string | [string, string])[]; children: React.ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-lg border bg-card">
       <table className="w-full text-left text-sm">
         <thead className="border-b bg-muted/50 text-xs text-muted-foreground">
           <tr>
-            {head.map((h) => (
-              <th key={h} scope="col" className="px-4 py-2.5 font-medium">
-                {h}
-              </th>
-            ))}
+            {head.map((h) => {
+              const [label, cls] = typeof h === 'string' ? [h, ''] : h
+              return (
+                <th key={label} scope="col" className={`px-4 py-2.5 font-medium ${cls}`}>
+                  {label}
+                </th>
+              )
+            })}
           </tr>
         </thead>
         <tbody className="divide-y">{children}</tbody>

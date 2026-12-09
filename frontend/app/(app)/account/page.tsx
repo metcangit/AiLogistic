@@ -55,7 +55,8 @@ export default function AccountPage() {
                   ['Username', me.data.user.username],
                   ['Email', me.data.user.email],
                   ['Role', ROLE_LABEL[me.data.user.role] ?? me.data.user.role],
-                  ['City', cityCode ? (city.data?.name ?? cityCode) : 'Not assigned'],
+                  // Show the code only if the name can't be loaded, not while it is loading.
+                  ['City', cityCode ? (city.data?.name ?? (city.isError ? cityCode : '…')) : 'Not assigned'],
                   ['User code', <span key="c" className="font-mono text-xs">{me.data.user.code}</span>],
                   ['Can edit locations', can(me.data.user.role, 'locations:update') ? 'Yes' : 'No'],
                 ]}
