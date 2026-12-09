@@ -59,9 +59,11 @@ export function hasSessionHint() {
   return typeof document !== 'undefined' && /(?:^|;\s*)session_hint=/.test(document.cookie)
 }
 
-async function parse<T>(res: Response): Promise<T> {
+export interface PageMeta { page: number; pageSize: number; total: number }
+
+async function parse<T>(res: Response, withMeta = false): Promise<T> {
   if (res.status === 204) return undefined as T
-  let body: { data?: T; error?: { code: string; message: string; details?: Record<string, unknown> } } | null = null
+  let body: { data?: T; meta?: PageMeta; error?: { code: string; message: string; details?: Record<string, unknown> } } | null = null
   try {
     body = await res.json()
   } catch {
@@ -80,7 +82,7 @@ async function parse<T>(res: Response): Promise<T> {
       body?.error?.details,
     )
   }
-  return body?.data as T
+  return (withMeta ? { data: body?.data, meta: body?.meta } : body?.data) as T
 }
 
 // ---- auth calls ----
@@ -135,7 +137,7 @@ export async function logoutAll() {
 
 // ---- authenticated requests ----
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit = {}, withMeta = false): Promise<T> {
   if (!accessToken || Date.now() >= expiresAt) await refresh()
   // One key per action: a retry below (or a double click the API sees twice) replays the first answer.
   const writeKey = init.method && init.method !== 'GET' ? newKey() : null
@@ -168,8 +170,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       res = await send()
     }
   }
-  return parse<T>(res)
+  return parse<T>(res, withMeta)
 }
+
+/** A list endpoint that also reports how many rows exist in total. */
+export const getPage = <T>(path: string) => api<{ data: T; meta?: PageMeta }>(path, {}, true)
 
 export const get = <T>(path: string) => api<T>(path)
 export const post = <T>(path: string, body: unknown) => api<T>(path, { method: 'POST', body: JSON.stringify(body) })

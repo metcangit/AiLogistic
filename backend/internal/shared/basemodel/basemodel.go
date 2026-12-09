@@ -15,6 +15,13 @@ type Base struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Model is what every table struct embeds: the internal id (never serialised) plus the base columns
+// (code, created_by, updated_by, created_at, updated_at).
+type Model struct {
+	ID string `json:"-"`
+	Base
+}
+
 func NewAudit(username string) Base {
 	var audit Base
 	audit.Touch(username)

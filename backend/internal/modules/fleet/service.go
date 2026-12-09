@@ -56,10 +56,10 @@ func (s *Service) GetCarrier(ctx context.Context, code string) (CarrierDetail, e
 	if out.Vehicles, err = s.repo.listVehicles(ctx, code, "", false); err != nil {
 		return out, err
 	}
-	if out.Drivers, err = s.repo.listDrivers(ctx, code, false); err != nil {
+	if out.FieldExecutives, err = s.repo.listFieldExecutives(ctx, code, false); err != nil {
 		return out, err
 	}
-	out.Users, err = s.repo.carrierUsers(ctx, code)
+	out.Users, err = s.repo.vendorAccounts(ctx, code)
 	return out, err
 }
 
@@ -80,12 +80,13 @@ func (s *Service) MyVehicles(ctx context.Context, userCode, vehicleTypeCode stri
 	return s.repo.listVehicles(ctx, c.Code, vehicleTypeCode, true)
 }
 
-func (s *Service) MyDrivers(ctx context.Context, userCode string) ([]Driver, error) {
+// MyFieldExecutives are the active field executives of the signed-in vendor's carrier.
+func (s *Service) MyFieldExecutives(ctx context.Context, userCode string) ([]FieldExecutive, error) {
 	c, err := s.MyCarrier(ctx, userCode)
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.listDrivers(ctx, c.Code, true)
+	return s.repo.listFieldExecutives(ctx, c.Code, true)
 }
 
 // ---- ports used by the booking module ----
@@ -142,12 +143,12 @@ func (s *Service) CheckVehicle(ctx context.Context, carrierCode, vehicleCode, ve
 	return nil
 }
 
-// CheckDriver: the driver belongs to the carrier and is active.
-func (s *Service) CheckDriver(ctx context.Context, carrierCode, driverCode string) error {
-	if !codes.Validate(codes.DRV, driverCode) {
+// CheckFieldExecutive: the driver or helper is an active field executive of the carrier.
+func (s *Service) CheckFieldExecutive(ctx context.Context, carrierCode, userCode string) error {
+	if !codes.Validate(codes.USR, userCode) {
 		return ErrDriverNotEligible
 	}
-	d, err := s.repo.getDriver(ctx, driverCode)
+	d, err := s.repo.getFieldExecutive(ctx, userCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrDriverNotEligible
 	}
@@ -182,10 +183,37 @@ func (s *Service) CreateCarrier(ctx context.Context, in CarrierInput) (Carrier, 
 	if in.ContactEmail != nil && *in.ContactEmail != "" && !emailaddr.Valid(*in.ContactEmail) {
 		return Carrier{}, invalid("contactEmail must be a valid email address")
 	}
+	if in.BackupEmail != nil && *in.BackupEmail != "" && !emailaddr.Valid(*in.BackupEmail) {
+		return Carrier{}, invalid("backupEmail must be a valid email address")
+	}
+	vehicleTypes, err := uniqueCodes("vehicleTypeCodes", codes.VTY, in.VehicleTypeCodes)
+	if err != nil {
+		return Carrier{}, err
+	}
+	branches, err := uniqueCodes("branchCodes", codes.BRN, in.BranchCodes)
+	if err != nil {
+		return Carrier{}, err
+	}
 	active := true
-	c := Carrier{Name: &name, ContactName: trimmed(in.ContactName), ContactPhone: trimmed(in.ContactPhone), ContactEmail: trimmed(in.ContactEmail), IsActive: &active}
+	c := Carrier{Name: &name, ContactName: trimmed(in.ContactName), ContactPhone: trimmed(in.ContactPhone), ContactEmail: trimmed(in.ContactEmail),
+		BackupEmail: trimmed(in.BackupEmail), VehicleTypeCodes: vehicleTypes, BranchCodes: branches, IsActive: &active}
 	c.Base = basemodel.NewAudit(basemodel.Actor(ctx))
-	out, err := s.repo.createCarrier(ctx, c)
+	var out Carrier
+	err = s.repo.inTx(ctx, func(ctx context.Context) error {
+		if n, err := s.repo.activeVehicleTypes(ctx, vehicleTypes); err != nil {
+			return err
+		} else if n != len(vehicleTypes) {
+			return invalid("vehicleTypeCodes must all identify active vehicle types")
+		}
+		if n, err := s.repo.activeBranches(ctx, branches); err != nil {
+			return err
+		} else if n != len(branches) {
+			return invalid("branchCodes must all identify active branches")
+		}
+		var err error
+		out, err = s.repo.createCarrier(ctx, c)
+		return err
+	})
 	return out, wrapConflict("create carrier", err, "a carrier with this name already exists")
 }
 
@@ -197,6 +225,15 @@ func (s *Service) CreateVehicle(ctx context.Context, carrierCode string, in Vehi
 	if err != nil {
 		return Vehicle{}, err
 	}
+	for field, v := range map[string]*float64{"length": in.Length, "breadth": in.Breadth, "capacity": in.Capacity} {
+		if v != nil && (*v <= 0 || *v >= 1e6) {
+			return Vehicle{}, invalid(field + " must be above zero")
+		}
+	}
+	trailers, err := trailerNumbers(in.TrailerNumbers)
+	if err != nil {
+		return Vehicle{}, err
+	}
 	ok, err := s.ActiveVehicleType(ctx, in.VehicleTypeCode)
 	if err != nil {
 		return Vehicle{}, err
@@ -205,28 +242,15 @@ func (s *Service) CreateVehicle(ctx context.Context, carrierCode string, in Vehi
 		return Vehicle{}, invalid("vehicleType must identify an active vehicle type")
 	}
 	active := true
-	v := Vehicle{RegistrationNumber: &reg, VehicleTypeCode: &in.VehicleTypeCode, CarrierCode: &carrierCode, IsActive: &active}
+	v := Vehicle{RegistrationNumber: &reg, VehicleTypeCode: &in.VehicleTypeCode, CarrierCode: &carrierCode,
+		Length: in.Length, Breadth: in.Breadth, Capacity: in.Capacity, TrailerNumbers: trailers, IsActive: &active}
 	v.Base = basemodel.NewAudit(basemodel.Actor(ctx))
 	out, err := s.repo.createVehicle(ctx, v)
 	return out, wrapConflict("create vehicle", err, "a vehicle with this registration number already exists")
 }
 
-func (s *Service) CreateDriver(ctx context.Context, carrierCode string, in DriverInput) (Driver, error) {
-	if err := s.requireCarrier(ctx, carrierCode); err != nil {
-		return Driver{}, err
-	}
-	name, err := requiredText("name", in.Name, 100)
-	if err != nil {
-		return Driver{}, err
-	}
-	active := true
-	d := Driver{Name: &name, Phone: trimmed(in.Phone), LicenseNumber: trimmed(in.LicenseNumber), CarrierCode: &carrierCode, IsActive: &active}
-	d.Base = basemodel.NewAudit(basemodel.Actor(ctx))
-	out, err := s.repo.createDriver(ctx, d)
-	return out, wrap("create driver", err)
-}
-
-// LinkUser makes a vendor account act for the carrier. The account must be an active vendor.
+// LinkUser sets users.carrier_code: a vendor account acts for the carrier, a field executive drives for it.
+// The account must be active and be a vendor or a field executive.
 func (s *Service) LinkUser(ctx context.Context, carrierCode, userCode string) error {
 	if !codes.Validate(codes.USR, userCode) {
 		return invalid("userCode must be a user code")
@@ -235,15 +259,16 @@ func (s *Service) LinkUser(ctx context.Context, carrierCode, userCode string) er
 		if err := s.requireCarrier(ctx, carrierCode); err != nil {
 			return err
 		}
-		role, active, err := s.repo.vendorUser(ctx, userCode)
+		role, userType, active, err := s.repo.linkableUser(ctx, userCode)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperrors.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if role != rbac.RoleVendor || !active {
-			return invalid("only active vendor accounts can be linked to a carrier")
+		fieldExecutive := userType != nil && *userType == "FIELD_EXECUTIVE"
+		if (role != rbac.RoleVendor && !fieldExecutive) || !active {
+			return invalid("only active vendor or field executive accounts can be linked to a carrier")
 		}
 		return s.repo.linkUser(ctx, carrierCode, userCode, basemodel.Actor(ctx))
 	}))
@@ -283,6 +308,43 @@ func (e *publicError) Unwrap() error { return e.cause }
 
 func invalid(message string) error {
 	return &publicError{message: message, cause: apperrors.ErrValidation}
+}
+
+// uniqueCodes validates, trims and de-duplicates a list of codes with the given prefix.
+func uniqueCodes(field, prefix string, in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, c := range in {
+		c = strings.TrimSpace(c)
+		if !codes.Validate(prefix, c) {
+			return nil, invalid(field + " must only contain " + prefix + " codes")
+		}
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// trailerNumbers trims, upper-cases and de-duplicates trailer numbers (at most 10, each up to 30 characters).
+func trailerNumbers(in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, t := range in {
+		t = strings.ToUpper(strings.TrimSpace(t))
+		if t == "" || len(t) > 30 || strings.ContainsRune(t, 0) {
+			return nil, invalid("trailerNumbers must be non-empty and at most 30 characters each")
+		}
+		if !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	if len(out) > 10 {
+		return nil, invalid("trailerNumbers allows at most 10 trailers")
+	}
+	return out, nil
 }
 
 func requiredText(field, value string, max int) (string, error) {

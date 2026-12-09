@@ -75,10 +75,4 @@
   .tone-good { background: #dff1e6; color: #236c45; }
   .tone-crit { background: #f8e3df; color: #a2382a; }
   .tone-mute { background: #eaedf0; color: #56606b; }
-  .bar { flex: 1; height: 4px; border-radius: 2px; background: #d6dce0; }
-  .bar-acc { background: #2457d6; }
-  .bar-win { background: #6a4fc1; }
-  .bar-ok { background: #2f7d50; }
-  .bar-no { background: #a8402f; }
-  .bar-off { background: #5d6670; }
 }

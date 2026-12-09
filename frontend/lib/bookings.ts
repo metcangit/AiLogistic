@@ -21,7 +21,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   BB_EXPIRED: { label: 'Expired', tone: 'mute' },
   BB_CANCELLED: { label: 'Cancelled', tone: 'mute' },
 }
-export interface BidConfig { bidMode: BidMode; maxBidResponses: number; defaultBidWindowHours: number; approvalModes: ApprovalMode[]; vehicleInfoHours: number }
+export interface BidConfig { bidMode: BidMode; maxBidResponses: number; requestExpiryMin: number; bidExpiryMin: number; approvalModes: ApprovalMode[]; vehicleInfoHours: number }
 export interface Customer { code: string; name: string }
 export interface VehicleType { code: string; name: string | null; isActive: boolean | null }
 
@@ -48,6 +48,9 @@ export interface Bid {
   approvedBy: string | null
   approvedAt: string | null
   respondedAt: string | null
+  expiryInMin: number | null
+  expiryDatetime: string | null
+  priority: number | null
   vehicle: string | null
   vehicleNumber?: string | null
   driver: string | null
@@ -74,7 +77,9 @@ export interface BookingRequest {
   bidMode: BidMode | null
   maxBidResponses: number | null
   approvalMode: ApprovalMode | null
-  bidExpiresAt: string | null
+  expiryInMin: number | null
+  expiryDatetime: string | null
+  currentPriority: number | null
   vehicleInfoDueAt?: string | null
   statusCode: string | null
   version: number | null
@@ -89,7 +94,7 @@ export interface BookingRequest {
 
 export interface BidResponse { sequence: number; rate: number | null; rank: number | null; createdAt: string }
 export interface Vehicle { code: string; registrationNumber: string | null; vehicleType: string | null; isActive: boolean | null }
-export interface Driver { code: string; name: string | null; phone: string | null; isActive: boolean | null }
+export interface FieldExecutive { code: string; name: string | null; phone: string | null; licenseNumber: string | null; isActive: boolean | null }
 
 export interface BidActionResult {
   bid: Bid
@@ -107,7 +112,8 @@ export interface CreateRequestBody {
   deliveryTime: string
   baseRate: number
   approvalMode: ApprovalMode
-  bidWindowHours: number
+  expiryInMin: number
+  bidExpiryInMin: number
 }
 
 export const CLOSED_REQUEST = ['BR_REJECTED', 'BR_EXPIRED', 'BR_CANCELLED']

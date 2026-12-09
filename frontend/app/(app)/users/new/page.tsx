@@ -18,7 +18,7 @@ export default function NewUserPage() {
     <>
       <PageHeader
         title="Add user"
-        description="After adding the user, assign their city and branches on the next page."
+        description="After adding the user, assign their branches on the next page."
         back={{ href: '/users', label: 'Users' }}
       />
       {!user || !can(user.role, 'users:create') ? (

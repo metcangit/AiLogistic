@@ -1,44 +1,47 @@
 package fleet
 
-import (
-	"time"
+import "logistics/internal/shared/basemodel"
 
-	"logistics/internal/shared/basemodel"
-)
-
-// fleetModel carries the shared audit columns. JSON follows the booking API contract (camelCase).
-type fleetModel struct {
-	basemodel.Base
-	ID string `json:"-"`
-}
+// Every struct embeds basemodel.Model (id, code, created_by, updated_by, created_at, updated_at).
+// JSON follows the booking API contract (camelCase).
 
 type VehicleType struct {
-	fleetModel
+	basemodel.Model
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
 	IsActive    *bool   `json:"isActive"`
 }
 
 type Carrier struct {
-	fleetModel
-	Name         *string `json:"name"`
-	ContactName  *string `json:"contactName"`
-	ContactPhone *string `json:"contactPhone"`
-	ContactEmail *string `json:"contactEmail"`
-	AddressCode  *string `json:"addressCode"`
-	IsActive     *bool   `json:"isActive"`
+	basemodel.Model
+	Name             *string  `json:"name"`
+	ContactName      *string  `json:"contactName"`
+	ContactPhone     *string  `json:"contactPhone"`
+	ContactEmail     *string  `json:"contactEmail"`
+	BackupEmail      *string  `json:"backupEmail"`
+	AddressCode      *string  `json:"addressCode"`
+	VehicleTypeCodes []string `json:"vehicleTypeCodes"`
+	BranchCodes      []string `json:"branchCodes"`
+	IsActive         *bool    `json:"isActive"`
 }
 
+// Vehicle belongs to a carrier through CarrierCode. Length and breadth are in metres, capacity in tonnes.
 type Vehicle struct {
-	fleetModel
-	RegistrationNumber *string `json:"registrationNumber"`
-	VehicleTypeCode    *string `json:"vehicleType"`
-	CarrierCode        *string `json:"carrierCode"`
-	IsActive           *bool   `json:"isActive"`
+	basemodel.Model
+	RegistrationNumber *string  `json:"registrationNumber"`
+	VehicleTypeCode    *string  `json:"vehicleType"`
+	CarrierCode        *string  `json:"carrierCode"`
+	Length             *float64 `json:"length"`
+	Breadth            *float64 `json:"breadth"`
+	Capacity           *float64 `json:"capacity"`
+	TrailerNumbers     []string `json:"trailerNumbers"`
+	IsActive           *bool    `json:"isActive"`
 }
 
-type Driver struct {
-	fleetModel
+// FieldExecutive is a user with user_type FIELD_EXECUTIVE (what used to be a carrier driver).
+type FieldExecutive struct {
+	basemodel.Model
+	Username      string  `json:"username"`
 	Name          *string `json:"name"`
 	Phone         *string `json:"phone"`
 	LicenseNumber *string `json:"licenseNumber"`
@@ -46,21 +49,18 @@ type Driver struct {
 	IsActive      *bool   `json:"isActive"`
 }
 
-// CarrierUser links a vendor account to the carrier it acts for.
-type CarrierUser struct {
-	Code        string    `json:"code"`
-	CarrierCode string    `json:"carrierCode"`
-	UserCode    string    `json:"userCode"`
-	Username    *string   `json:"username"`
-	FullName    *string   `json:"fullName"`
-	CreatedAt   time.Time `json:"createdAt"`
+// VendorAccount is a vendor user who signs in to answer the carrier's bids (a view of users, not a table).
+type VendorAccount struct {
+	Code     string  `json:"code"`
+	Username string  `json:"username"`
+	FullName *string `json:"fullName"`
 }
 
 type CarrierDetail struct {
 	Carrier
-	Vehicles []Vehicle     `json:"vehicles"`
-	Drivers  []Driver      `json:"drivers"`
-	Users    []CarrierUser `json:"users"`
+	Vehicles        []Vehicle        `json:"vehicles"`
+	FieldExecutives []FieldExecutive `json:"fieldExecutives"`
+	Users           []VendorAccount  `json:"users"`
 }
 
 type VehicleTypeInput struct {
@@ -69,19 +69,20 @@ type VehicleTypeInput struct {
 }
 
 type CarrierInput struct {
-	Name         string  `json:"name"`
-	ContactName  *string `json:"contactName"`
-	ContactPhone *string `json:"contactPhone"`
-	ContactEmail *string `json:"contactEmail"`
+	Name             string   `json:"name"`
+	ContactName      *string  `json:"contactName"`
+	ContactPhone     *string  `json:"contactPhone"`
+	ContactEmail     *string  `json:"contactEmail"`
+	BackupEmail      *string  `json:"backupEmail"`
+	VehicleTypeCodes []string `json:"vehicleTypeCodes"`
+	BranchCodes      []string `json:"branchCodes"`
 }
 
 type VehicleInput struct {
-	RegistrationNumber string `json:"registrationNumber"`
-	VehicleTypeCode    string `json:"vehicleType"`
-}
-
-type DriverInput struct {
-	Name          string  `json:"name"`
-	Phone         *string `json:"phone"`
-	LicenseNumber *string `json:"licenseNumber"`
+	RegistrationNumber string   `json:"registrationNumber"`
+	VehicleTypeCode    string   `json:"vehicleType"`
+	Length             *float64 `json:"length"`
+	Breadth            *float64 `json:"breadth"`
+	Capacity           *float64 `json:"capacity"`
+	TrailerNumbers     []string `json:"trailerNumbers"`
 }

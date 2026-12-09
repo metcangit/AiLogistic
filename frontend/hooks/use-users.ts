@@ -47,7 +47,7 @@ export function useUpdateUser(code: string) {
   })
 }
 
-/** City and branch changes: refresh this user, the list, and the signed-in user's own branches. */
+/** Branch changes: refresh this user, the list, and the signed-in user's own branches. */
 function useAssignment<V>(code: string, fn: (v: V) => Promise<unknown>) {
   const qc = useQueryClient()
   return useMutation({
@@ -61,8 +61,6 @@ function useAssignment<V>(code: string, fn: (v: V) => Promise<unknown>) {
   })
 }
 
-export const useAssignCity = (code: string) =>
-  useAssignment(code, (cityCode: string) => put<void>(`/users/${code}/city`, { cityCode }))
 export const useAssignBranch = (code: string) =>
   useAssignment(code, (v: { branchCode: string; isDefault: boolean }) => post(`/users/${code}/branches`, v))
 export const useSetDefaultBranch = (code: string) =>

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Building2, LogOut, Map, Menu, Users, X, Truck, Gavel, Warehouse } from 'lucide-react'
+import { Building2, LogOut, Map, Menu, Users, X, Truck, Gavel, ListOrdered, Warehouse } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
@@ -13,6 +13,7 @@ const NAV = [
   { href: '/bookings', label: 'Bookings', icon: Truck, permission: 'bookings:read' },
   { href: '/my-bids', label: 'My bids', icon: Gavel, permission: 'bids:read_own', unless: 'bookings:read' },
   { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'carriers:read' },
+  { href: '/bid-priorities', label: 'Bid priorities', icon: ListOrdered, permission: 'bid_priorities:read' },
   { href: '/cities', label: 'Cities', icon: Map, permission: 'locations:read' },
   { href: '/branches', label: 'Branches', icon: Building2, permission: 'locations:read' },
   { href: '/users', label: 'Users', icon: Users, permission: 'users:read' },

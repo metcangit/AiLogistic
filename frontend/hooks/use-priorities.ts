@@ -1,0 +1,28 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { get, post, put } from '@/lib/api'
+
+export interface BidPriority {
+  code: string
+  originBranchCode: string
+  destinationBranchCode: string
+  vehicleType: string
+  carrierCode: string
+  priority: number
+  isActive: boolean | null
+}
+export interface AllocationCriteria { code: string; criteriaType: string; name: string | null; description: string | null; sequence: number | null; isActive: boolean | null }
+export type NewPriority = Pick<BidPriority, 'originBranchCode' | 'destinationBranchCode' | 'vehicleType' | 'carrierCode' | 'priority'>
+
+export const usePriorities = () => useQuery({ queryKey: ['priorities', 'list'], queryFn: () => get<BidPriority[]>('/bid-priorities') })
+export const useCriteria = () => useQuery({ queryKey: ['priorities', 'criteria'], queryFn: () => get<AllocationCriteria[]>('/bid-allocation-criteria') })
+
+function usePriorityWrite<V, R>(fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: ['priorities'] }) })
+}
+
+export const useAddPriority = () => usePriorityWrite((v: NewPriority) => post<BidPriority>('/bid-priorities', v))
+export const useUpdatePriority = () => usePriorityWrite(({ code, ...v }: { code: string; priority?: number; isActive?: boolean }) => put<BidPriority>(`/bid-priorities/${code}`, v))
+export const useUpdateCriteria = () => usePriorityWrite(({ code, ...v }: { code: string; isActive: boolean }) => put<AllocationCriteria>(`/bid-allocation-criteria/${code}`, v))

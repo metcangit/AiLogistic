@@ -2,6 +2,8 @@
 
 export type Role = 'admin' | 'manager' | 'dispatcher' | 'driver' | 'customer' | 'vendor'
 
+export type UserType = 'OFFICE_STAFF' | 'FIELD_EXECUTIVE' | 'VENDOR' | 'CUSTOMER'
+
 /** The signed-in user, as /auth/login, /auth/refresh and /auth/me return it. */
 export interface User {
   code: string
@@ -9,7 +11,9 @@ export interface User {
   email: string
   fullName: string
   role: Role
-  cityCode?: string | null
+  userType?: UserType | null
+  branchCode?: string | null
+  carrierCode?: string | null
 }
 
 /** A branch the signed-in user is assigned to. */
@@ -88,9 +92,13 @@ export interface ManagedUser extends Audit {
   full_name: string
   role: Role
   is_active: boolean
-  city_code?: string | null
-  /** The carrier a vendor account answers bids for. */
+  userType?: UserType | null
+  /** Home branch: the default of the user's branches. */
+  branchCode?: string | null
+  /** The carrier a vendor answers bids for, or a field executive drives for. */
   carrierCode?: string | null
+  phone?: string | null
+  licenseNumber?: string | null
 }
 
 export interface UserPage {
@@ -101,7 +109,7 @@ export interface UserPage {
 }
 
 /** Fields can be left out but never null. */
-export type CreateUserInput = { username: string; email: string; password: string; full_name: string; role: Role; carrierCode?: string }
+export type CreateUserInput = { username: string; email: string; password: string; full_name: string; role: Role; userType?: UserType; carrierCode?: string | null; phone?: string; licenseNumber?: string }
 export type UpdateUserInput = Partial<CreateUserInput & { is_active: boolean }>
 
 /** GET /users/{code}/branches */

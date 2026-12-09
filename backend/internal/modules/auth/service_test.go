@@ -73,7 +73,7 @@ func TestLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := users.User{
-		Base: basemodel.Base{Code: "USR-000123"}, Username: "example.user", Email: "user@example.invalid", FullName: "Example User",
+		Model: basemodel.Model{Base: basemodel.Base{Code: "USR-000123"}}, Username: "example.user", Email: "user@example.invalid", FullName: "Example User",
 		Role: rbac.RoleDriver, IsActive: true, PasswordHash: string(hash),
 	}
 	var stored refreshSession

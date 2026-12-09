@@ -46,8 +46,8 @@ func (r fakeRepository) inTx(ctx context.Context, run func(context.Context) erro
 
 func (r fakeRepository) lockMutationUsers(ctx context.Context, actorCode, targetCode string) (User, User, error) {
 	actor, _ := middleware.AuthUserFromContext(ctx)
-	return User{Base: basemodel.Base{Code: actorCode}, Role: actor.Role, IsActive: true},
-		User{Base: basemodel.Base{Code: targetCode}, Role: rbac.RoleCustomer, IsActive: true}, nil
+	return User{Model: basemodel.Model{Base: basemodel.Base{Code: actorCode}}, Role: actor.Role, IsActive: true},
+		User{Model: basemodel.Model{Base: basemodel.Base{Code: targetCode}}, Role: rbac.RoleCustomer, IsActive: true}, nil
 }
 
 func TestServiceCreate(t *testing.T) {
@@ -152,7 +152,7 @@ func TestServiceGetByCode(t *testing.T) {
 				if tt.want == apperrors.ErrValidation {
 					t.Fatal("unexpected lookup for invalid code")
 				}
-				return User{Base: basemodel.Base{Code: code}}, tt.repoErr
+				return User{Model: basemodel.Model{Base: basemodel.Base{Code: code}}}, tt.repoErr
 			}}
 			user, err := NewService(repo, PendingCarrierChecker{}).GetByCode(context.Background(), tt.code)
 			if !errors.Is(err, tt.want) {

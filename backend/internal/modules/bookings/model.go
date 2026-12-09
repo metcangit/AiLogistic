@@ -3,6 +3,8 @@ package bookings
 import (
 	"encoding/json"
 	"time"
+
+	"logistics/internal/shared/basemodel"
 )
 
 // Status names from the API contract. Each is a row of the statuses table (name = key, description = label).
@@ -35,8 +37,11 @@ var approvalModes = []string{ApprovalManual, ApprovalAutoFirstAccept, ApprovalAu
 
 // Config mirrors config.BidConfig so this package does not import the config package.
 type Config struct {
-	BidMode               string   `json:"bidMode"`
-	MaxBidResponses       int      `json:"maxBidResponses"`
+	BidMode          string `json:"bidMode"`
+	MaxBidResponses  int    `json:"maxBidResponses"`
+	RequestExpiryMin int    `json:"requestExpiryMin"` // default minutes a request stays open
+	BidExpiryMin     int    `json:"bidExpiryMin"`     // default minutes one bid stays open
+	// DefaultBidWindowHours is RequestExpiryMin in hours, rounded up. Kept so the current frontend keeps working.
 	DefaultBidWindowHours int      `json:"defaultBidWindowHours"`
 	ApprovalModes         []string `json:"approvalModes"`
 	VehicleInfoHours      int      `json:"vehicleInfoHours"`
@@ -44,7 +49,7 @@ type Config struct {
 
 // request is a booking_requests row.
 type request struct {
-	Code                  string
+	basemodel.Model
 	OriginBranchCode      *string
 	DestinationBranchCode *string
 	CustomerCode          *string
@@ -55,18 +60,18 @@ type request struct {
 	BidMode               *string
 	MaxBidResponses       *int
 	ApprovalMode          *string
-	BidExpiresAt          *time.Time
+	ExpiryInMin           *int
+	ExpiryDatetime        *time.Time
+	CurrentPriority       *int
 	VehicleInfoDueAt      *time.Time
 	StatusCode            *string
 	Version               *int
 	AdditionalData        json.RawMessage
-	CreatedBy             *string
-	CreatedAt             *time.Time
 }
 
 // bid is a booking_bids row.
 type bid struct {
-	Code               string
+	basemodel.Model
 	BookingRequestCode *string
 	VendorCode         *string
 	StatusCode         *string
@@ -80,6 +85,9 @@ type bid struct {
 	ApprovedBy         *string
 	ApprovedAt         *time.Time
 	RespondedAt        *time.Time
+	ExpiryInMin        *int
+	ExpiryDatetime     *time.Time
+	Priority           *int
 	Version            *int
 }
 
@@ -101,7 +109,10 @@ type BookingRequest struct {
 	BidMode               *string         `json:"bidMode"`
 	MaxBidResponses       *int            `json:"maxBidResponses"`
 	ApprovalMode          *string         `json:"approvalMode"`
-	BidExpiresAt          *time.Time      `json:"bidExpiresAt"`
+	ExpiryInMin           *int            `json:"expiryInMin"`
+	ExpiryDatetime        *time.Time      `json:"expiryDatetime"`
+	BidExpiresAt          *time.Time      `json:"bidExpiresAt"` // same value as expiryDatetime, kept for the current frontend
+	CurrentPriority       *int            `json:"currentPriority"`
 	VehicleInfoDueAt      *time.Time      `json:"vehicleInfoDueAt,omitempty"`
 	StatusCode            *string         `json:"statusCode"`
 	Version               *int            `json:"version"`
@@ -128,6 +139,9 @@ type Bid struct {
 	ApprovedBy         *string         `json:"approvedBy"`
 	ApprovedAt         *time.Time      `json:"approvedAt"`
 	RespondedAt        *time.Time      `json:"respondedAt"`
+	ExpiryInMin        *int            `json:"expiryInMin"`
+	ExpiryDatetime     *time.Time      `json:"expiryDatetime"`
+	Priority           *int            `json:"priority"`
 	Vehicle            *string         `json:"vehicle"`
 	VehicleNumber      *string         `json:"vehicleNumber,omitempty"`
 	Driver             *string         `json:"driver"`
@@ -199,7 +213,9 @@ type CreateRequestInput struct {
 	DeliveryTime          time.Time       `json:"deliveryTime"`
 	BaseRate              float64         `json:"baseRate"`
 	ApprovalMode          string          `json:"approvalMode"`
-	BidWindowHours        int             `json:"bidWindowHours"`
+	ExpiryInMin           int             `json:"expiryInMin"`    // minutes the request stays open (default 60)
+	BidExpiryInMin        int             `json:"bidExpiryInMin"` // minutes each bid stays open (default 15)
+	BidWindowHours        int             `json:"bidWindowHours"` // legacy: hours the request stays open; expiryInMin wins
 	AdditionalData        json.RawMessage `json:"additionalData"`
 }
 

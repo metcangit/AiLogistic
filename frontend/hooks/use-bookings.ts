@@ -1,9 +1,9 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, patch, post, put } from '@/lib/api'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { get, getPage, patch, post, put } from '@/lib/api'
 import type {
-  Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, Driver, Vehicle, VehicleType,
+  Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, FieldExecutive, Vehicle, VehicleType,
 } from '@/lib/bookings'
 
 // Lists refresh every 10 s (and on focus), so a vendor's accept shows on the dispatcher board without a reload.
@@ -16,11 +16,17 @@ export const useCustomers = () => useQuery({ queryKey: ['customers'], queryFn: (
 export const useSummary = () =>
   useQuery({ queryKey: ['bookings', 'summary'], queryFn: () => get<Record<string, number>>('/booking-requests/summary'), refetchInterval: POLL, refetchOnWindowFocus: true })
 
-export function useRequests(tab: string) {
-  const q = tab === 'ALL' ? '' : tab === 'CLOSED' ? '&statusGroup=CLOSED' : `&status=${tab}`
+export function useRequests(f: { tab: string; closed: string; q: string; page: number; pageSize: number }) {
+  const params = new URLSearchParams({ page: String(f.page), pageSize: String(f.pageSize) })
+  if (f.tab === 'CLOSED') {
+    if (f.closed) params.set('status', f.closed)
+    else params.set('statusGroup', 'CLOSED')
+  } else if (f.tab !== 'ALL') params.set('status', f.tab)
+  if (f.q) params.set('q', f.q)
   return useQuery({
-    queryKey: ['bookings', 'list', tab],
-    queryFn: () => get<BookingRequest[]>(`/booking-requests?pageSize=200${q}`),
+    queryKey: ['bookings', 'list', params.toString()],
+    queryFn: () => getPage<BookingRequest[]>(`/booking-requests?${params}`),
+    placeholderData: keepPreviousData,
     refetchInterval: POLL,
     refetchOnWindowFocus: true,
   })
@@ -37,8 +43,8 @@ export const useResponses = (code?: string | null) =>
   useQuery({ queryKey: ['bids', 'responses', code], enabled: !!code, queryFn: () => get<BidResponse[]>(`/booking-bids/${code}/responses`) })
 export const useMyVehicles = (vehicleType?: string | null) =>
   useQuery({ queryKey: ['fleet', 'my-vehicles', vehicleType], enabled: !!vehicleType, queryFn: () => get<Vehicle[]>(`/carriers/me/vehicles?vehicleType=${vehicleType}`) })
-export const useMyDrivers = (enabled: boolean) =>
-  useQuery({ queryKey: ['fleet', 'my-drivers'], enabled, queryFn: () => get<Driver[]>('/carriers/me/drivers') })
+export const useMyFieldExecutives = (enabled: boolean) =>
+  useQuery({ queryKey: ['fleet', 'my-field-executives'], enabled, queryFn: () => get<FieldExecutive[]>('/carriers/me/field-executives') })
 
 /** After any write, refresh everything booking-related so the screen shows what the server holds. */
 function useWrite<V, R>(fn: (v: V) => Promise<R>) {

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -7,8 +8,10 @@ import { get } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import type { UserPage } from '@/lib/types'
-import { useAddDriver, useAddVehicle, useCarrier, useCarriers, useLinkVendor } from '@/hooks/use-fleet'
+import { useAddVehicle, useCarrier, useCarriers, useLinkVendor } from '@/hooks/use-fleet'
 import { useVehicleTypes } from '@/hooks/use-bookings'
+import { useBranches } from '@/hooks/use-locations'
+import { DetailList } from '@/components/detail'
 import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,6 +19,21 @@ import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
+
+const emptyVehicle = { registrationNumber: '', vehicleType: '', length: '', breadth: '', capacity: '', trailers: '' }
+
+/** Only the filled-in optional fields are sent. */
+function vehicleInput(v: typeof emptyVehicle) {
+  const trailerNumbers = v.trailers.split(',').map((t) => t.trim()).filter(Boolean)
+  return {
+    registrationNumber: v.registrationNumber,
+    vehicleType: v.vehicleType,
+    ...(v.length ? { length: Number(v.length) } : {}),
+    ...(v.breadth ? { breadth: Number(v.breadth) } : {}),
+    ...(v.capacity ? { capacity: Number(v.capacity) } : {}),
+    ...(trailerNumbers.length ? { trailerNumbers } : {}),
+  }
+}
 
 export default function CarrierPage() {
   const { code } = useParams<{ code: string }>()
@@ -26,11 +44,10 @@ export default function CarrierPage() {
   const canAddVehicle = can(user?.role, 'vehicles:create')
   const vendors = useQuery({ queryKey: ['users', 'vendors'], enabled: manage && can(user?.role, 'users:read'), queryFn: () => get<UserPage>('/users?limit=100') })
   const addVehicle = useAddVehicle(code)
-  const addDriver = useAddDriver(code)
   const link = useLinkVendor(code)
   const allCarriers = useCarriers()
-  const [veh, setVeh] = useState({ registrationNumber: '', vehicleType: '' })
-  const [driver, setDriver] = useState({ name: '', phone: '' })
+  const [veh, setVeh] = useState(emptyVehicle)
+  const branches = useBranches()
   const [vendor, setVendor] = useState('')
   const [msg, setMsg] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
   const ok = (text: string) => setMsg({ tone: 'good', text })
@@ -48,12 +65,20 @@ export default function CarrierPage() {
     <>
       <PageHeader title={<span className="flex items-center gap-3">{c.name} <StatusBadge active={c.isActive} /></span>} description={[c.contactName, c.contactPhone].filter(Boolean).join(' · ') || undefined} back={{ href: '/carriers', label: 'Carriers' }} />
       {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+      <Card className="mb-6"><CardContent>
+        <DetailList items={[
+          ['Email', c.contactEmail || '—'],
+          ['Backup email', c.backupEmail || '—'],
+          ['Vehicle types', c.vehicleTypeCodes.map(typeName).join(', ') || '—'],
+          ['Branches', c.branchCodes.map((b) => branches.data?.find((x) => x.code === b)?.name ?? b).join(', ') || '—'],
+        ]} />
+      </CardContent></Card>
       <div className="grid gap-6 lg:grid-cols-3">
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Vehicles</h2>
           <ul className="grid gap-2 text-sm">
             {c.vehicles.length === 0 && <li className="text-muted-foreground">No vehicles. Without one, this carrier gets no bids.</li>}
-            {c.vehicles.map((v) => <li key={v.code} className="flex items-center justify-between gap-2"><span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleType)}</span></span><StatusBadge active={v.isActive} /></li>)}
+            {c.vehicles.map((v) => <li key={v.code} className="flex items-center justify-between gap-2"><span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleType)}{v.length != null && v.breadth != null && ` · ${v.length} × ${v.breadth} m`}{v.capacity != null && ` · ${v.capacity} t`}</span>{!!v.trailerNumbers?.length && <span className="block text-xs text-muted-foreground">Trailers {v.trailerNumbers.join(', ')}</span>}</span><StatusBadge active={v.isActive} /></li>)}
           </ul>
           {canAddVehicle && (
             <div className="grid gap-2 border-t pt-3">
@@ -61,24 +86,26 @@ export default function CarrierPage() {
               <select className={selectClass} aria-label="Vehicle type" value={veh.vehicleType} onChange={(e) => setVeh({ ...veh, vehicleType: e.target.value })}>
                 <option value="">Choose a type</option>{types.data?.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
               </select>
+              <div className="grid grid-cols-3 gap-2">
+                <Input type="number" min="0" step="any" placeholder="L (m)" aria-label="Length in metres" value={veh.length} onChange={(e) => setVeh({ ...veh, length: e.target.value })} />
+                <Input type="number" min="0" step="any" placeholder="B (m)" aria-label="Breadth in metres" value={veh.breadth} onChange={(e) => setVeh({ ...veh, breadth: e.target.value })} />
+                <Input type="number" min="0" step="any" placeholder="Tons" aria-label="Capacity in tonnes" value={veh.capacity} onChange={(e) => setVeh({ ...veh, capacity: e.target.value })} />
+              </div>
+              <Input placeholder="Trailer numbers, comma separated" aria-label="Trailer numbers" value={veh.trailers} onChange={(e) => setVeh({ ...veh, trailers: e.target.value })} />
               <Button variant="outline" disabled={!veh.registrationNumber.trim() || !veh.vehicleType || addVehicle.isPending}
-                onClick={() => addVehicle.mutate(veh, { onSuccess: () => { setVeh({ registrationNumber: '', vehicleType: '' }); ok('Vehicle added.') }, onError: fail })}>Add vehicle</Button>
+                onClick={() => addVehicle.mutate(vehicleInput(veh), { onSuccess: () => { setVeh(emptyVehicle); ok('Vehicle added.') }, onError: fail })}>Add vehicle</Button>
             </div>
           )}
         </CardContent></Card>
         <Card><CardContent className="grid gap-3">
-          <h2 className="text-sm font-semibold">Drivers</h2>
+          <h2 className="text-sm font-semibold">Field executives</h2>
+          <p className="text-xs text-muted-foreground">Drivers of this carrier. They are users with the type Field executive.</p>
           <ul className="grid gap-2 text-sm">
-            {c.drivers.length === 0 && <li className="text-muted-foreground">No drivers yet.</li>}
-            {c.drivers.map((d) => <li key={d.code} className="flex items-center justify-between gap-2"><span>{d.name}{d.phone && <span className="block text-xs text-muted-foreground">{d.phone}</span>}</span><StatusBadge active={d.isActive} /></li>)}
+            {c.fieldExecutives.length === 0 && <li className="text-muted-foreground">No field executives yet.</li>}
+            {c.fieldExecutives.map((d) => <li key={d.code} className="flex items-center justify-between gap-2"><Link href={`/users/${d.code}`} className="hover:text-primary hover:underline">{d.name}{d.phone && <span className="block text-xs text-muted-foreground">{d.phone}</span>}</Link><StatusBadge active={d.isActive} /></li>)}
           </ul>
-          {manage && (
-            <div className="grid gap-2 border-t pt-3">
-              <Input placeholder="Driver name" aria-label="Driver name" value={driver.name} onChange={(e) => setDriver({ ...driver, name: e.target.value })} />
-              <Input placeholder="Phone (optional)" aria-label="Driver phone" value={driver.phone} onChange={(e) => setDriver({ ...driver, phone: e.target.value })} />
-              <Button variant="outline" disabled={!driver.name.trim() || addDriver.isPending}
-                onClick={() => addDriver.mutate({ name: driver.name, ...(driver.phone ? { phone: driver.phone } : {}) }, { onSuccess: () => { setDriver({ name: '', phone: '' }); ok('Driver added.') }, onError: fail })}>Add driver</Button>
-            </div>
+          {can(user?.role, 'users:create') && (
+            <Button asChild variant="outline"><Link href="/users/new">Add field executive</Link></Button>
           )}
         </CardContent></Card>
         <Card><CardContent className="grid gap-3">

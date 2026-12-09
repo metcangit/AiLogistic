@@ -24,14 +24,15 @@ const schema = z
     appointmentTime: z.string().min(1, 'Set the appointment time'),
     deliveryTime: z.string().min(1, 'Set the delivery time'),
     approvalMode: z.enum(['MANUAL', 'AUTO_FIRST_ACCEPT', 'AUTO_LOWEST_RATE']),
-    bidWindowHours: z.string(),
+    expiryInMin: z.string().refine((v) => Number(v) >= 1 && Number(v) <= 10080, 'Between 1 and 10080 minutes'),
+    bidExpiryInMin: z.string().refine((v) => Number(v) >= 1 && Number(v) <= 10080, 'Between 1 and 10080 minutes'),
   })
   .refine((v) => v.originBranchCode !== v.destinationBranchCode, { path: ['destinationBranchCode'], message: 'Must differ from the origin branch' })
   .refine((v) => !v.appointmentTime || new Date(v.appointmentTime).getTime() > Date.now(), { path: ['appointmentTime'], message: 'Must be in the future' })
   .refine((v) => new Date(v.deliveryTime) > new Date(v.appointmentTime), { path: ['deliveryTime'], message: 'Must be after the appointment time' })
 type Values = z.infer<typeof schema>
 
-const FIELDS = ['originBranchCode', 'destinationBranchCode', 'vehicleType', 'baseRate', 'customerCode', 'appointmentTime', 'deliveryTime', 'approvalMode', 'bidWindowHours'] as const
+const FIELDS = ['originBranchCode', 'destinationBranchCode', 'vehicleType', 'baseRate', 'customerCode', 'appointmentTime', 'deliveryTime', 'approvalMode', 'expiryInMin', 'bidExpiryInMin'] as const
 
 export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (code: string, vendors: number) => void }) {
   const cfg = useBidConfig().data
@@ -46,7 +47,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
     defaultValues: {
       originBranchCode: '', destinationBranchCode: '', vehicleType: '', baseRate: '', customerCode: '',
       appointmentTime: localInput(start + 24 * 3600e3), deliveryTime: localInput(start + 34 * 3600e3),
-      approvalMode: 'MANUAL', bidWindowHours: '4',
+      approvalMode: 'MANUAL', expiryInMin: String(cfg?.requestExpiryMin ?? 60), bidExpiryInMin: String(cfg?.bidExpiryMin ?? 15),
     },
   })
   const { errors, isSubmitting } = form.formState
@@ -58,7 +59,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
     try {
       const r = await create.mutateAsync({
         originBranchCode: v.originBranchCode, destinationBranchCode: v.destinationBranchCode, customerCode: v.customerCode,
-        vehicleType: v.vehicleType, baseRate: Number(v.baseRate), approvalMode: v.approvalMode as ApprovalMode, bidWindowHours: Number(v.bidWindowHours),
+        vehicleType: v.vehicleType, baseRate: Number(v.baseRate), approvalMode: v.approvalMode as ApprovalMode, expiryInMin: Number(v.expiryInMin), bidExpiryInMin: Number(v.bidExpiryInMin),
         appointmentTime: new Date(v.appointmentTime).toISOString(), deliveryTime: new Date(v.deliveryTime).toISOString(),
       })
       onCreated(r.code, r.bids?.length ?? 0)
@@ -91,7 +92,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
           <Field id="nr-dest" label="Destination branch" error={errors.destinationBranchCode?.message}>
             <select className={selectClass} {...form.register('destinationBranchCode')}>{opts(activeBranches, 'Choose a branch')}</select>
           </Field>
-          <Field id="nr-type" label="Vehicle type" hint="Vendors that own this type receive a bid." error={errors.vehicleType?.message}>
+          <Field id="nr-type" label="Vehicle type" hint="Bids go to the first priority carriers for this lane and type." error={errors.vehicleType?.message}>
             <select className={selectClass} {...form.register('vehicleType')}>{opts(activeTypes, 'Choose a vehicle type')}</select>
           </Field>
           <Field id="nr-rate" label="Base rate (INR)" error={errors.baseRate?.message}>
@@ -120,14 +121,16 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
               {(cfg?.approvalModes ?? ['MANUAL']).map((m) => <option key={m} value={m}>{APPROVAL_LABEL[m]}</option>)}
             </select>
           </Field>
-          <Field id="nr-window" label="Bid window" error={errors.bidWindowHours?.message}>
-            <select className={selectClass} {...form.register('bidWindowHours')}>
-              {[1, 2, 4, 8, 12, 24].map((h) => <option key={h} value={h}>{h} hour{h === 1 ? '' : 's'}</option>)}
-            </select>
+          <div className="hidden sm:block" />
+          <Field id="nr-expiry" label="Request open for (minutes)" error={errors.expiryInMin?.message}>
+            <Input type="number" min="1" inputMode="numeric" {...form.register('expiryInMin')} />
+          </Field>
+          <Field id="nr-bid-expiry" label="Each bid open for (minutes)" hint="Then the next priority is asked." error={errors.bidExpiryInMin?.message}>
+            <Input type="number" min="1" inputMode="numeric" {...form.register('bidExpiryInMin')} />
           </Field>
         </div>
         <div className="flex gap-2 pt-1">
-          <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and broadcast</Button>
+          <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and send bids</Button>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         </div>
       </form>

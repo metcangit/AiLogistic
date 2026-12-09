@@ -9,13 +9,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"logistics/internal/database"
+	"logistics/internal/shared/basemodel"
 )
 
 const (
 	vehicleTypeColumns = "id::text, code, name, description, is_active, created_by, updated_by, created_at, updated_at"
-	carrierColumns     = "id::text, code, name, contact_name, contact_phone, contact_email, address_code, is_active, created_by, updated_by, created_at, updated_at"
-	vehicleColumns     = "id::text, code, registration_number, vehicle_type_code, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
-	driverColumns      = "id::text, code, name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
+	carrierColumns     = "id::text, code, name, contact_name, contact_phone, contact_email, backup_email, address_code, vehicle_type_codes, branch_codes, is_active, created_by, updated_by, created_at, updated_at"
+	vehicleColumns     = "id::text, code, registration_number, vehicle_type_code, carrier_code, length::float8, breadth::float8, capacity::float8, trailer_numbers, is_active, created_by, updated_by, created_at, updated_at"
+	executiveColumns   = "id::text, code, username, full_name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
 )
 
 type Repository struct {
@@ -81,9 +82,11 @@ func (r *Repository) getCarrier(ctx context.Context, code string) (Carrier, erro
 
 func (r *Repository) createCarrier(ctx context.Context, c Carrier) (Carrier, error) {
 	return scanCarrier(r.db(ctx).QueryRow(ctx, `
-		INSERT INTO carriers (name, contact_name, contact_phone, contact_email, is_active, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+carrierColumns,
-		c.Name, c.ContactName, c.ContactPhone, c.ContactEmail, c.IsActive, c.CreatedBy, c.UpdatedBy, c.CreatedAt, c.UpdatedAt))
+		INSERT INTO carriers (name, contact_name, contact_phone, contact_email, backup_email, vehicle_type_codes, branch_codes,
+			is_active, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+carrierColumns,
+		c.Name, c.ContactName, c.ContactPhone, c.ContactEmail, c.BackupEmail, nonNil(c.VehicleTypeCodes), nonNil(c.BranchCodes),
+		c.IsActive, c.CreatedBy, c.UpdatedBy, c.CreatedAt, c.UpdatedAt))
 }
 
 // eligibleCarriers returns active carriers that own at least one active vehicle of the type.
@@ -122,31 +125,13 @@ func (r *Repository) carrierActive(ctx context.Context, code string) (bool, erro
 	return active, nil
 }
 
-func (r *Repository) carrierUsers(ctx context.Context, carrierCode string) ([]CarrierUser, error) {
-	rows, err := r.db(ctx).Query(ctx, `
-		SELECT u.code, u.carrier_code, u.code, u.username, u.full_name, u.created_at
-		FROM users u WHERE u.carrier_code = $1 AND u.role = 'vendor'
-		ORDER BY u.created_at, u.code`, carrierCode)
+// linkableUser reports the user's role and type and whether the account is active.
+func (r *Repository) linkableUser(ctx context.Context, userCode string) (role string, userType *string, active bool, err error) {
+	err = r.db(ctx).QueryRow(ctx, "SELECT role, user_type, is_active FROM users WHERE code = $1", userCode).Scan(&role, &userType, &active)
 	if err != nil {
-		return nil, fmt.Errorf("query carrier users: %w", err)
+		return "", nil, false, fmt.Errorf("read user for carrier link: %w", err)
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CarrierUser, error) {
-		var u CarrierUser
-		if err := row.Scan(&u.Code, &u.CarrierCode, &u.UserCode, &u.Username, &u.FullName, &u.CreatedAt); err != nil {
-			return CarrierUser{}, fmt.Errorf("scan carrier user: %w", err)
-		}
-		u.CreatedAt = u.CreatedAt.UTC()
-		return u, nil
-	})
-}
-
-// vendorUser reports the user's role and whether the account is active.
-func (r *Repository) vendorUser(ctx context.Context, userCode string) (role string, active bool, err error) {
-	err = r.db(ctx).QueryRow(ctx, "SELECT role, is_active FROM users WHERE code = $1", userCode).Scan(&role, &active)
-	if err != nil {
-		return "", false, fmt.Errorf("read user for carrier link: %w", err)
-	}
-	return role, active, nil
+	return role, userType, active, nil
 }
 
 func (r *Repository) linkUser(ctx context.Context, carrierCode, userCode, actor string) error {
@@ -180,29 +165,62 @@ func (r *Repository) getVehicle(ctx context.Context, code string) (Vehicle, erro
 
 func (r *Repository) createVehicle(ctx context.Context, v Vehicle) (Vehicle, error) {
 	return scanVehicle(r.db(ctx).QueryRow(ctx, `
-		INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code, is_active, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+vehicleColumns,
-		v.RegistrationNumber, v.VehicleTypeCode, v.CarrierCode, v.IsActive, v.CreatedBy, v.UpdatedBy, v.CreatedAt, v.UpdatedAt))
+		INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code, length, breadth, capacity, trailer_numbers,
+			is_active, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+vehicleColumns,
+		v.RegistrationNumber, v.VehicleTypeCode, v.CarrierCode, v.Length, v.Breadth, v.Capacity, nonNil(v.TrailerNumbers),
+		v.IsActive, v.CreatedBy, v.UpdatedBy, v.CreatedAt, v.UpdatedAt))
 }
 
-func (r *Repository) listDrivers(ctx context.Context, carrierCode string, activeOnly bool) ([]Driver, error) {
-	rows, err := r.db(ctx).Query(ctx, "SELECT "+driverColumns+` FROM drivers
-		WHERE carrier_code = $1 AND (NOT $2 OR is_active) ORDER BY name, code`, carrierCode, activeOnly)
+// listFieldExecutives returns the carrier's field executives (users with user_type FIELD_EXECUTIVE).
+func (r *Repository) listFieldExecutives(ctx context.Context, carrierCode string, activeOnly bool) ([]FieldExecutive, error) {
+	rows, err := r.db(ctx).Query(ctx, "SELECT "+executiveColumns+` FROM users
+		WHERE carrier_code = $1 AND user_type = 'FIELD_EXECUTIVE' AND (NOT $2 OR is_active) ORDER BY full_name, code`, carrierCode, activeOnly)
 	if err != nil {
-		return nil, fmt.Errorf("query drivers: %w", err)
+		return nil, fmt.Errorf("query field executives: %w", err)
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Driver, error) { return scanDriver(row) })
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (FieldExecutive, error) { return scanExecutive(row) })
 }
 
-func (r *Repository) getDriver(ctx context.Context, code string) (Driver, error) {
-	return scanDriver(r.db(ctx).QueryRow(ctx, "SELECT "+driverColumns+" FROM drivers WHERE code = $1", code))
+func (r *Repository) vendorAccounts(ctx context.Context, carrierCode string) ([]VendorAccount, error) {
+	rows, err := r.db(ctx).Query(ctx, `SELECT code, username, full_name FROM users
+		WHERE carrier_code = $1 AND role = 'vendor' ORDER BY created_at, code`, carrierCode)
+	if err != nil {
+		return nil, fmt.Errorf("query vendor accounts: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[VendorAccount])
 }
 
-func (r *Repository) createDriver(ctx context.Context, d Driver) (Driver, error) {
-	return scanDriver(r.db(ctx).QueryRow(ctx, `
-		INSERT INTO drivers (name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+driverColumns,
-		d.Name, d.Phone, d.LicenseNumber, d.CarrierCode, d.IsActive, d.CreatedBy, d.UpdatedBy, d.CreatedAt, d.UpdatedAt))
+func (r *Repository) getFieldExecutive(ctx context.Context, code string) (FieldExecutive, error) {
+	return scanExecutive(r.db(ctx).QueryRow(ctx, "SELECT "+executiveColumns+" FROM users WHERE code = $1 AND user_type = 'FIELD_EXECUTIVE'", code))
+}
+
+// activeVehicleTypes counts how many of the codes are active vehicle types.
+func (r *Repository) activeVehicleTypes(ctx context.Context, codes []string) (int, error) {
+	var n int
+	err := r.db(ctx).QueryRow(ctx, "SELECT count(*) FROM vehicle_types WHERE code = ANY($1) AND is_active IS NOT FALSE", codes).Scan(&n)
+	return n, wrapQuery("count vehicle types", err)
+}
+
+// activeBranches counts how many of the codes are active branches.
+func (r *Repository) activeBranches(ctx context.Context, codes []string) (int, error) {
+	var n int
+	err := r.db(ctx).QueryRow(ctx, "SELECT count(*) FROM branches WHERE code = ANY($1) AND is_active IS NOT FALSE", codes).Scan(&n)
+	return n, wrapQuery("count branches", err)
+}
+
+func wrapQuery(op string, err error) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", op, err)
+	}
+	return nil
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }
 
 // ---- scanning ----
@@ -210,31 +228,33 @@ func (r *Repository) createDriver(ctx context.Context, d Driver) (Driver, error)
 func scanVehicleType(row pgx.Row) (VehicleType, error) {
 	var v VehicleType
 	err := row.Scan(&v.ID, &v.Code, &v.Name, &v.Description, &v.IsActive, &v.CreatedBy, &v.UpdatedBy, &v.CreatedAt, &v.UpdatedAt)
-	return v, wrapScan("vehicle type", err, &v.fleetModel)
+	return v, wrapScan("vehicle type", err, &v.Model)
 }
 
 func scanCarrier(row pgx.Row) (Carrier, error) {
 	var c Carrier
-	err := row.Scan(&c.ID, &c.Code, &c.Name, &c.ContactName, &c.ContactPhone, &c.ContactEmail, &c.AddressCode, &c.IsActive,
-		&c.CreatedBy, &c.UpdatedBy, &c.CreatedAt, &c.UpdatedAt)
-	return c, wrapScan("carrier", err, &c.fleetModel)
+	err := row.Scan(&c.ID, &c.Code, &c.Name, &c.ContactName, &c.ContactPhone, &c.ContactEmail, &c.BackupEmail, &c.AddressCode,
+		&c.VehicleTypeCodes, &c.BranchCodes, &c.IsActive, &c.CreatedBy, &c.UpdatedBy, &c.CreatedAt, &c.UpdatedAt)
+	c.VehicleTypeCodes, c.BranchCodes = nonNil(c.VehicleTypeCodes), nonNil(c.BranchCodes)
+	return c, wrapScan("carrier", err, &c.Model)
 }
 
 func scanVehicle(row pgx.Row) (Vehicle, error) {
 	var v Vehicle
-	err := row.Scan(&v.ID, &v.Code, &v.RegistrationNumber, &v.VehicleTypeCode, &v.CarrierCode, &v.IsActive,
-		&v.CreatedBy, &v.UpdatedBy, &v.CreatedAt, &v.UpdatedAt)
-	return v, wrapScan("vehicle", err, &v.fleetModel)
+	err := row.Scan(&v.ID, &v.Code, &v.RegistrationNumber, &v.VehicleTypeCode, &v.CarrierCode, &v.Length, &v.Breadth, &v.Capacity,
+		&v.TrailerNumbers, &v.IsActive, &v.CreatedBy, &v.UpdatedBy, &v.CreatedAt, &v.UpdatedAt)
+	v.TrailerNumbers = nonNil(v.TrailerNumbers)
+	return v, wrapScan("vehicle", err, &v.Model)
 }
 
-func scanDriver(row pgx.Row) (Driver, error) {
-	var d Driver
-	err := row.Scan(&d.ID, &d.Code, &d.Name, &d.Phone, &d.LicenseNumber, &d.CarrierCode, &d.IsActive,
-		&d.CreatedBy, &d.UpdatedBy, &d.CreatedAt, &d.UpdatedAt)
-	return d, wrapScan("driver", err, &d.fleetModel)
+func scanExecutive(row pgx.Row) (FieldExecutive, error) {
+	var e FieldExecutive
+	err := row.Scan(&e.ID, &e.Code, &e.Username, &e.Name, &e.Phone, &e.LicenseNumber, &e.CarrierCode, &e.IsActive,
+		&e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt)
+	return e, wrapScan("field executive", err, &e.Model)
 }
 
-func wrapScan(what string, err error, m *fleetModel) error {
+func wrapScan(what string, err error, m *basemodel.Model) error {
 	if err != nil {
 		return fmt.Errorf("scan %s: %w", what, err)
 	}

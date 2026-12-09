@@ -1,16 +1,17 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useDeferredValue, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { CLOSED_REQUEST } from '@/lib/bookings'
 import { useRequests, useSummary } from '@/hooks/use-bookings'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { Note, PillTabs, RequestCard } from '@/components/bookings/parts'
+import { Note, PillTabs, selectClass } from '@/components/bookings/parts'
+import { PAGE_SIZE, Pager, RequestList } from '@/components/bookings/request-list'
+import { Input } from '@/components/ui/input'
 import { RequestPanel } from '@/components/bookings/request-panel'
 import { NewRequestDialog } from '@/components/bookings/new-request-dialog'
 
@@ -22,62 +23,70 @@ const TABS = [
   { id: 'BR_CONFIRMED', label: 'Confirmed' },
   { id: 'CLOSED', label: 'Closed' },
 ]
-const group = (s?: string | null) => (CLOSED_REQUEST.includes(s ?? '') ? 'CLOSED' : s)
+const CLOSED_FILTERS = [
+  { id: '', label: 'All closed' },
+  { id: 'BR_EXPIRED', label: 'Expired' },
+  { id: 'BR_REJECTED', label: 'Rejected' },
+  { id: 'BR_CANCELLED', label: 'Cancelled' },
+]
 
 function Board() {
   const router = useRouter()
   const sp = useSearchParams()
   const { user } = useAuth()
   const tab = sp.get('tab') ?? 'ALL'
+  const closed = sp.get('closed') ?? ''
+  const page = Math.max(1, Number(sp.get('page')) || 1)
   const open = sp.get('request')
   const creating = sp.get('new') === '1'
+  const [search, setSearch] = useState('')
+  const q = useDeferredValue(search.trim())
   const summary = useSummary()
-  const list = useRequests(tab)
+  const list = useRequests({ tab, closed, q, page, pageSize: PAGE_SIZE })
   const [flash, setFlash] = useState<string | null>(null)
+  const requests = list.data?.data ?? []
 
   const go = (params: Record<string, string | null>) => {
     const next = new URLSearchParams(sp.toString())
     for (const [k, v] of Object.entries(params)) (v == null ? next.delete(k) : next.set(k, v))
-    const q = next.toString()
-    router.push(q ? `/bookings?${q}` : '/bookings', { scroll: false })
+    const query = next.toString()
+    router.push(query ? `/bookings?${query}` : '/bookings', { scroll: false })
   }
 
   return (
     <>
       <PageHeader
         title="Bookings"
-        description="Booking requests broadcast to vendors, their bids and approvals."
+        description="Booking requests sent to vendors, their bids and approvals."
         actions={can(user?.role, 'bookings:create') && (
           <Button onClick={() => go({ new: '1', request: null })}><Plus /> New booking request</Button>
         )}
       />
       {flash && <Note tone="good">{flash}</Note>}
-      <PillTabs value={tab} onChange={(id) => go({ tab: id === 'ALL' ? null : id, request: null })}
+      <PillTabs value={tab} onChange={(id) => go({ tab: id === 'ALL' ? null : id, closed: null, page: null, request: null })}
         tabs={TABS.map((t) => ({ ...t, count: summary.data?.[t.id] }))} />
-      {list.isPending ? <LoadingRows /> : list.isError ? <QueryError error={list.error} what="view booking requests" /> : tab === 'ALL' ? (
-        <div className="grid grid-flow-col auto-cols-[15rem] items-start gap-3 overflow-x-auto pb-2 xl:grid-flow-row xl:grid-cols-5">
-          {TABS.slice(1).map((c) => {
-            const items = list.data.filter((r) => group(r.statusCode) === c.id)
-            return (
-              <section key={c.id} aria-label={c.label} className="grid gap-2 rounded-xl bg-muted/70 p-2">
-                <h3 className="flex items-center justify-between px-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {c.label}<span className="rounded-full border bg-card px-1.5 text-[11px] tracking-normal text-foreground">{items.length}</span>
-                </h3>
-                {items.length ? items.map((r) => <RequestCard key={r.code} r={r} onOpen={() => go({ request: r.code })} />) : <p className="px-1 py-1.5 text-xs text-muted-foreground">Nothing here</p>}
-              </section>
-            )
-          })}
-        </div>
-      ) : list.data.length === 0 ? (
-        <div className="rounded-lg border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">No requests in this status.</div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Input type="search" className="max-w-sm" placeholder="Search by code or branch" aria-label="Search booking requests"
+          value={search} onChange={(e) => { setSearch(e.target.value); if (page > 1) go({ page: null }) }} />
+        {tab === 'CLOSED' && (
+          <div className="w-44">
+          <select className={selectClass} aria-label="Closed because" value={closed} onChange={(e) => go({ closed: e.target.value || null, page: null })}>
+            {CLOSED_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+          </div>
+        )}
+      </div>
+      {list.isPending ? <LoadingRows /> : list.isError ? <QueryError error={list.error} what="view booking requests" /> : requests.length === 0 ? (
+        <div className="rounded-lg border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{q ? 'No request matches that search.' : 'No requests here.'}</div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-          {list.data.map((r) => <RequestCard key={r.code} r={r} onOpen={() => go({ request: r.code })} />)}
-        </div>
+        <>
+          <RequestList requests={requests} onOpen={(code) => go({ request: code })} />
+          <Pager page={page} total={list.data.meta?.total ?? requests.length} onPage={(p) => go({ page: p === 1 ? null : String(p) })} />
+        </>
       )}
       {creating && (
         <NewRequestDialog onClose={() => go({ new: null })}
-          onCreated={(code, vendors) => { setFlash(`${code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`); go({ new: null, request: code, tab: null }) }} />
+          onCreated={(code, vendors) => { setFlash(`${code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`); go({ new: null, request: code, tab: null, page: null }) }} />
       )}
       {open && <RequestPanel key={open} code={open} onClose={() => go({ request: null })} />}
     </>

@@ -15,7 +15,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	vendor := protected.With(middleware.RequirePermission(rbac.VehiclesReadOwnCarrier))
 	vendor.Get("/carriers/me", h.myCarrier)
 	vendor.Get("/carriers/me/vehicles", h.myVehicles)
-	vendor.Get("/carriers/me/drivers", h.myDrivers)
+	vendor.Get("/carriers/me/field-executives", h.myFieldExecutives)
+	// Deprecated alias of /carriers/me/field-executives; the frontend still calls it.
+	vendor.Get("/carriers/me/drivers", h.myFieldExecutives)
 
 	read := protected.With(middleware.RequirePermission(rbac.CarriersRead))
 	read.Get("/carriers", h.listCarriers)
@@ -25,7 +27,6 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	protected.With(middleware.RequirePermission(rbac.CarriersCreate)).Post("/carriers", h.createCarrier)
 	protected.With(middleware.RequirePermission(rbac.VehiclesCreate)).Post("/carriers/{code}/vehicles", h.createVehicle)
 	manage := protected.With(middleware.RequirePermission(rbac.CarriersUpdate))
-	manage.Post("/carriers/{code}/drivers", h.createDriver)
-	// Linking sets the vendor's users.carrier_code; a vendor moves by being linked to another carrier.
+	// Linking sets users.carrier_code for a vendor or a field executive; they move by being linked to another carrier.
 	manage.Put("/carriers/{code}/users/{userCode}", h.linkUser)
 }

@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
-import { useCities } from '@/hooks/use-locations'
+import { useBranches } from '@/hooks/use-locations'
 import { PAGE_SIZE, useUserPage } from '@/hooks/use-users'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
@@ -18,8 +18,8 @@ function UserList() {
   const router = useRouter()
   const page = Math.max(1, Number(useSearchParams().get('page')) || 1)
   const users = useUserPage((page - 1) * PAGE_SIZE)
-  const cities = useCities()
-  const cityName = useMemo(() => new Map((cities.data ?? []).map((c) => [c.code, c.name || c.code])), [cities.data])
+  const branches = useBranches()
+  const branchName = useMemo(() => new Map((branches.data ?? []).map((b) => [b.code, b.name || b.code])), [branches.data])
 
   if (users.isPending) return <LoadingRows />
   if (users.isError) return <QueryError error={users.error} what="view users" />
@@ -30,7 +30,7 @@ function UserList() {
 
   return (
     <>
-      <Table head={['User', ['Email', 'hidden md:table-cell'], 'Role', ['City', 'hidden sm:table-cell'], 'Status']}>
+      <Table head={['User', ['Email', 'hidden md:table-cell'], 'Role', ['Home branch', 'hidden sm:table-cell'], 'Status']}>
         {users.data.users.length === 0 ? (
           <EmptyRow cols={5}>{total === 0 ? 'No users yet.' : 'This page is empty.'}</EmptyRow>
         ) : (
@@ -44,8 +44,8 @@ function UserList() {
                 <div className="text-xs text-muted-foreground md:hidden">{u.email.replace('@', '@\u200b') /* lets a long address wrap after the @ */}</div>
               </td>
               <td className="hidden px-4 py-3 md:table-cell">{u.email}</td>
-              <td className="px-4 py-3">{ROLE_LABEL[u.role] ?? u.role}</td>
-              <td className="hidden px-4 py-3 sm:table-cell">{u.city_code ? (cityName.get(u.city_code) ?? u.city_code) : '—'}</td>
+              <td className="px-4 py-3">{ROLE_LABEL[u.role] ?? u.role}{u.userType === 'FIELD_EXECUTIVE' && <div className="text-xs text-muted-foreground">Field executive</div>}</td>
+              <td className="hidden px-4 py-3 sm:table-cell">{u.branchCode ? (branchName.get(u.branchCode) ?? u.branchCode) : '—'}</td>
               <td className="px-4 py-3"><StatusBadge active={u.is_active} /></td>
             </tr>
           ))
@@ -72,7 +72,7 @@ export default function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        description="People who can sign in, their role, city and branches."
+        description="People who can sign in, their role, type and branches."
         actions={
           can(user?.role, 'users:create') && (
             <Button asChild>

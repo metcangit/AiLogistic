@@ -15,16 +15,19 @@ type LoginInput struct {
 }
 
 type UserProfile struct {
-	Code     string  `json:"code"`
-	Username string  `json:"username"`
-	Email    string  `json:"email"`
-	FullName string  `json:"fullName"`
-	Role     string  `json:"role"`
-	CityCode *string `json:"cityCode"`
+	Code        string  `json:"code"`
+	Username    string  `json:"username"`
+	Email       string  `json:"email"`
+	FullName    string  `json:"fullName"`
+	Role        string  `json:"role"`
+	UserType    *string `json:"userType"`
+	BranchCode  *string `json:"branchCode"`
+	CarrierCode *string `json:"carrierCode"`
 }
 
 func profile(user users.User) UserProfile {
-	return UserProfile{Code: user.Code, Username: user.Username, Email: user.Email, FullName: user.FullName, Role: user.Role, CityCode: user.CityCode}
+	return UserProfile{Code: user.Code, Username: user.Username, Email: user.Email, FullName: user.FullName, Role: user.Role,
+		UserType: user.UserType, BranchCode: user.BranchCode, CarrierCode: user.CarrierCode}
 }
 
 type BranchProfile struct {

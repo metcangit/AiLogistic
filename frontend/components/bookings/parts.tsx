@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { ApiError } from '@/lib/api'
-import { CLOSED_REQUEST, inr, isBidding, MODE_LABEL, STATUS, timeLeft, when, type Bid, type BookingRequest } from '@/lib/bookings'
+import { STATUS } from '@/lib/bookings'
 import { cn } from '@/lib/utils'
 
 /** The contract's statuses are fixed, so their labels and colours live here (lib/bookings STATUS). */
@@ -13,69 +13,6 @@ export function StatusPill({ code, className }: { code?: string | null; classNam
     <span className={cn('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', `tone-${s?.tone ?? 'mute'}`, className)}>
       {s?.label ?? code ?? '-'}
     </span>
-  )
-}
-
-/** One bar per vendor the request was sent to, coloured by where their bid stands. */
-export function BidBars({ r }: { r: BookingRequest }) {
-  const n = Math.max(r.bidCount ?? 0, 1)
-  const accepted = r.acceptedCount ?? 0
-  const cls = (i: number) => {
-    switch (r.statusCode) {
-      case 'BR_VEHICLE_INFO_PENDING': return i === 0 ? 'bar-win' : 'bar-no'
-      case 'BR_CONFIRMED': return i === 0 ? 'bar-ok' : 'bar-no'
-      case 'BR_REJECTED': return 'bar-no'
-      case 'BR_EXPIRED': case 'BR_CANCELLED': return 'bar-off'
-      default: return i < accepted ? 'bar-acc' : ''
-    }
-  }
-  return <div className="flex gap-1" aria-hidden>{Array.from({ length: n }, (_, i) => <i key={i} className={cn('bar', cls(i))} />)}</div>
-}
-
-const card = 'flex w-full flex-col gap-2 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-
-export function RequestCard({ r, onOpen }: { r: BookingRequest; onOpen: () => void }) {
-  const closed = CLOSED_REQUEST.includes(r.statusCode ?? '')
-  const deadline = isBidding(r.statusCode) ? timeLeft(r.bidExpiresAt)
-    : r.statusCode === 'BR_VEHICLE_INFO_PENDING' && r.vehicleInfoDueAt ? `Vehicle info due ${when(r.vehicleInfoDueAt)}`
-    : `Bidding closed ${when(r.bidExpiresAt)}`
-  return (
-    <button className={card} onClick={onOpen}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{r.code}</span>
-        {closed && <StatusPill code={r.statusCode} />}
-      </div>
-      <div className="text-sm font-semibold leading-snug">{r.originBranchName} → {r.destinationBranchName}</div>
-      <div className="text-xs text-muted-foreground">{r.vehicleTypeName} · pickup {when(r.appointmentTime)}</div>
-      <BidBars r={r} />
-      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-        <span className="whitespace-nowrap">{r.acceptedCount ?? 0}/{r.bidCount ?? 0} accepted</span>
-        {r.bestRate != null && <span className="font-mono text-sm font-medium text-foreground">{inr(r.bestRate)}</span>}
-      </div>
-      <div className="text-xs text-muted-foreground">{deadline}</div>
-    </button>
-  )
-}
-
-export function BidCard({ b, onOpen }: { b: Bid; onOpen: () => void }) {
-  const r = b.request
-  return (
-    <button className={card} onClick={onOpen}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-xs text-muted-foreground">{b.bookingRequestCode}</span>
-        <StatusPill code={b.statusCode} />
-      </div>
-      <div className="text-sm font-semibold">{r?.originBranchName} → {r?.destinationBranchName}</div>
-      <div className="text-xs text-muted-foreground">{r?.vehicleTypeName} · pickup {when(r?.appointmentTime)}</div>
-      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          {b.statusCode === 'BB_PENDING' && isBidding(r?.statusCode) ? timeLeft(r?.bidExpiresAt)
-            : b.statusCode === 'BB_APPROVED' && r?.vehicleInfoDueAt ? `Vehicle info due ${when(r.vehicleInfoDueAt)}`
-            : b.rank != null ? `Rank ${b.rank}` : ''}
-        </span>
-        {b.rate != null ? <span className="font-mono text-sm font-medium text-foreground">{inr(b.rate)}</span> : <span className="whitespace-nowrap">{r?.bidMode && MODE_LABEL[r.bidMode]}</span>}
-      </div>
-    </button>
   )
 }
 

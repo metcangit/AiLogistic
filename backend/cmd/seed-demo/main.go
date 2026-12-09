@@ -20,6 +20,7 @@ import (
 	"logistics/internal/database"
 	"logistics/internal/middleware"
 	"logistics/internal/modules/auth"
+	"logistics/internal/modules/bidpriorities"
 	"logistics/internal/modules/bookings"
 	"logistics/internal/modules/fleet"
 	"logistics/internal/modules/locations"
@@ -96,7 +97,7 @@ func seed(ctx context.Context) error {
 		return errors.New("DEMO_PASSWORD (at least 10 characters) is required: every demo account uses it")
 	}
 	cfg, err := config.Load()
-	bid := config.BidConfig{BidMode: "ACCEPT_WITH_RATE", MaxBidResponses: 3, DefaultBidWindowHours: 4, VehicleInfoHours: 6}
+	bid := config.BidConfig{BidMode: "ACCEPT_WITH_RATE", MaxBidResponses: 3, RequestExpiryMin: 60, BidExpiryMin: 15, VehicleInfoHours: 6}
 	if err == nil {
 		bid = cfg.Bid
 	}
@@ -197,8 +198,10 @@ func seed(ctx context.Context) error {
 			vehicle[v[0]] = vc
 		}
 		for _, d := range c.drivers {
-			dc, err := findOrInsert(sys, pool, "SELECT code FROM drivers WHERE lower(name) = lower($1) AND carrier_code = $2", []any{d, code},
-				`INSERT INTO drivers (name, carrier_code, created_by, updated_by) VALUES ($1, $2, 'system', 'system') RETURNING code`, []any{d, code})
+			login := strings.ToLower(strings.ReplaceAll(d, " ", "."))
+			dc, err := findOrInsert(sys, pool, "SELECT code FROM users WHERE user_type = 'FIELD_EXECUTIVE' AND lower(full_name) = lower($1) AND carrier_code = $2", []any{d, code},
+				`INSERT INTO users (email, password_hash, full_name, role, user_type, username, is_active, carrier_code, created_by, updated_by)
+				 VALUES ($1, '!', $2, 'driver', 'FIELD_EXECUTIVE', $1, true, $3, 'system', 'system') RETURNING code`, []any{login + "@field.demo.ailogistic.in", d, code})
 			if err != nil {
 				return fmt.Errorf("seed driver %s: %w", d, err)
 			}
@@ -220,8 +223,8 @@ func seed(ctx context.Context) error {
 	if existing > 0 {
 		return nil
 	}
-	svc := bookings.NewService(bookings.NewRepository(pool), fleetSvc, locations.NewService(locations.NewRepository(pool)), bookings.Config{
-		BidMode: bid.BidMode, MaxBidResponses: bid.MaxBidResponses, DefaultBidWindowHours: bid.DefaultBidWindowHours, VehicleInfoHours: bid.VehicleInfoHours,
+	svc := bookings.NewService(bookings.NewRepository(pool), fleetSvc, locations.NewService(locations.NewRepository(pool)), bidpriorities.NewService(bidpriorities.NewRepository(pool)), bookings.Config{
+		BidMode: bid.BidMode, MaxBidResponses: bid.MaxBidResponses, RequestExpiryMin: bid.RequestExpiryMin, BidExpiryMin: bid.BidExpiryMin, VehicleInfoHours: bid.VehicleInfoHours,
 	})
 	as := func(u users.User) context.Context {
 		return middleware.WithAuthUser(ctx, middleware.AuthUser{Code: u.Code, Username: u.Username, Role: u.Role})
@@ -232,9 +235,9 @@ func seed(ctx context.Context) error {
 		if err := pool.QueryRow(sys, "SELECT code FROM users WHERE username = $1", username).Scan(&userCode); err != nil {
 			return fmt.Errorf("find %s for home branches: %w", username, err)
 		}
-		if _, err := pool.Exec(sys, `UPDATE users SET city_code = $2, updated_by = 'system', updated_at = now()
-			WHERE code = $1 AND city_code IS NULL`, userCode, cityCode[home.city]); err != nil {
-			return fmt.Errorf("seed city for %s: %w", username, err)
+		if _, err := pool.Exec(sys, `UPDATE users SET branch_code = $2, updated_by = 'system', updated_at = now()
+			WHERE code = $1 AND branch_code IS NULL`, userCode, branch[home.branches[0]]); err != nil {
+			return fmt.Errorf("seed home branch for %s: %w", username, err)
 		}
 		for i, name := range home.branches {
 			// The first branch becomes the default unless the account already has one.
@@ -291,7 +294,7 @@ func seed(ctx context.Context) error {
 	if e := step(err, "to expire"); e != nil {
 		return e
 	}
-	if _, err := pool.Exec(ctx, "UPDATE booking_requests SET bid_expires_at = now() - interval '5 minutes' WHERE code = $1", r.Code); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE booking_requests SET expiry_datetime = now() - interval '5 minutes' WHERE code = $1", r.Code); err != nil {
 		return err
 	}
 	// Confirmed.

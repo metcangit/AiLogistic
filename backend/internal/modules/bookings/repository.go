@@ -52,14 +52,14 @@ var acceptedLike = func(column string) string {
 // ---- request rows ----
 
 const requestColumns = `code, origin_branch_code, destination_branch_code, customer_code, vehicle_type_code,
-	appointment_time, delivery_time, base_rate::float8, bid_mode, max_bid_responses, approval_mode, bid_expires_at,
-	vehicle_info_due_at, status_name(status_code), version, additional_data, created_by, created_at`
+	appointment_time, delivery_time, base_rate::float8, bid_mode, max_bid_responses, approval_mode, expiry_in_min, expiry_datetime,
+	current_priority, vehicle_info_due_at, status_name(status_code), version, additional_data, created_by, created_at`
 
 func scanRequest(row pgx.Row) (request, error) {
 	var q request
 	err := row.Scan(&q.Code, &q.OriginBranchCode, &q.DestinationBranchCode, &q.CustomerCode, &q.VehicleTypeCode,
-		&q.AppointmentTime, &q.DeliveryTime, &q.BaseRate, &q.BidMode, &q.MaxBidResponses, &q.ApprovalMode, &q.BidExpiresAt,
-		&q.VehicleInfoDueAt, &q.StatusCode, &q.Version, &q.AdditionalData, &q.CreatedBy, &q.CreatedAt)
+		&q.AppointmentTime, &q.DeliveryTime, &q.BaseRate, &q.BidMode, &q.MaxBidResponses, &q.ApprovalMode, &q.ExpiryInMin, &q.ExpiryDatetime,
+		&q.CurrentPriority, &q.VehicleInfoDueAt, &q.StatusCode, &q.Version, &q.AdditionalData, &q.CreatedBy, &q.CreatedAt)
 	if err != nil {
 		return request{}, fmt.Errorf("scan booking request: %w", err)
 	}
@@ -70,12 +70,13 @@ func (r *Repository) insertRequest(ctx context.Context, q request, actor string)
 	var code string
 	err := r.db(ctx).QueryRow(ctx, `
 		INSERT INTO booking_requests (origin_branch_code, destination_branch_code, customer_code, vehicle_type_code,
-			appointment_time, delivery_time, base_rate, bid_mode, max_bid_responses, approval_mode, bid_expires_at,
-			status_code, version, additional_data, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, status_code_of($12), 1, $13, NULLIF($14, ''), NULLIF($14, ''), statement_timestamp(), statement_timestamp())
+			appointment_time, delivery_time, base_rate, bid_mode, max_bid_responses, approval_mode, expiry_in_min, expiry_datetime,
+			current_priority, status_code, version, additional_data, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, status_code_of($14), 1, $15, NULLIF($16, ''), NULLIF($16, ''), statement_timestamp(), statement_timestamp())
 		RETURNING code`,
 		q.OriginBranchCode, q.DestinationBranchCode, q.CustomerCode, q.VehicleTypeCode, q.AppointmentTime, q.DeliveryTime,
-		q.BaseRate, q.BidMode, q.MaxBidResponses, q.ApprovalMode, q.BidExpiresAt, q.StatusCode, nullJSON(q.AdditionalData), actor).Scan(&code)
+		q.BaseRate, q.BidMode, q.MaxBidResponses, q.ApprovalMode, q.ExpiryInMin, q.ExpiryDatetime, q.CurrentPriority,
+		q.StatusCode, nullJSON(q.AdditionalData), actor).Scan(&code)
 	if err != nil {
 		return "", fmt.Errorf("insert booking request: %w", err)
 	}
@@ -88,6 +89,19 @@ func (r *Repository) getRequest(ctx context.Context, code string, lock bool) (re
 		sql += " FOR UPDATE"
 	}
 	return scanRequest(r.db(ctx).QueryRow(ctx, sql, code))
+}
+
+// setCurrentPriority records which priority group the request is asking now.
+func (r *Repository) setCurrentPriority(ctx context.Context, code string, priority int, actor string) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE booking_requests SET current_priority = $2, version = COALESCE(version, 0) + 1,
+		updated_by = NULLIF($3, ''), updated_at = statement_timestamp() WHERE code = $1`, code, priority, actor); err != nil {
+		return fmt.Errorf("update request priority: %w", err)
+	}
+	return nil
 }
 
 // setRequestStatus moves the request and bumps its version. vehicleInfoDueAt is only written when given.
@@ -111,7 +125,7 @@ func (r *Repository) setRequestStatus(ctx context.Context, code, status, actor s
 
 var requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destination_branch_code, dbr.name,
 	r.customer_code, cu.full_name, r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate::float8,
-	r.bid_mode, r.max_bid_responses, r.approval_mode, r.bid_expires_at, r.vehicle_info_due_at, status_name(r.status_code), r.version,
+	r.bid_mode, r.max_bid_responses, r.approval_mode, r.expiry_in_min, r.expiry_datetime, r.current_priority, r.vehicle_info_due_at, status_name(r.status_code), r.version,
 	r.created_by, r.created_at, r.additional_data,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code)::int,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)::int,
@@ -127,13 +141,14 @@ func scanRequestView(row pgx.Row) (BookingRequest, error) {
 	var bidCount, acceptedCount int
 	err := row.Scan(&v.Code, &v.OriginBranchCode, &v.OriginBranchName, &v.DestinationBranchCode, &v.DestinationBranchName,
 		&v.CustomerCode, &v.CustomerName, &v.VehicleType, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
-		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.BidExpiresAt, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
+		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.ExpiryInMin, &v.ExpiryDatetime, &v.CurrentPriority, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
 		&v.CreatedBy, &v.CreatedAt, &v.AdditionalData, &bidCount, &acceptedCount, &v.BestRate)
 	if err != nil {
 		return BookingRequest{}, fmt.Errorf("scan booking request view: %w", err)
 	}
 	v.BidCount, v.AcceptedCount = &bidCount, &acceptedCount
-	utc(v.AppointmentTime, v.DeliveryTime, v.BidExpiresAt, v.VehicleInfoDueAt, v.CreatedAt)
+	v.BidExpiresAt = v.ExpiryDatetime
+	utc(v.AppointmentTime, v.DeliveryTime, v.ExpiryDatetime, v.VehicleInfoDueAt, v.CreatedAt)
 	return v, nil
 }
 
@@ -207,25 +222,27 @@ func (r *Repository) summary(ctx context.Context) (map[string]int, error) {
 // ---- bids ----
 
 const bidColumns = `code, booking_request_code, vendor_code, status_name(status_code), vehicle_code, driver_code, helper_driver_code,
-	rate::float8, rank, response_count, is_approved, approved_by, approved_at, responded_at, version`
+	rate::float8, rank, response_count, is_approved, approved_by, approved_at, responded_at, expiry_in_min, expiry_datetime, priority, version`
 
 func scanBid(row pgx.Row) (bid, error) {
 	var b bid
 	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.StatusCode, &b.VehicleCode, &b.DriverCode, &b.HelperDriverCode,
-		&b.Rate, &b.Rank, &b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.Version)
+		&b.Rate, &b.Rank, &b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt,
+		&b.ExpiryInMin, &b.ExpiryDatetime, &b.Priority, &b.Version)
 	if err != nil {
 		return bid{}, fmt.Errorf("scan booking bid: %w", err)
 	}
 	return b, nil
 }
 
-func (r *Repository) insertBid(ctx context.Context, requestCode, vendorCode, actor string) (string, error) {
+// insertBid sends a bid to one vendor at a priority; it stays open for expiryInMin minutes (until expiresAt).
+func (r *Repository) insertBid(ctx context.Context, requestCode, vendorCode string, priority, expiryInMin int, expiresAt time.Time, actor string) (string, error) {
 	var code string
 	err := r.db(ctx).QueryRow(ctx, `
 		INSERT INTO booking_bids (booking_request_code, vendor_code, status_code, response_count, is_approved, version,
-			created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, status_code_of('BB_PENDING'), 0, false, 1, NULLIF($3, ''), NULLIF($3, ''), statement_timestamp(), statement_timestamp())
-		RETURNING code`, requestCode, vendorCode, actor).Scan(&code)
+			priority, expiry_in_min, expiry_datetime, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, status_code_of('BB_PENDING'), 0, false, 1, $4, $5, $6, NULLIF($3, ''), NULLIF($3, ''), statement_timestamp(), statement_timestamp())
+		RETURNING code`, requestCode, vendorCode, actor, priority, expiryInMin, expiresAt).Scan(&code)
 	if err != nil {
 		return "", fmt.Errorf("insert booking bid: %w", err)
 	}
@@ -285,23 +302,23 @@ func (r *Repository) setRanks(ctx context.Context, ranks map[string]*int) error 
 }
 
 const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.name, status_name(b.status_code), b.rate::float8, b.rank,
-	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.vehicle_code, v.registration_number,
-	b.driver_code, d.name, b.helper_driver_code, hd.name, b.version
+	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.expiry_in_min, b.expiry_datetime, b.priority,
+	b.vehicle_code, v.registration_number, b.driver_code, d.full_name, b.helper_driver_code, hd.full_name, b.version
 	FROM booking_bids b
 	LEFT JOIN carriers c ON c.code = b.vendor_code
 	LEFT JOIN vehicles v ON v.code = b.vehicle_code
-	LEFT JOIN drivers d ON d.code = b.driver_code
-	LEFT JOIN drivers hd ON hd.code = b.helper_driver_code`
+	LEFT JOIN users d ON d.code = b.driver_code
+	LEFT JOIN users hd ON hd.code = b.helper_driver_code`
 
 func scanBidView(row pgx.Row) (Bid, error) {
 	var b Bid
 	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.VendorName, &b.StatusCode, &b.Rate, &b.Rank,
-		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.Vehicle, &b.VehicleNumber,
-		&b.Driver, &b.DriverName, &b.HelperDriver, &b.HelperDriverName, &b.Version)
+		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.ExpiryInMin, &b.ExpiryDatetime, &b.Priority,
+		&b.Vehicle, &b.VehicleNumber, &b.Driver, &b.DriverName, &b.HelperDriver, &b.HelperDriverName, &b.Version)
 	if err != nil {
 		return Bid{}, fmt.Errorf("scan booking bid view: %w", err)
 	}
-	utc(b.ApprovedAt, b.RespondedAt)
+	utc(b.ApprovedAt, b.RespondedAt, b.ExpiryDatetime)
 	return b, nil
 }
 
@@ -439,10 +456,27 @@ func (r *Repository) carrierName(ctx context.Context, code string) string {
 // nextDueRequest claims one open request whose bidding deadline passed, skipping rows someone else holds.
 func (r *Repository) nextDueRequest(ctx context.Context, exclude []string) (request, bool, error) {
 	q, err := scanRequest(r.db(ctx).QueryRow(ctx, "SELECT "+requestColumns+` FROM booking_requests
-		WHERE `+statusIn("status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval)+` AND bid_expires_at <= statement_timestamp()
+		WHERE `+statusIn("status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval)+` AND expiry_datetime <= statement_timestamp()
 		AND (status_code = status_code_of('BR_PENDING_BID') OR approval_mode = 'AUTO_LOWEST_RATE'
 			OR EXISTS (SELECT 1 FROM booking_bids b WHERE b.booking_request_code = booking_requests.code AND b.status_code = status_code_of('BB_PENDING')))
-		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) ORDER BY bid_expires_at, code LIMIT 1 FOR UPDATE SKIP LOCKED`, exclude))
+		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) ORDER BY expiry_datetime, code LIMIT 1 FOR UPDATE SKIP LOCKED`, exclude))
+	if err != nil {
+		if isNoRows(err) {
+			return request{}, false, nil
+		}
+		return request{}, false, err
+	}
+	return q, true, nil
+}
+
+// nextRequestWithDueBid claims one open request that has a pending bid past its own expiry, skipping rows
+// someone else holds. This is how a single priority group times out before the whole request does.
+func (r *Repository) nextRequestWithDueBid(ctx context.Context, exclude []string) (request, bool, error) {
+	q, err := scanRequest(r.db(ctx).QueryRow(ctx, "SELECT "+requestColumns+` FROM booking_requests
+		WHERE `+statusIn("status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval)+`
+		AND EXISTS (SELECT 1 FROM booking_bids b WHERE b.booking_request_code = booking_requests.code
+			AND b.status_code = status_code_of('BB_PENDING') AND b.expiry_datetime <= statement_timestamp())
+		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) ORDER BY code LIMIT 1 FOR UPDATE SKIP LOCKED`, exclude))
 	if err != nil {
 		if isNoRows(err) {
 			return request{}, false, nil

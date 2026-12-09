@@ -27,19 +27,25 @@ func (PendingCarrierChecker) CarrierIsActive(context.Context, string) (bool, err
 	return false, nil
 }
 
-// validateCarrier enforces the vendor rule from CLAUDE.md: only vendors have a carrier, and once
-// the carriers module is wired in (any checker other than PendingCarrierChecker) a vendor needs an
-// active one. Call it inside the mutation transaction so the check and the write see the same data.
-func (s *Service) validateCarrier(ctx context.Context, role string, carrierCode *string) error {
-	if role != rbac.RoleVendor {
+// canHaveCarrier: vendors act for a carrier and field executives work for one; nobody else has a carrier.
+func canHaveCarrier(role, userType string) bool {
+	return role == rbac.RoleVendor || userType == TypeFieldExecutive
+}
+
+// validateCarrier enforces the carrier rule from CLAUDE.md. A vendor needs an active carrier once the carriers
+// module is wired in (any checker other than PendingCarrierChecker). A field executive may have one (carriers
+// supply their own drivers) but does not need it. Call it inside the mutation transaction so the check and the
+// write see the same data.
+func (s *Service) validateCarrier(ctx context.Context, role, userType string, carrierCode *string) error {
+	if !canHaveCarrier(role, userType) {
 		if carrierCode != nil {
-			return invalid("carrierCode", "only vendor accounts can belong to a carrier")
+			return invalid("carrierCode", "only vendor and field executive accounts can belong to a carrier")
 		}
 		return nil
 	}
 	_, pending := s.carriers.(PendingCarrierChecker)
 	if carrierCode == nil {
-		if pending {
+		if pending || role != rbac.RoleVendor {
 			return nil
 		}
 		return invalid("carrierCode", "is required for vendor accounts")

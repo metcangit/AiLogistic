@@ -19,10 +19,6 @@ type AssignedBranch struct {
 	Active     bool    `json:"-"`
 }
 
-type AssignCityInput struct {
-	CityCode string `json:"cityCode"`
-}
-
 type AssignBranchInput struct {
 	BranchCode string `json:"branchCode"`
 	IsDefault  bool   `json:"isDefault"`

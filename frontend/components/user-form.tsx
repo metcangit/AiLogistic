@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Loader2 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
-import { canAssignRole, ROLE_LABEL, ROLES } from '@/lib/permissions'
+import { canAssignRole, ROLE_LABEL, ROLES, USER_TYPE_LABEL, userTypeFor } from '@/lib/permissions'
 import { changedOnly } from '@/lib/form'
 import type { CreateUserInput, ManagedUser, Role, UpdateUserInput } from '@/lib/types'
 import { Button } from './ui/button'
@@ -15,8 +15,9 @@ import { Alert } from './ui/alert'
 import { SwitchField } from './ui/switch-field'
 import { saveErrorMessage } from './query-state'
 import { useCarriers } from '@/hooks/use-fleet'
+import { selectClass } from './bookings/parts'
 
-const FIELDS = ['full_name', 'username', 'email', 'role', 'password', 'is_active', 'carrierCode'] as const
+const FIELDS = ['full_name', 'username', 'email', 'role', 'password', 'is_active', 'userType', 'carrierCode', 'phone', 'licenseNumber'] as const
 type FieldName = (typeof FIELDS)[number]
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
@@ -36,7 +37,10 @@ function makeSchema(creating: boolean) {
       .refine((p) => p === '' || p.length >= 10, 'Use at least 10 characters')
       .refine((p) => bytes(p) <= 72, 'Keep the password under 72 bytes'),
     is_active: z.boolean(),
+    userType: z.enum(['OFFICE_STAFF', 'FIELD_EXECUTIVE', 'VENDOR', 'CUSTOMER']),
     carrierCode: z.string(),
+    phone: z.string(),
+    licenseNumber: z.string(),
   })
     // A vendor answers bids for one carrier, and the API requires it.
     .refine((v) => v.role !== 'vendor' || v.carrierCode !== '', { path: ['carrierCode'], message: 'Choose the carrier this vendor works for' })
@@ -68,26 +72,39 @@ export function UserForm({
       role: user?.role ?? 'customer',
       password: '',
       is_active: user?.is_active ?? true,
+      userType: user?.userType ?? userTypeFor(user?.role ?? 'customer'),
       carrierCode: user?.carrierCode ?? '',
+      phone: user?.phone ?? '',
+      licenseNumber: user?.licenseNumber ?? '',
     },
   })
   const vendor = form.watch('role') === 'vendor'
-  const carriers = useCarriers(vendor)
+  const executive = form.watch('userType') === 'FIELD_EXECUTIVE'
+  // Vendors need a carrier; a field executive may drive for one.
+  const hasCarrier = vendor || executive
+  const carriers = useCarriers(hasCarrier)
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
   const roles = ROLES.filter((r) => canAssignRole(actorRole, r) || r === user?.role)
 
   async function submit(values: Values) {
     const clean = { ...values, full_name: values.full_name.trim(), username: values.username.trim(), email: values.email.trim() }
     try {
-      const { carrierCode, ...rest } = clean
+      const { carrierCode, phone, licenseNumber, ...rest } = clean
       if (creating) {
         const { is_active: _ignored, ...input } = rest
-        await onSubmit(vendor ? { ...input, carrierCode } : input)
+        await onSubmit({
+          ...input,
+          ...(hasCarrier && carrierCode ? { carrierCode } : {}),
+          ...(phone.trim() ? { phone: phone.trim() } : {}),
+          ...(executive && licenseNumber.trim() ? { licenseNumber: licenseNumber.trim() } : {}),
+        })
       } else {
         const input: UpdateUserInput = changedOnly(rest, dirtyFields)
         if (!input.password) delete input.password
-        // Send the carrier with a change to it, or with a change of role to vendor.
-        if (vendor && (dirtyFields.carrierCode || dirtyFields.role)) input.carrierCode = carrierCode
+        // Send the carrier with a change to it, or with a change that makes the account able to hold one.
+        if (hasCarrier && (dirtyFields.carrierCode || dirtyFields.role || dirtyFields.userType)) input.carrierCode = carrierCode || null
+        if (dirtyFields.phone) input.phone = phone.trim()
+        if (dirtyFields.licenseNumber) input.licenseNumber = licenseNumber.trim()
         await onSubmit(input)
       }
       form.reset({ ...values, password: '' })
@@ -128,7 +145,7 @@ export function UserForm({
           <select
             disabled={isSelf}
             className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            {...form.register('role')}
+            {...form.register('role', { onChange: (e) => form.setValue('userType', userTypeFor(e.target.value as Role), { shouldDirty: true }) })}
           >
             {roles.map((r) => (
               <option key={r} value={r}>{ROLE_LABEL[r]}</option>
@@ -144,19 +161,31 @@ export function UserForm({
           <Input type="password" autoComplete="new-password" {...form.register('password')} />
         </Field>
       </div>
-      {vendor && (
-        <Field id="user-carrier" label="Carrier" hint="The vendor answers booking bids for this carrier." error={errors.carrierCode?.message}>
-          <select
-            className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            {...form.register('carrierCode')}
-          >
-            <option value="">Choose a carrier</option>
-            {(carriers.data ?? []).filter((c) => c.isActive !== false || c.code === user?.carrierCode).map((c) => (
-              <option key={c.code} value={c.code}>{c.name}</option>
-            ))}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="user-type" label="User type" hint="Field executives drive and handle trips." error={errors.userType?.message}>
+          <select className={selectClass} {...form.register('userType')}>
+            {Object.entries(USER_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Field>
-      )}
+        <Field id="user-phone" label="Phone (optional)" error={errors.phone?.message}>
+          <Input type="tel" autoComplete="off" {...form.register('phone')} />
+        </Field>
+        {hasCarrier && (
+          <Field id="user-carrier" label={vendor ? 'Carrier' : 'Carrier (optional)'} hint={vendor ? 'The vendor answers booking bids for this carrier.' : 'The carrier this person drives for.'} error={errors.carrierCode?.message}>
+            <select className={selectClass} {...form.register('carrierCode')}>
+              <option value="">Choose a carrier</option>
+              {(carriers.data ?? []).filter((c) => c.isActive !== false || c.code === user?.carrierCode).map((c) => (
+                <option key={c.code} value={c.code}>{c.name}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {executive && (
+          <Field id="user-licence" label="Licence number (optional)" error={errors.licenseNumber?.message}>
+            <Input autoComplete="off" {...form.register('licenseNumber')} />
+          </Field>
+        )}
+      </div>
       {!creating && (
         <SwitchField
           id="user-active"

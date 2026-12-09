@@ -70,16 +70,6 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, out, err)
 }
 
-func (h *Handler) createDriver(w http.ResponseWriter, r *http.Request) {
-	in, err := decode[DriverInput](w, r)
-	if err != nil {
-		h.respond(w, r, 0, nil, err)
-		return
-	}
-	out, err := h.service.CreateDriver(r.Context(), chi.URLParam(r, "code"), in)
-	h.respond(w, r, http.StatusCreated, out, err)
-}
-
 func (h *Handler) linkUser(w http.ResponseWriter, r *http.Request) {
 	err := h.service.LinkUser(r.Context(), chi.URLParam(r, "code"), chi.URLParam(r, "userCode"))
 	h.respond(w, r, http.StatusNoContent, nil, err)
@@ -97,9 +87,9 @@ func (h *Handler) myVehicles(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, out, err)
 }
 
-func (h *Handler) myDrivers(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) myFieldExecutives(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.AuthUserFromContext(r.Context())
-	out, err := h.service.MyDrivers(r.Context(), user.Code)
+	out, err := h.service.MyFieldExecutives(r.Context(), user.Code)
 	h.respond(w, r, http.StatusOK, out, err)
 }
 

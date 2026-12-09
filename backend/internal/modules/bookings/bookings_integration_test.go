@@ -22,6 +22,7 @@ import (
 
 	"logistics/internal/database"
 	"logistics/internal/middleware"
+	"logistics/internal/modules/bidpriorities"
 	"logistics/internal/modules/fleet"
 	"logistics/internal/modules/locations"
 	"logistics/internal/rbac"
@@ -83,8 +84,11 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 		}
 		v1 := one("INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code) VALUES ($1, $2, $3) RETURNING code", fmt.Sprintf("T%d-%s-A", i, f.tag), typ, c)
 		v2 := one("INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code) VALUES ($1, $2, $3) RETURNING code", fmt.Sprintf("T%d-%s-B", i, f.tag), f.reefer, c)
-		d1 := one("INSERT INTO drivers (name, carrier_code) VALUES ('Driver A', $1) RETURNING code", c)
-		d2 := one("INSERT INTO drivers (name, carrier_code) VALUES ('Driver B', $1) RETURNING code", c)
+		driver := func(n string) string {
+			return one(`INSERT INTO users (email, password_hash, full_name, role, user_type, username, is_active, carrier_code) VALUES ($1, 'x', $2, 'driver', 'FIELD_EXECUTIVE', $1, true, $3) RETURNING code`,
+				strings.ToLower(n)+fmt.Sprint(i)+"@"+f.tag+".invalid", n, c)
+		}
+		d1, d2 := driver("DriverA"), driver("DriverB")
 		name := fmt.Sprintf("Vendor%d", i)
 		u := one(`INSERT INTO users (email, password_hash, full_name, role, username, is_active, carrier_code) VALUES ($1, 'x', $2, $3, $4, true, $5) RETURNING code`,
 			strings.ToLower(name)+"@"+f.tag+".invalid", name, rbac.RoleVendor, strings.ToLower(name)+"-"+f.tag, c)
@@ -99,7 +103,8 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 			`DELETE FROM booking_histories WHERE booking_request_code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,
 			`DELETE FROM booking_requests WHERE code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,
 			`DELETE FROM booking_bids WHERE vendor_code = ANY($1)`,
-			`DELETE FROM vehicles WHERE carrier_code = ANY($1)`, `DELETE FROM drivers WHERE carrier_code = ANY($1)`,
+			`DELETE FROM vehicles WHERE carrier_code = ANY($1)`,
+			`DELETE FROM bid_priorities WHERE carrier_code = ANY($1)`,
 			`DELETE FROM carriers WHERE code = ANY($1)`,
 		} {
 			if _, err := pool.Exec(ctx, q, f.carriers); err != nil {
@@ -113,9 +118,9 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 		_, _ = pool.Exec(ctx, "DELETE FROM cities WHERE code = $1", city)
 	})
 	if cfg.BidMode == "" {
-		cfg = Config{BidMode: ModeAcceptWithRate, MaxBidResponses: 3, DefaultBidWindowHours: 4, VehicleInfoHours: 6}
+		cfg = Config{BidMode: ModeAcceptWithRate, MaxBidResponses: 3, RequestExpiryMin: 60, BidExpiryMin: 15, VehicleInfoHours: 6}
 	}
-	f.svc = NewService(NewRepository(pool), fleet.NewService(fleet.NewRepository(pool)), locations.NewService(locations.NewRepository(pool)), cfg)
+	f.svc = NewService(NewRepository(pool), fleet.NewService(fleet.NewRepository(pool)), locations.NewService(locations.NewRepository(pool)), bidpriorities.NewService(bidpriorities.NewRepository(pool)), cfg)
 	return f
 }
 
@@ -375,7 +380,7 @@ func TestUniqueBidPerVendor(t *testing.T) {
 func TestExpiryAndAutoApproval(t *testing.T) {
 	f := newFixture(t, Config{})
 	expire := func(code string) {
-		if _, err := f.pool.Exec(context.Background(), "UPDATE booking_requests SET bid_expires_at = now() - interval '1 minute' WHERE code = $1", code); err != nil {
+		if _, err := f.pool.Exec(context.Background(), "UPDATE booking_requests SET expiry_datetime = now() - interval '1 minute' WHERE code = $1", code); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -425,7 +430,7 @@ func TestExpiryAndAutoApproval(t *testing.T) {
 }
 
 func TestAcceptOnlyMode(t *testing.T) {
-	f := newFixture(t, Config{BidMode: ModeAcceptOnly, MaxBidResponses: 1, DefaultBidWindowHours: 4, VehicleInfoHours: 6})
+	f := newFixture(t, Config{BidMode: ModeAcceptOnly, MaxBidResponses: 1, RequestExpiryMin: 60, BidExpiryMin: 15, VehicleInfoHours: 6})
 	r := f.create(ApprovalManual)
 	_, err := f.accept(r, 0, 100)
 	wantCode(t, err, "RATE_NOT_ALLOWED")
@@ -527,4 +532,51 @@ func containsAll(list []string, want ...string) bool {
 		}
 	}
 	return true
+}
+
+// TestPriorityEscalation: vendors on priority 1 are asked together; only when all of them expired or declined
+// does priority 2 get bids, and when no priority is left the request expires.
+func TestPriorityEscalation(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx := context.Background()
+	for _, row := range []struct {
+		carrier  int
+		priority int
+	}{{0, 1}, {1, 1}, {2, 2}} {
+		if _, err := f.pool.Exec(ctx, `INSERT INTO bid_priorities (origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code, priority, is_active)
+			VALUES ($1, $2, $3, $4, $5, true)`, f.origin, f.dest, f.truck, f.carriers[row.carrier], row.priority); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := f.create(ApprovalManual)
+	if len(r.Bids) != 2 || intv(r.Bids[0].Priority) != 1 || intv(r.CurrentPriority) != 1 {
+		t.Fatalf("priority 1 must have exactly its two vendors, got %d bids", len(r.Bids))
+	}
+	if r.Bids[0].ExpiryInMin == nil || *r.Bids[0].ExpiryInMin != 15 || r.ExpiryInMin == nil || *r.ExpiryInMin != 60 {
+		t.Fatal("default expiry must be 15 min for a bid and 60 min for a request")
+	}
+	expireBid := func(vendor int) {
+		if _, err := f.pool.Exec(ctx, "UPDATE booking_bids SET expiry_datetime = now() - interval '1 minute' WHERE code = $1", f.bidFor(f.reload(r.Code), vendor)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.Expire(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expireBid(0)
+	if got := f.reload(r.Code); len(got.Bids) != 2 || intv(got.CurrentPriority) != 1 {
+		t.Fatal("one vendor of priority 1 is still open, so nothing may escalate")
+	}
+	expireBid(1)
+	got := f.reload(r.Code)
+	if len(got.Bids) != 3 || intv(got.CurrentPriority) != 2 || deref(got.StatusCode) != BRPendingBID {
+		t.Fatalf("all of priority 1 expired: want priority 2 asked, got %d bids at priority %d", len(got.Bids), intv(got.CurrentPriority))
+	}
+	if st := bidStatus(got, f.bidFor(got, 2)); st != BBPending {
+		t.Fatalf("priority 2 bid must be pending, got %s", st)
+	}
+	expireBid(2)
+	if got := f.reload(r.Code); deref(got.StatusCode) != BRExpired {
+		t.Fatalf("no priority left: want BR_EXPIRED, got %s", deref(got.StatusCode))
+	}
 }
