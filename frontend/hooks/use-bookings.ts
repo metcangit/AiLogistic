@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { get, getPage, patch, post, put } from '@/lib/api'
+import type { ApprovalMode } from '@/lib/bookings'
 import type {
   Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, FieldExecutive, Vehicle, VehicleType,
 } from '@/lib/bookings'
@@ -69,6 +70,9 @@ function useWrite<V, R>(fn: (v: V) => Promise<R>) {
 }
 
 export const useCreateRequest = () => useWrite((b: CreateRequestBody) => post<BookingRequest>('/booking-requests', b))
+export interface RequestTerms { appointmentTime?: string; deliveryTime?: string; baseRate?: string; approvalMode?: ApprovalMode }
+export const useUpdateRequest = () =>
+  useWrite(({ code, ...v }: RequestTerms & { code: string; version: number }) => patch<BookingRequest>(`/booking-requests/${code}`, v))
 export const useRebroadcast = () =>
   useWrite((code: string) => post<{ addedBidCount: number }>(`/booking-requests/${code}/rebroadcast`, {}))
 export const useCancelRequest = () => useWrite((v: { code: string; remarks?: string }) => post<BookingRequest>(`/booking-requests/${v.code}/cancel`, { remarks: v.remarks ?? '' }))

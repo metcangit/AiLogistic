@@ -64,6 +64,7 @@ const (
 	BookingsApprove     = "bookings:approve"
 	BookingsCancel      = "bookings:cancel"
 	BookingsRebroadcast = "bookings:rebroadcast"
+	BookingsUpdate      = "bookings:update"
 	BookingsRunJobs     = "bookings:run_jobs"
 
 	BookingsReadOwn        = "bookings:read_own"
@@ -84,7 +85,7 @@ var grantsByRole = map[string][]string{
 		AddressesRead, CarriersRead, "vehicles:read", "vehicle_types:read", CapacitiesAll,
 		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead, BidPrioritiesRead},
 	RoleDriver:   {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn, BookingsReadOwn, CapacitiesRead},
-	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn, CapacitiesRead},
+	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn},
 	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier, UserBranchesReadOwn, CapacitiesAll},
 }
 

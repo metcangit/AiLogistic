@@ -828,3 +828,73 @@ func TestCarrierTypesAndBranchesLimitBids(t *testing.T) {
 func rt(s string) *money.Rate { r := money.MustRate(s); return &r }
 
 func rtf(v float64) *money.Rate { return rt(strconv.FormatFloat(v, 'f', 2, 64)) }
+
+func TestUpdateRequest(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx := context.Background()
+	r := f.create(ApprovalManual)
+	pickup := time.Now().Add(30 * time.Hour).Truncate(time.Minute)
+	delivery := pickup.Add(8 * time.Hour)
+	lowest := ApprovalAutoLowestRate
+	got, err := f.svc.UpdateRequest(f.dispatch(), r.Code, UpdateRequestInput{AppointmentTime: &pickup, DeliveryTime: &delivery, BaseRate: rt("39500"), ApprovalMode: &lowest, Version: r.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.AppointmentTime.Equal(pickup) || !got.DeliveryTime.Equal(delivery) || !rateOf(got.BaseRate).Equal(rateOf(rt("39500"))) || deref(got.ApprovalMode) != lowest || *got.Version != *r.Version+1 {
+		t.Fatalf("terms not updated: %+v", got)
+	}
+	if deref(got.StatusCode) != BRPendingBID || len(got.Bids) != 3 {
+		t.Fatalf("status or bids changed: %s, %d bids", deref(got.StatusCode), len(got.Bids))
+	}
+	hist, err := f.svc.History(ctx, r.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Request edited: pickup time, delivery time, base rate ₹42,000 → ₹39,500, approval manual approval → auto approve lowest rate"
+	found := false
+	for _, h := range hist {
+		found = found || deref(h.Text) == want
+	}
+	if !found {
+		t.Fatalf("history line %q missing: %+v", want, hist)
+	}
+	// Carriers already asked read the new terms on their bid.
+	b, err := f.svc.GetBid(f.vendor(0), f.bidFor(got, 0))
+	if err != nil || b.Request == nil || !rateOf(b.Request.BaseRate).Equal(rateOf(rt("39500"))) {
+		t.Fatalf("vendor view: %v %+v", err, b.Request)
+	}
+
+	// The version read before the edit is now stale; nothing to change and bad values are refused.
+	_, err = f.svc.UpdateRequest(f.dispatch(), r.Code, UpdateRequestInput{BaseRate: rt("38000"), Version: r.Version})
+	wantCode(t, err, "STALE_VERSION")
+	_, err = f.svc.UpdateRequest(f.dispatch(), r.Code, UpdateRequestInput{BaseRate: rt("39500"), Version: got.Version})
+	wantCode(t, err, "VALIDATION_ERROR")
+	early := pickup.Add(-time.Hour)
+	_, err = f.svc.UpdateRequest(f.dispatch(), r.Code, UpdateRequestInput{DeliveryTime: &early, Version: got.Version})
+	wantCode(t, err, "VALIDATION_ERROR")
+	_, err = f.svc.UpdateRequest(f.dispatch(), r.Code, UpdateRequestInput{BaseRate: rt("38000")})
+	wantCode(t, err, "VALIDATION_ERROR")
+
+	// A dispatcher of another branch cannot see it, so cannot edit it.
+	var other string
+	if err := f.pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, full_name, role, username, is_active) VALUES ($1, 'x', 'Other', $2, $3, true) RETURNING code`,
+		"other@"+f.tag+".invalid", rbac.RoleDispatcher, "other-"+f.tag).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, "INSERT INTO user_branches (user_code, branch_code, is_default) VALUES ($1, $2, true)", other, f.dest); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.pool.Exec(context.Background(), "DELETE FROM user_branches WHERE user_code = $1", other)
+	})
+	_, err = f.svc.UpdateRequest(f.as(other, rbac.RoleDispatcher), r.Code, UpdateRequestInput{BaseRate: rt("38000"), Version: got.Version})
+	wantCode(t, err, "NOT_FOUND")
+
+	// Once a carrier accepts, the terms are fixed.
+	if _, err := f.accept(got, 0, 39000); err != nil {
+		t.Fatal(err)
+	}
+	now := f.reload(r.Code)
+	_, err = f.svc.UpdateRequest(f.dispatch(), r.Code, UpdateRequestInput{BaseRate: rt("38000"), Version: now.Version})
+	wantCode(t, err, "INVALID_TRANSITION")
+}

@@ -170,10 +170,15 @@ func (s *Service) Delete(ctx context.Context, caller Caller, code string) (Capac
 	return s.repo.get(ctx, code)
 }
 
-// ownCarrier is the carrier a vendor or field executive is limited to; "" means every carrier.
+// ownCarrier is the carrier a vendor or field executive is limited to; "" means every carrier, which only
+// office staff get. Any other role (a customer, say) sees nothing, even if it is later given capacities:read.
 func (s *Service) ownCarrier(ctx context.Context, caller Caller) (string, error) {
-	if caller.Role != rbac.RoleVendor && caller.Role != rbac.RoleDriver {
+	switch caller.Role {
+	case rbac.RoleAdmin, rbac.RoleManager, rbac.RoleDispatcher:
 		return "", nil
+	case rbac.RoleVendor, rbac.RoleDriver:
+	default:
+		return "", forbidden("your role cannot view vehicle capacity")
 	}
 	carrier, err := s.repo.userCarrier(ctx, caller.UserCode)
 	if err != nil {

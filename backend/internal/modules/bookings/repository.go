@@ -125,6 +125,20 @@ func (r *Repository) setRequestStatus(ctx context.Context, code, status, actor s
 	return nil
 }
 
+// updateTerms writes the editable terms of a request and bumps its version.
+func (r *Repository) updateTerms(ctx context.Context, q request, actor string) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE booking_requests SET appointment_time = $2, delivery_time = $3, base_rate = $4, approval_mode = $5,
+		version = COALESCE(version, 0) + 1, updated_by = NULLIF($6, ''), updated_at = statement_timestamp() WHERE code = $1`,
+		q.Code, q.AppointmentTime, q.DeliveryTime, q.BaseRate, q.ApprovalMode, actor); err != nil {
+		return fmt.Errorf("update booking request terms: %w", err)
+	}
+	return nil
+}
+
 // ---- request views (with names and counts for the board) ----
 
 var requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destination_branch_code, dbr.name,

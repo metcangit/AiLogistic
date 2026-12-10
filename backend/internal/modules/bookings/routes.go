@@ -25,6 +25,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	create.Get("/customers", h.customers)
 	create.Post("/booking-requests", h.idempotent(h.createRequest, h.checkCreateReplay))
 	protected.With(middleware.RequirePermission(rbac.BookingsRebroadcast)).Post("/booking-requests/{code}/rebroadcast", h.idempotent(h.rebroadcast, h.checkRequestReplay))
+	protected.With(middleware.RequirePermission(rbac.BookingsUpdate)).Patch("/booking-requests/{code}", h.idempotent(h.updateRequest, h.checkRequestReplay))
 	protected.With(middleware.RequirePermission(rbac.BookingsCancel)).Post("/booking-requests/{code}/cancel", h.idempotent(h.cancel, h.checkRequestReplay))
 	protected.With(middleware.RequirePermission(rbac.BookingsApprove)).Post("/booking-bids/{code}/approve", h.idempotent(h.approve, h.checkBidReplay))
 

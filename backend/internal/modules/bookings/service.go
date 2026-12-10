@@ -301,6 +301,91 @@ func (s *Service) Rebroadcast(ctx context.Context, code string) (RebroadcastResu
 	return result, nil
 }
 
+// approvalWords names an approval mode for the history.
+var approvalWords = map[string]string{ApprovalManual: "manual approval", ApprovalAutoFirstAccept: "auto approve first accept", ApprovalAutoLowestRate: "auto approve lowest rate"}
+
+// UpdateRequest changes the pickup and delivery times, base rate or approval mode while the request is still
+// waiting for its first acceptance (status Pending, bidding open). Lane, vehicle type and customer decide who
+// was asked, so they cannot change: cancel and create a new request for that. Carriers already asked see the new
+// terms on their open bid.
+func (s *Service) UpdateRequest(ctx context.Context, code string, in UpdateRequestInput) (BookingRequest, error) {
+	actor := basemodel.Actor(ctx)
+	if in.Version == nil {
+		return BookingRequest{}, validation("Some fields need attention.", map[string]any{"version": "send the version you are editing"})
+	}
+	if in.AppointmentTime == nil && in.DeliveryTime == nil && in.BaseRate == nil && in.ApprovalMode == nil {
+		return BookingRequest{}, validation("Change at least one of appointmentTime, deliveryTime, baseRate or approvalMode.", nil)
+	}
+	err := s.repo.inTx(ctx, func(ctx context.Context) error {
+		q, err := s.lockRequest(ctx, code)
+		if err != nil {
+			return err
+		}
+		if deref(q.StatusCode) != BRPendingBID {
+			return invalidTransition(fmt.Sprintf("Request %s can be edited only while no carrier has accepted it.", q.Code), deref(q.StatusCode))
+		}
+		if err := s.biddingOpen(q); err != nil {
+			return err
+		}
+		if q.Version != nil && *in.Version != *q.Version {
+			return refused(http.StatusConflict, "STALE_VERSION", "This request changed since you opened it. Reload and try again.")
+		}
+		old := q
+		if in.AppointmentTime != nil {
+			q.AppointmentTime = ptrTime(in.AppointmentTime.UTC())
+		}
+		if in.DeliveryTime != nil {
+			q.DeliveryTime = ptrTime(in.DeliveryTime.UTC())
+		}
+		if in.BaseRate != nil {
+			q.BaseRate = in.BaseRate
+		}
+		if in.ApprovalMode != nil {
+			q.ApprovalMode = in.ApprovalMode
+		}
+		fields := map[string]any{}
+		if in.AppointmentTime != nil && !timev(q.AppointmentTime).After(s.now()) {
+			fields["appointmentTime"] = "must be in the future"
+		}
+		if !timev(q.DeliveryTime).After(timev(q.AppointmentTime)) {
+			fields["deliveryTime"] = "must be after the appointment time"
+		}
+		if q.BaseRate == nil || !q.BaseRate.Positive() {
+			fields["baseRate"] = "must be above zero"
+		}
+		if !slices.Contains(approvalModes, deref(q.ApprovalMode)) {
+			fields["approvalMode"] = "must be MANUAL, AUTO_FIRST_ACCEPT or AUTO_LOWEST_RATE"
+		}
+		if len(fields) > 0 {
+			return validation("Some fields need attention.", fields)
+		}
+		var changes []string
+		if !timev(old.AppointmentTime).Equal(timev(q.AppointmentTime)) {
+			changes = append(changes, "pickup time")
+		}
+		if !timev(old.DeliveryTime).Equal(timev(q.DeliveryTime)) {
+			changes = append(changes, "delivery time")
+		}
+		if !rateOf(old.BaseRate).Equal(rateOf(q.BaseRate)) {
+			changes = append(changes, fmt.Sprintf("base rate %s → %s", inr(*old.BaseRate), inr(*q.BaseRate)))
+		}
+		if deref(old.ApprovalMode) != deref(q.ApprovalMode) {
+			changes = append(changes, fmt.Sprintf("approval %s → %s", approvalWords[deref(old.ApprovalMode)], approvalWords[deref(q.ApprovalMode)]))
+		}
+		if len(changes) == 0 {
+			return validation("Nothing changed: the request already has these terms.", nil)
+		}
+		if err := s.repo.updateTerms(ctx, q, actor); err != nil {
+			return err
+		}
+		return s.repo.addHistory(ctx, q.Code, nil, BRPendingBID, "Request edited: "+strings.Join(changes, ", "), "", actor)
+	})
+	if err != nil {
+		return BookingRequest{}, err
+	}
+	return s.GetRequest(ctx, code)
+}
+
 func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequest, error) {
 	actor := basemodel.Actor(ctx)
 	remarks = strings.TrimSpace(remarks)

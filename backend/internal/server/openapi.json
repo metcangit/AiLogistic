@@ -3023,6 +3023,81 @@
             "$ref": "#/components/responses/InternalError"
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Edit a request before anyone accepts",
+        "operationId": "updateBookingRequest",
+        "description": "Requires bookings:update. Only while the request is BR_PENDING_BID and bidding is open (no carrier has accepted). Changes pickup and delivery times, base rate and approval mode; lane, vehicle type and customer cannot change. version must match the request's current version (STALE_VERSION otherwise). Adds a history line. Dispatchers are scoped to bookings originating in their active assigned branches.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "$ref": "#/components/parameters/BookingRequestCode"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingRequestPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BookingRequest"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/BookingConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
       }
     },
     "/api/v1/booking-requests/{code}/history": {
@@ -7593,6 +7668,42 @@
           "isActive": {
             "type": "boolean",
             "description": "A switched-off type can no longer be chosen for new requests, vehicles or carriers."
+          }
+        }
+      },
+      "BookingRequestPatch": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "description": "Fields left out stay as they are; at least one must change.",
+        "properties": {
+          "appointmentTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Pickup; must be in the future."
+          },
+          "deliveryTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Must be after the pickup."
+          },
+          "baseRate": {
+            "type": "string",
+            "example": "39500.00",
+            "description": "Decimal string above zero."
+          },
+          "approvalMode": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "AUTO_FIRST_ACCEPT",
+              "AUTO_LOWEST_RATE"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "description": "The request version the editor read."
           }
         }
       }

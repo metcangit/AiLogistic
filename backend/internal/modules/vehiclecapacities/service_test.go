@@ -169,6 +169,7 @@ func TestListScope(t *testing.T) {
 		{name: "past included on request", caller: staff, filter: Filter{IncludePast: true}},
 		{name: "vendor is limited to own carrier", caller: vendor, wantCarrier: "CAR-000001", wantFrom: "2026-12-10"},
 		{name: "vendor cannot ask for another", caller: vendor, filter: Filter{CarrierCode: "CAR-000002"}, want: apperrors.ErrForbidden},
+		{name: "customer sees no carrier's capacity", caller: Caller{UserCode: "USR-000003", Role: rbac.RoleCustomer}, want: apperrors.ErrForbidden},
 		{name: "bad date filter", caller: staff, filter: Filter{From: "soon"}, want: apperrors.ErrValidation},
 	}
 	for _, tt := range tests {

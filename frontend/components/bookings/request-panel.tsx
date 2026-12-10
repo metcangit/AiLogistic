@@ -2,15 +2,17 @@
 
 import { offerWords } from '@/lib/wording'
 import { useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Copy, Loader2, Pencil } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { APPROVAL_LABEL, inr, isBidding, MODE_LABEL, timeLeft, when } from '@/lib/bookings'
-import { useCancelRequest, useRebroadcast, useRequest, useRunExpiry } from '@/hooks/use-bookings'
+import { APPROVAL_LABEL, inr, isBidding, localInput, MODE_LABEL, timeLeft, toRate, when, type ApprovalMode, type BookingRequest } from '@/lib/bookings'
+import { ApiError } from '@/lib/api'
+import { useBidConfig, useCancelRequest, useRebroadcast, useRequest, useRunExpiry, useUpdateRequest } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Field } from '@/components/ui/field'
 import { BidTable } from './bid-table'
-import { Facts, Note, problem, SectionLabel, SidePanel, StatusPill } from './parts'
+import { Facts, Note, problem, SectionLabel, selectClass, SidePanel, StatusPill } from './parts'
 
 // The job does two things: bids past their own time expire (and the request moves to the next priority,
 // or expires when none is left), and requests past their deadline close. Its answer lists every request it
@@ -20,7 +22,7 @@ const expiryText = (n: number) =>
     : n === 1 ? 'Expiry job updated 1 request: expired offers moved it to the next priority, or it closed.'
     : `Expiry job updated ${n} requests: expired offers moved them to the next priority, or they closed.`
 
-export function RequestPanel({ code, onClose }: { code: string; onClose: () => void }) {
+export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose: () => void; onCopy?: (code: string) => void }) {
   const { user } = useAuth()
   const { data: r, error } = useRequest(code)
   const cancel = useCancelRequest()
@@ -28,6 +30,7 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
   const expiry = useRunExpiry()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [remarks, setRemarks] = useState('')
+  const [editing, setEditing] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
 
   if (!r) {
@@ -38,6 +41,9 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
   const bidding = isBidding(r.statusCode)
   const canRebroadcast = bidding && can(user?.role, 'bookings:rebroadcast')
   const canRunExpiry = bidding && can(user?.role, 'bookings:run_jobs')
+  // Terms can change only while nobody has accepted: once a carrier says yes, they said yes to these terms.
+  const canEdit = r.statusCode === 'BR_PENDING_BID' && can(user?.role, 'bookings:update') && !!r.expiryDatetime && new Date(r.expiryDatetime).getTime() > Date.now()
+  const canCopy = !!onCopy && can(user?.role, 'bookings:create')
   const done = (text: string) => setNotice({ tone: 'good', text })
   const failed = (e: unknown) => setNotice({ tone: 'error', text: problem(e) })
 
@@ -45,6 +51,17 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
     <SidePanel title={r.code} onClose={onClose}
       meta={<><StatusPill code={r.statusCode} /><span className="text-muted-foreground">{r.approvalMode && APPROVAL_LABEL[r.approvalMode]}</span></>}>
       {notice && <Note tone={notice.tone}>{notice.text}</Note>}
+      {editing ? (
+        <EditTerms r={r} onCancel={() => setEditing(false)}
+          onSaved={() => { setEditing(false); done('Request updated. Carriers already asked see the new terms.') }} />
+      ) : (
+      <>
+      {(canEdit || canCopy) && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {canEdit && <Button size="sm" variant="outline" onClick={() => { setNotice(null); setEditing(true) }}><Pencil /> Edit request</Button>}
+          {canCopy && <Button size="sm" variant="outline" onClick={() => onCopy!(r.code)}><Copy /> Copy as new request</Button>}
+        </div>
+      )}
       <Facts items={[
         ['Route', `${r.originBranchName} → ${r.destinationBranchName}`],
         ['Vehicle type', r.vehicleTypeName],
@@ -57,6 +74,8 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
         ...(bidding && r.currentPriority != null ? [['Asking priority', String(r.currentPriority)] as [string, string]] : []),
         ...(r.vehicleInfoDueAt && r.statusCode === 'BR_VEHICLE_INFO_PENDING' ? [['Vehicle info due', when(r.vehicleInfoDueAt)] as [string, string]] : []),
       ]} />
+      </>
+      )}
 
       <SectionLabel>Offers</SectionLabel>
       <BidTable r={r} onNotice={setNotice} />
@@ -111,5 +130,83 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
         ))}
       </ol>
     </SidePanel>
+  )
+}
+
+/** Pickup, delivery, base rate and approval of a request nobody has accepted yet. Lane, vehicle type and customer
+ * decide who was asked, so they stay: for those, copy the request as a new one and cancel this one. */
+function EditTerms({ r, onCancel, onSaved }: { r: BookingRequest; onCancel: () => void; onSaved: () => void }) {
+  const update = useUpdateRequest()
+  const cfg = useBidConfig().data
+  const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : Date.now())
+  const [f, setF] = useState({
+    appointmentTime: localInput(ms(r.appointmentTime)), deliveryTime: localInput(ms(r.deliveryTime)),
+    baseRate: (r.baseRate ?? '').replace(/\.00$/, ''), approvalMode: (r.approvalMode ?? 'MANUAL') as ApprovalMode,
+  })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [failure, setFailure] = useState<string | null>(null)
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
+
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    const rate = toRate(f.baseRate)
+    const pickup = new Date(f.appointmentTime), delivery = new Date(f.deliveryTime)
+    const errs: Record<string, string> = {}
+    if (!rate) errs.baseRate = 'Enter a base rate above zero, with at most two decimals'
+    if (Number.isNaN(pickup.getTime())) errs.appointmentTime = 'Enter a date and time'
+    else if (pickup.getTime() <= Date.now() && pickup.getTime() !== ms(r.appointmentTime)) errs.appointmentTime = 'Must be in the future'
+    if (Number.isNaN(delivery.getTime()) || delivery <= pickup) errs.deliveryTime = 'Must be after the appointment time'
+    setErrors(errs)
+    if (Object.keys(errs).length) return
+    // Only what changed is sent, so an unchanged past pickup (a request created long ago) is not re-checked.
+    const body: Parameters<typeof update.mutate>[0] = { code: r.code, version: r.version ?? 0 }
+    if (localInput(ms(r.appointmentTime)) !== f.appointmentTime) body.appointmentTime = pickup.toISOString()
+    if (localInput(ms(r.deliveryTime)) !== f.deliveryTime) body.deliveryTime = delivery.toISOString()
+    if (rate !== toRate(r.baseRate ?? '')) body.baseRate = rate!
+    if (f.approvalMode !== r.approvalMode) body.approvalMode = f.approvalMode
+    if (Object.keys(body).length === 2) { onCancel(); return }
+    setFailure(null)
+    update.mutate(body, {
+      onSuccess: onSaved,
+      onError: (err) => {
+        const details = err instanceof ApiError ? err.details : undefined
+        const placed: Record<string, string> = {}
+        for (const k of ['appointmentTime', 'deliveryTime', 'baseRate', 'approvalMode']) {
+          if (details && typeof details[k] === 'string') placed[k] = String(details[k]).replace(/^./, (c) => c.toUpperCase())
+        }
+        setErrors(placed)
+        if (!Object.keys(placed).length) setFailure(problem(err))
+      },
+    })
+  }
+
+  return (
+    <form onSubmit={save} noValidate className="mb-4 grid gap-4 rounded-lg border p-4">
+      <h3 className="text-sm font-semibold">Edit request</h3>
+      <p className="text-xs text-muted-foreground">
+        {r.originBranchName} → {r.destinationBranchName}, {r.vehicleTypeName}, {r.customerName}. To change the route, vehicle type or customer, copy it as a new request and cancel this one.
+      </p>
+      {failure && <Note tone="error">{failure}</Note>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="er-appt" label="Appointment time" error={errors.appointmentTime}>
+          <Input type="datetime-local" value={f.appointmentTime} onChange={(e) => set({ appointmentTime: e.target.value })} />
+        </Field>
+        <Field id="er-delivery" label="Delivery time" error={errors.deliveryTime}>
+          <Input type="datetime-local" value={f.deliveryTime} onChange={(e) => set({ deliveryTime: e.target.value })} />
+        </Field>
+        <Field id="er-rate" label="Base rate (INR)" error={errors.baseRate}>
+          <Input inputMode="decimal" value={f.baseRate} onChange={(e) => set({ baseRate: e.target.value })} />
+        </Field>
+        <Field id="er-approval" label="Approval" error={errors.approvalMode}>
+          <select className={selectClass} value={f.approvalMode} onChange={(e) => set({ approvalMode: e.target.value as ApprovalMode })}>
+            {(cfg?.approvalModes ?? (['MANUAL', 'AUTO_FIRST_ACCEPT', 'AUTO_LOWEST_RATE'] as ApprovalMode[])).map((m) => <option key={m} value={m}>{APPROVAL_LABEL[m]}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={update.isPending}>{update.isPending && <Loader2 className="animate-spin" />}Save changes</Button>
+        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
   )
 }

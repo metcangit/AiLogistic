@@ -17,7 +17,7 @@ const GRANTS: Record<Role, string[]> = {
     'statuses:read', 'bookings:*', 'bids:read', 'changes:read', 'history:read', 'bid_priorities:read',
   ],
   driver: ['shipments:read', 'shipments:update_status', 'locations:read', 'userbranches:read_own', 'bookings:read_own', 'capacities:read'],
-  customer: ['shipments:read', 'orders:create', 'orders:read', 'locations:read', 'userbranches:read_own', 'bookings:create_own', 'bookings:read_own', 'capacities:read'],
+  customer: ['shipments:read', 'orders:create', 'orders:read', 'locations:read', 'userbranches:read_own', 'bookings:create_own', 'bookings:read_own'],
   vendor: ['bids:create_own', 'bids:read_own', 'bids:respond_own', 'bookings:read_open', 'vehicles:read_own_carrier', 'userbranches:read_own', 'capacities:*'],
 }
 

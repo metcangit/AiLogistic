@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Loader2 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
-import { APPROVAL_LABEL, localInput, MODE_LABEL, toRate, type ApprovalMode } from '@/lib/bookings'
+import { APPROVAL_LABEL, localInput, MODE_LABEL, toRate, type ApprovalMode, type BookingRequest } from '@/lib/bookings'
 import { useBidConfig, useCreateRequest, useCustomers, useVehicleTypes } from '@/hooks/use-bookings'
 import { useBranches } from '@/hooks/use-locations'
 import { useLanePriorities } from '@/hooks/use-priorities'
@@ -37,7 +37,22 @@ type Values = z.infer<typeof schema>
 
 const FIELDS = ['originBranchCode', 'destinationBranchCode', 'vehicleTypeCode', 'baseRate', 'customerCode', 'appointmentTime', 'deliveryTime', 'approvalMode', 'expiryInMin', 'bidExpiryInMin'] as const
 
-export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (code: string, vendors: number) => void }) {
+/** The form filled from an earlier request. Times keep their length and time of day; a pickup already past moves
+ * to the next day at the same time, so the copy can be sent as it stands. */
+function copied(r: BookingRequest, now: number, bidExpiryMin: number): Values {
+  const day = 24 * 3600e3
+  let pickup = r.appointmentTime ? new Date(r.appointmentTime).getTime() : now + day
+  const span = r.deliveryTime && r.appointmentTime ? Math.max(3600e3, new Date(r.deliveryTime).getTime() - new Date(r.appointmentTime).getTime()) : 10 * 3600e3
+  while (pickup <= now + 3600e3) pickup += day
+  return {
+    originBranchCode: r.originBranchCode ?? '', destinationBranchCode: r.destinationBranchCode ?? '', vehicleTypeCode: r.vehicleTypeCode ?? '',
+    baseRate: r.baseRate ? r.baseRate.replace(/\.00$/, '') : '', customerCode: r.customerCode ?? '',
+    appointmentTime: localInput(pickup), deliveryTime: localInput(pickup + span),
+    approvalMode: r.approvalMode ?? 'MANUAL', expiryInMin: String(r.expiryInMin ?? 60), bidExpiryInMin: String(bidExpiryMin),
+  }
+}
+
+export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: () => void; onCreated: (code: string, vendors: number) => void; copyFrom?: BookingRequest }) {
   const cfg = useBidConfig().data
   const branches = useBranches()
   const customers = useCustomers()
@@ -47,7 +62,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
   const start = useMemo(() => Date.now(), [])
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: {
+    defaultValues: copyFrom ? copied(copyFrom, start, cfg?.bidExpiryMin ?? 15) : {
       originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', baseRate: '', customerCode: '',
       appointmentTime: localInput(start + 24 * 3600e3), deliveryTime: localInput(start + 34 * 3600e3),
       approvalMode: 'MANUAL', expiryInMin: String(cfg?.requestExpiryMin ?? 60), bidExpiryInMin: String(cfg?.bidExpiryMin ?? 15),
@@ -96,7 +111,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
   )
 
   return (
-    <Dialog title="New booking request" onClose={onClose}>
+    <Dialog title={copyFrom ? `New booking request (copy of ${copyFrom.code})` : 'New booking request'} onClose={onClose}>
       <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
         {failure && <Note tone="error">{failure}</Note>}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -146,7 +161,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
         {groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
           <Note tone="error">
             This lane has {groups} priority groups. With {bidMin}-minute offers, only the first {reachable} can be asked before the request closes after {requestMin} minutes.
-            Keep the request open for at least {groups * bidMin} minutes, or shorten each bid.
+            Keep the request open for at least {groups * bidMin} minutes, or shorten each offer.
           </Note>
         )}
         <div className="flex gap-2 pt-1">

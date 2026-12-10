@@ -38,6 +38,7 @@ func TestCan(t *testing.T) {
 		{name: "driver reads capacity", role: RoleDriver, perm: CapacitiesRead, want: true},
 		{name: "driver cannot add capacity", role: RoleDriver, perm: CapacitiesCreate},
 		{name: "customer cannot remove capacity", role: RoleCustomer, perm: CapacitiesDelete},
+		{name: "customer cannot read carriers' capacity", role: RoleCustomer, perm: CapacitiesRead},
 		{name: "manager vehicle wildcard matches update", role: RoleManager, perm: "vehicles:update", want: true},
 		{name: "manager cannot create statuses", role: RoleManager, perm: StatusesCreate},
 		{name: "manager cannot update statuses", role: RoleManager, perm: StatusesUpdate},

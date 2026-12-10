@@ -58,6 +58,16 @@ func (h *Handler) createRequest(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, out, err)
 }
 
+func (h *Handler) updateRequest(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[UpdateRequestInput](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.UpdateRequest(r.Context(), chi.URLParam(r, "code"), in)
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
 func (h *Handler) listRequests(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))

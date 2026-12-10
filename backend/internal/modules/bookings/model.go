@@ -225,6 +225,16 @@ type CreateRequestInput struct {
 	AdditionalData        json.RawMessage `json:"additionalData"`
 }
 
+// UpdateRequestInput changes a request that no carrier has accepted yet. Fields left out stay as they are;
+// version is the one the editor read, so a change made meanwhile is not overwritten.
+type UpdateRequestInput struct {
+	AppointmentTime *time.Time  `json:"appointmentTime"`
+	DeliveryTime    *time.Time  `json:"deliveryTime"`
+	BaseRate        *money.Rate `json:"baseRate"`
+	ApprovalMode    *string     `json:"approvalMode"`
+	Version         *int        `json:"version"`
+}
+
 type RemarksInput struct {
 	Remarks string `json:"remarks"`
 }

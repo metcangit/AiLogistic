@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { useBidConfig, useCustomers, useRequests, useSummary, useVehicleTypes } from '@/hooks/use-bookings'
+import { useBidConfig, useCustomers, useRequest, useRequests, useSummary, useVehicleTypes } from '@/hooks/use-bookings'
 import { useBranches } from '@/hooks/use-locations'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
@@ -42,6 +42,8 @@ function Board() {
   const page = Math.max(1, Number(sp.get('page')) || 1)
   const open = sp.get('request')
   const creating = sp.get('new') === '1'
+  const copyCode = sp.get('copy')
+  const copy = useRequest(creating ? copyCode : null)
   const [search, setSearch] = useState('')
   const q = useDeferredValue(search.trim())
   const summary = useSummary()
@@ -94,11 +96,11 @@ function Board() {
           <Pager page={page} total={list.data.meta?.total ?? requests.length} onPage={(p) => go({ page: p === 1 ? null : String(p) })} />
         </>
       )}
-      {creating && (
-        <NewRequestDialog onClose={() => go({ new: null })}
-          onCreated={(code, vendors) => { setFlash(`${code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`); go({ new: null, request: code, tab: null, page: null }) }} />
+      {creating && (!copyCode || copy.data || copy.isError) && (
+        <NewRequestDialog key={copyCode ?? 'new'} copyFrom={copy.data} onClose={() => go({ new: null, copy: null })}
+          onCreated={(code, vendors) => { setFlash(`${code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`); go({ new: null, copy: null, request: code, tab: null, page: null }) }} />
       )}
-      {open && <RequestPanel key={open} code={open} onClose={() => go({ request: null })} />}
+      {open && <RequestPanel key={open} code={open} onClose={() => go({ request: null })} onCopy={(code) => go({ request: null, new: '1', copy: code })} />}
     </>
   )
 }
