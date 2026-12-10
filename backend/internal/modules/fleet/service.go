@@ -38,6 +38,12 @@ func (s *Service) ListVehicleTypes(ctx context.Context) ([]VehicleType, error) {
 	return list, wrap("list vehicle types", err)
 }
 
+// ListAllVehicles returns every carrier's vehicles, active or not, for the vehicle master screen.
+func (s *Service) ListAllVehicles(ctx context.Context) ([]Vehicle, error) {
+	list, err := s.repo.listAllVehicles(ctx)
+	return list, wrap("list vehicles", err)
+}
+
 func (s *Service) ListCarriers(ctx context.Context) ([]Carrier, error) {
 	list, err := s.repo.listCarriers(ctx)
 	return list, wrap("list carriers", err)

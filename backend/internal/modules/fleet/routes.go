@@ -22,6 +22,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	read := protected.With(middleware.RequirePermission(rbac.CarriersRead))
 	read.Get("/carriers", h.listCarriers)
 	read.Get("/carriers/{code}", h.getCarrier)
+	read.Get("/vehicles", h.listAllVehicles)
 
 	protected.With(middleware.RequirePermission(rbac.VehicleTypesCreate)).Post("/vehicle-types", h.createVehicleType)
 	protected.With(middleware.RequirePermission(rbac.CarriersCreate)).Post("/carriers", h.createCarrier)

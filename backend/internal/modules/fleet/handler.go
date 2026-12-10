@@ -40,6 +40,11 @@ func (h *Handler) createVehicleType(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, out, err)
 }
 
+func (h *Handler) listAllVehicles(w http.ResponseWriter, r *http.Request) {
+	list, err := h.service.ListAllVehicles(r.Context())
+	h.respond(w, r, http.StatusOK, list, err)
+}
+
 func (h *Handler) listCarriers(w http.ResponseWriter, r *http.Request) {
 	list, err := h.service.ListCarriers(r.Context())
 	h.respond(w, r, http.StatusOK, list, err)

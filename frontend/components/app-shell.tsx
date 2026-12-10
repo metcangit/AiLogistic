@@ -3,20 +3,16 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Building2, LogOut, Map, Menu, Users, X, Truck, Gavel, ListOrdered, Warehouse } from 'lucide-react'
+import { Database, LogOut, Menu, X, Truck, Gavel } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { Logo } from './logo'
+import { isMasterPath, MasterTabs, mastersFor } from './masters'
 
 const NAV = [
   { href: '/bookings', label: 'Bookings', icon: Truck, permission: 'bookings:read' },
   { href: '/my-bids', label: 'My bids', icon: Gavel, permission: 'bids:read_own', unless: 'bookings:read' },
-  { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'carriers:read' },
-  { href: '/bid-priorities', label: 'Bid priorities', icon: ListOrdered, permission: 'bid_priorities:read' },
-  { href: '/cities', label: 'Cities', icon: Map, permission: 'locations:read' },
-  { href: '/branches', label: 'Branches', icon: Building2, permission: 'locations:read' },
-  { href: '/users', label: 'Users', icon: Users, permission: 'users:read' },
 ]
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -43,6 +39,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Staff work from Bookings; the vendor inbox is only for vendor accounts.
   const items = NAV.filter((n) => can(user.role, n.permission) && !('unless' in n && can(user.role, n.unless as string)))
+  const inMasters = isMasterPath(pathname)
+  if (mastersFor(user.role).length > 0) items.push({ href: '/masters', label: 'Masters', icon: Database, permission: '' })
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-6 bg-sidebar p-4 text-sidebar-foreground">
@@ -67,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       <ul className="grid gap-1">
         {items.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(`${href}/`)
+          const active = href === '/masters' ? inMasters : pathname === href || pathname.startsWith(`${href}/`)
           return (
             <li key={href}>
               <Link
@@ -134,7 +132,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-6xl p-4 sm:p-6 lg:p-8">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-6xl p-4 sm:p-6 lg:p-8">
+        {inMasters && <MasterTabs role={user.role} />}
+        {children}
+      </main>
     </div>
   )
 }

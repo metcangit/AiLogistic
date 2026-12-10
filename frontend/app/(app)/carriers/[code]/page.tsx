@@ -17,23 +17,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/badge'
+import { emptyVehicle, vehicleInput } from '@/lib/vehicle'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
-
-const emptyVehicle = { registrationNumber: '', vehicleType: '', length: '', breadth: '', capacity: '', trailers: '' }
-
-/** Only the filled-in optional fields are sent. */
-function vehicleInput(v: typeof emptyVehicle) {
-  const trailerNumbers = v.trailers.split(',').map((t) => t.trim()).filter(Boolean)
-  return {
-    registrationNumber: v.registrationNumber,
-    vehicleType: v.vehicleType,
-    ...(v.length ? { length: Number(v.length) } : {}),
-    ...(v.breadth ? { breadth: Number(v.breadth) } : {}),
-    ...(v.capacity ? { capacity: Number(v.capacity) } : {}),
-    ...(trailerNumbers.length ? { trailerNumbers } : {}),
-  }
-}
 
 export default function CarrierPage() {
   const { code } = useParams<{ code: string }>()

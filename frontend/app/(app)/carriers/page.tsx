@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { useCarriers, useCreateCarrier, useCreateVehicleType } from '@/hooks/use-fleet'
+import { useCarriers, useCreateCarrier } from '@/hooks/use-fleet'
 import { useVehicleTypes } from '@/hooks/use-bookings'
 import { useBranches } from '@/hooks/use-locations'
 import { NoAccess, PageHeader } from '@/components/app-shell'
@@ -45,11 +45,9 @@ export default function CarriersPage() {
   const carriers = useCarriers()
   const types = useVehicleTypes()
   const create = useCreateCarrier()
-  const createType = useCreateVehicleType()
   const manage = can(user?.role, 'carriers:create')
   const [form, setForm] = useState(emptyCarrier)
   const branches = useBranches()
-  const [typeName, setTypeName] = useState('')
   const [msg, setMsg] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
   if (!can(user?.role, 'carriers:read')) return <><PageHeader title="Carriers" /><NoAccess what="view carriers" /></>
 
@@ -94,16 +92,6 @@ export default function CarriersPage() {
                 onClick={() => create.mutate(filled(form), { onSuccess: (c) => { setForm(emptyCarrier); setMsg({ tone: 'good', text: `${c.name} added. Open it to add vehicles, field executives and a vendor account.` }) }, onError: (e) => setMsg({ tone: 'error', text: problem(e) }) })}>Add carrier</Button>
             </CardContent></Card>
           )}
-          <Card><CardContent className="grid gap-3">
-            <h2 className="text-sm font-semibold">Vehicle types</h2>
-            <ul className="grid gap-1 text-sm">{types.data?.map((t) => <li key={t.code} className="flex justify-between gap-2"><span>{t.name}</span><span className="font-mono text-xs text-muted-foreground">{t.code}</span></li>)}</ul>
-            {manage && (
-              <div className="flex gap-2">
-                <Input placeholder="New type, e.g. Truck 24 ft" aria-label="New vehicle type" value={typeName} onChange={(e) => setTypeName(e.target.value)} />
-                <Button variant="outline" disabled={!typeName.trim() || createType.isPending} onClick={() => createType.mutate({ name: typeName }, { onSuccess: () => setTypeName(''), onError: (e) => setMsg({ tone: 'error', text: problem(e) }) })}>Add</Button>
-              </div>
-            )}
-          </CardContent></Card>
         </div>
       </div>
     </>

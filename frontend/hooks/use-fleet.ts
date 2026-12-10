@@ -29,8 +29,11 @@ export interface FleetVehicle {
 }
 export interface CarrierDetail extends Carrier { vehicles: FleetVehicle[]; fieldExecutives: FieldExecutive[]; users: VendorAccount[] }
 
+export const useVehicles = () => useQuery({ queryKey: ['fleet', 'vehicles'], queryFn: () => get<(FleetVehicle & { carrierCode: string | null })[]>('/vehicles') })
 export const useCarriers = (enabled = true) => useQuery({ queryKey: ['fleet', 'carriers'], queryFn: () => get<Carrier[]>('/carriers'), enabled })
 export const useCarrier = (code: string) => useQuery({ queryKey: ['fleet', 'carrier', code], queryFn: () => get<CarrierDetail>(`/carriers/${code}`) })
+
+export interface VehicleBody { registrationNumber: string; vehicleType: string; length?: number; breadth?: number; capacity?: number; trailerNumbers?: string[] }
 
 function useFleetWrite<V, R>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient()
@@ -38,6 +41,7 @@ function useFleetWrite<V, R>(fn: (v: V) => Promise<R>) {
 }
 
 export const useCreateCarrier = () => useFleetWrite((v: { name: string; contactName?: string; contactPhone?: string; contactEmail?: string; backupEmail?: string; vehicleTypeCodes?: string[]; branchCodes?: string[] }) => post<Carrier>('/carriers', v))
-export const useCreateVehicleType = () => useFleetWrite((v: { name: string }) => post('/vehicle-types', v))
-export const useAddVehicle = (carrier: string) => useFleetWrite((v: { registrationNumber: string; vehicleType: string; length?: number; breadth?: number; capacity?: number; trailerNumbers?: string[] }) => post(`/carriers/${carrier}/vehicles`, v))
+export const useCreateVehicleType = () => useFleetWrite((v: { name: string; description?: string }) => post('/vehicle-types', v))
+export const useAddVehicle = (carrier: string) => useFleetWrite((v: VehicleBody) => post(`/carriers/${carrier}/vehicles`, v))
 export const useLinkVendor = (carrier: string) => useFleetWrite((userCode: string) => put<void>(`/carriers/${carrier}/users/${userCode}`, {}))
+export const useCreateVehicle = () => useFleetWrite(({ carrierCode, ...v }: VehicleBody & { carrierCode: string }) => post(`/carriers/${carrierCode}/vehicles`, v))

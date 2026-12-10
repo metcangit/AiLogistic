@@ -159,6 +159,14 @@ func (r *Repository) listVehicles(ctx context.Context, carrierCode, vehicleTypeC
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Vehicle, error) { return scanVehicle(row) })
 }
 
+func (r *Repository) listAllVehicles(ctx context.Context) ([]Vehicle, error) {
+	rows, err := r.db(ctx).Query(ctx, "SELECT "+vehicleColumns+" FROM vehicles ORDER BY registration_number, code")
+	if err != nil {
+		return nil, fmt.Errorf("query all vehicles: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Vehicle, error) { return scanVehicle(row) })
+}
+
 func (r *Repository) getVehicle(ctx context.Context, code string) (Vehicle, error) {
 	return scanVehicle(r.db(ctx).QueryRow(ctx, "SELECT "+vehicleColumns+" FROM vehicles WHERE code = $1", code))
 }
