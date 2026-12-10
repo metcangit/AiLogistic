@@ -1,4 +1,4 @@
-import type { Role } from './types'
+import type { Role, UserType } from './types'
 
 // Mirrors backend/internal/rbac/permissions.go. The API is the real gatekeeper;
 // this only decides which links and buttons to show.
@@ -9,12 +9,12 @@ const GRANTS: Record<Role, string[]> = {
     'shipments:*', 'orders:*', 'reports:read',
     'locations:read', 'locations:update', 'userbranches:read_own', 'userbranches:update',
     'addresses:read', 'addresses:create', 'addresses:update', 'carriers:*', 'vehicles:*', 'vehicle_types:*', 'capacities:*',
-    'statuses:read', 'bookings:*', 'bids:*', 'changes:*', 'history:read',
+    'statuses:read', 'bookings:*', 'bids:*', 'changes:*', 'history:read', 'bid_priorities:read', 'bid_priorities:manage',
   ],
   dispatcher: [
     'shipments:create', 'shipments:read', 'shipments:update', 'orders:read', 'locations:read', 'userbranches:read_own',
     'addresses:read', 'carriers:read', 'vehicles:read', 'vehicle_types:read', 'capacities:read',
-    'statuses:read', 'bookings:*', 'bids:read', 'changes:read', 'history:read',
+    'statuses:read', 'bookings:*', 'bids:read', 'changes:read', 'history:read', 'bid_priorities:read',
   ],
   driver: ['shipments:read', 'shipments:update_status', 'locations:read', 'userbranches:read_own', 'bookings:read_own'],
   customer: ['shipments:read', 'orders:create', 'orders:read', 'locations:read', 'userbranches:read_own', 'bookings:create_own', 'bookings:read_own'],
@@ -35,6 +35,18 @@ export const ROLE_LABEL: Record<Role, string> = {
   driver: 'Driver',
   customer: 'Customer',
   vendor: 'Vendor',
+}
+
+export const USER_TYPE_LABEL: Record<UserType, string> = {
+  OFFICE_STAFF: 'Office staff',
+  FIELD_EXECUTIVE: 'Field executive',
+  VENDOR: 'Vendor',
+  CUSTOMER: 'Customer',
+}
+
+/** Mirrors users.resolveUserType: the type a role gets when none is chosen. */
+export function userTypeFor(role: Role): UserType {
+  return role === 'driver' ? 'FIELD_EXECUTIVE' : role === 'vendor' ? 'VENDOR' : role === 'customer' ? 'CUSTOMER' : 'OFFICE_STAFF'
 }
 
 /** Where each role lands after signing in. */

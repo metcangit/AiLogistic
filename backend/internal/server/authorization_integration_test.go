@@ -75,9 +75,9 @@ func TestAuthorizationPostgres(t *testing.T) {
 		t.Helper()
 		var code string
 		err := pool.QueryRow(ctx, `
-			INSERT INTO users (username, email, password_hash, full_name, role, city_code, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, 'system', 'system') RETURNING code`,
-			label+"-"+strings.TrimSuffix(domain, ".invalid"), label+"@"+domain, string(passwordHash), label, role, cityCode).Scan(&code)
+			INSERT INTO users (username, email, password_hash, full_name, role, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, 'system', 'system') RETURNING code`,
+			label+"-"+strings.TrimSuffix(domain, ".invalid"), label+"@"+domain, string(passwordHash), label, role).Scan(&code)
 		if err != nil {
 			t.Fatal("seed user", label)
 		}

@@ -26,11 +26,12 @@ type Config struct {
 
 // BidConfig is the booking bid configuration the contract says comes from settings, not from each request.
 type BidConfig struct {
-	BidMode               string
-	MaxBidResponses       int
-	DefaultBidWindowHours int
-	VehicleInfoHours      int
-	ExpiryEvery           time.Duration
+	BidMode          string
+	MaxBidResponses  int
+	RequestExpiryMin int // how long a booking request stays open (default 60)
+	BidExpiryMin     int // how long one bid stays open before the next priority is tried (default 15)
+	VehicleInfoHours int
+	ExpiryEvery      time.Duration
 }
 
 func Load() (Config, error) {
@@ -97,7 +98,7 @@ func Load() (Config, error) {
 }
 
 func loadBidConfig() (BidConfig, error) {
-	bid := BidConfig{BidMode: "ACCEPT_WITH_RATE", MaxBidResponses: 3, DefaultBidWindowHours: 4, VehicleInfoHours: 6, ExpiryEvery: time.Minute}
+	bid := BidConfig{BidMode: "ACCEPT_WITH_RATE", MaxBidResponses: 3, RequestExpiryMin: 60, BidExpiryMin: 15, VehicleInfoHours: 6, ExpiryEvery: time.Minute}
 	if v := os.Getenv("BID_MODE"); v != "" {
 		if v != "ACCEPT_ONLY" && v != "ACCEPT_WITH_RATE" {
 			return BidConfig{}, errors.New("BID_MODE must be ACCEPT_ONLY or ACCEPT_WITH_RATE")
@@ -108,7 +109,7 @@ func loadBidConfig() (BidConfig, error) {
 		name string
 		dst  *int
 		max  int
-	}{{"BID_MAX_RESPONSES", &bid.MaxBidResponses, 20}, {"BID_DEFAULT_WINDOW_HOURS", &bid.DefaultBidWindowHours, 168}, {"BID_VEHICLE_INFO_HOURS", &bid.VehicleInfoHours, 168}} {
+	}{{"BID_MAX_RESPONSES", &bid.MaxBidResponses, 20}, {"BID_REQUEST_EXPIRY_MIN", &bid.RequestExpiryMin, 10080}, {"BID_EXPIRY_MIN", &bid.BidExpiryMin, 10080}, {"BID_VEHICLE_INFO_HOURS", &bid.VehicleInfoHours, 168}} {
 		if v := os.Getenv(item.name); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 || n > item.max {

@@ -14,6 +14,7 @@ import (
 	"logistics/internal/middleware"
 	"logistics/internal/modules/addresses"
 	"logistics/internal/modules/auth"
+	"logistics/internal/modules/bidpriorities"
 	"logistics/internal/modules/bookings"
 	"logistics/internal/modules/fleet"
 	"logistics/internal/modules/locations"
@@ -71,15 +72,17 @@ func run() int {
 	statusesHandler := statuses.NewHandler(statuses.NewService(statuses.NewRepository(pool)), logger, protected)
 	assignmentsHandler := userbranches.NewHandler(assignments, logger, protected)
 
-	bookingService := bookings.NewService(bookings.NewRepository(pool), fleetService, locationsService, bookings.Config{
+	priorityService := bidpriorities.NewService(bidpriorities.NewRepository(pool))
+	bookingService := bookings.NewService(bookings.NewRepository(pool), fleetService, locationsService, priorityService, bookings.Config{
 		BidMode: cfg.Bid.BidMode, MaxBidResponses: cfg.Bid.MaxBidResponses,
-		DefaultBidWindowHours: cfg.Bid.DefaultBidWindowHours, VehicleInfoHours: cfg.Bid.VehicleInfoHours,
+		RequestExpiryMin: cfg.Bid.RequestExpiryMin, BidExpiryMin: cfg.Bid.BidExpiryMin, VehicleInfoHours: cfg.Bid.VehicleInfoHours,
 	})
+	priorityHandler := bidpriorities.NewHandler(priorityService, logger, protected)
 	fleetHandler := fleet.NewHandler(fleetService, logger, protected)
 	bookingHandler := bookings.NewHandler(bookingService, logger, protected, cfg.InternalSecret)
 	go runExpiry(ctx, bookingService, cfg.Bid.ExpiryEvery, logger)
 
-	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler, addressesHandler, statusesHandler), logger); err != nil {
+	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler, priorityHandler, addressesHandler, statusesHandler), logger); err != nil {
 		logger.Error("HTTP server failed", "error", err)
 		return 1
 	}

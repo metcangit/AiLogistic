@@ -18,13 +18,11 @@ import (
 
 type UserPort interface {
 	GetByCode(context.Context, string) (users.User, error)
-	AuthorizeCityAssignment(context.Context, string) (bool, error)
 	AuthorizeBranchAssignment(context.Context, string, func(context.Context, string, string) (bool, error)) (bool, error)
-	SetAssignedCity(context.Context, string, string) error
+	SetHomeBranch(context.Context, string, *string) error
 }
 
 type LocationPort interface {
-	LockAssignmentCity(context.Context, string) (bool, error)
 	LockAssignmentBranch(context.Context, string) (bool, error)
 	BranchAssignmentDetails(context.Context, []string) ([]locations.BranchAssignmentDetails, error)
 }
@@ -48,23 +46,6 @@ type Service struct {
 
 func NewService(repo assignmentStore, accounts UserPort, locations LocationPort) *Service {
 	return &Service{repo: repo, users: accounts, locations: locations}
-}
-
-func (s *Service) AssignCity(ctx context.Context, userCode, cityCode string) error {
-	if err := validateCodes(userCode, codes.CTY, cityCode); err != nil {
-		return err
-	}
-	err := s.repo.inTx(ctx, func(ctx context.Context) error {
-		if err := requireActiveUser(s.users.AuthorizeCityAssignment(ctx, userCode)); err != nil {
-			return err
-		}
-		active, err := s.locations.LockAssignmentCity(ctx, cityCode)
-		if err := requireActiveLocation(active, err, "cityCode"); err != nil {
-			return err
-		}
-		return s.users.SetAssignedCity(ctx, userCode, cityCode)
-	})
-	return assignmentError("assign city", err)
 }
 
 func (s *Service) ListBranches(ctx context.Context, userCode string) ([]AssignedBranch, error) {
@@ -182,7 +163,10 @@ func (s *Service) AssignBranch(ctx context.Context, userCode string, input Assig
 			Base: basemodel.NewAudit(basemodel.Actor(ctx)), UserCode: userCode,
 			BranchCode: input.BranchCode, IsDefault: isDefault,
 		})
-		return err
+		if err != nil || !isDefault {
+			return err
+		}
+		return s.users.SetHomeBranch(ctx, userCode, &input.BranchCode)
 	})
 	return result, assignmentError("assign branch", err)
 }
@@ -209,7 +193,10 @@ func (s *Service) SwitchDefault(ctx context.Context, userCode, branchCode string
 		if err := s.repo.clearOtherDefault(ctx, userCode, branchCode); err != nil {
 			return err
 		}
-		return s.repo.setDefault(ctx, userCode, branchCode)
+		if err := s.repo.setDefault(ctx, userCode, branchCode); err != nil {
+			return err
+		}
+		return s.users.SetHomeBranch(ctx, userCode, &branchCode)
 	})
 	return assignmentError("switch default branch", err)
 }
@@ -227,10 +214,16 @@ func (s *Service) RemoveBranch(ctx context.Context, userCode, branchCode string)
 			return err
 		}
 		remaining, err := s.repo.list(ctx, userCode)
-		if err != nil || len(remaining) == 0 {
+		if err != nil {
 			return err
 		}
-		return s.repo.setDefault(ctx, userCode, remaining[0].BranchCode)
+		if len(remaining) == 0 {
+			return s.users.SetHomeBranch(ctx, userCode, nil)
+		}
+		if err := s.repo.setDefault(ctx, userCode, remaining[0].BranchCode); err != nil {
+			return err
+		}
+		return s.users.SetHomeBranch(ctx, userCode, &remaining[0].BranchCode)
 	})
 	return assignmentError("remove branch assignment", err)
 }

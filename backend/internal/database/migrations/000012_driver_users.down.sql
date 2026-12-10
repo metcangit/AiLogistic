@@ -18,4 +18,6 @@ CREATE TABLE drivers (
 CREATE INDEX drivers_carrier_idx ON drivers (carrier_code);
 CREATE TRIGGER drivers_code_immutable BEFORE UPDATE ON drivers FOR EACH ROW EXECUTE FUNCTION reject_code_change();
 
+ALTER TABLE users DROP COLUMN IF EXISTS license_number, DROP COLUMN IF EXISTS phone;
+
 COMMIT;

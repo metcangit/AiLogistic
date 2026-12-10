@@ -42,7 +42,7 @@ if ! grep -q '^JWT_SECRET=.\{32,\}' .env; then
   if grep -q '^JWT_SECRET=' .env; then sed -i '' "s/^JWT_SECRET=.*/JWT_SECRET=$secret/" .env; else echo "JWT_SECRET=$secret" >> .env; fi
   echo "Generated JWT_SECRET"
 fi
-for kv in BID_MODE=ACCEPT_WITH_RATE BID_MAX_RESPONSES=3 BID_DEFAULT_WINDOW_HOURS=4 BID_VEHICLE_INFO_HOURS=6 BID_EXPIRY_EVERY=1m; do
+for kv in BID_MODE=ACCEPT_WITH_RATE BID_MAX_RESPONSES=3 BID_REQUEST_EXPIRY_MIN=60 BID_EXPIRY_MIN=15 BID_VEHICLE_INFO_HOURS=6 BID_EXPIRY_EVERY=1m; do
   grep -q "^${kv%%=*}=" .env || echo "$kv" >> .env
 done
 set -a; source .env; set +a

@@ -67,8 +67,8 @@ func (q refreshQueries) loadRefreshSession(ctx context.Context, hash string) (st
 	}
 	// Lock the user before the token, in the same order as account-wide revocation.
 	err := q.db.QueryRow(ctx, `
-		SELECT username, email, full_name, role, city_code, is_active FROM users WHERE code = $1 FOR UPDATE`, session.User.Code).
-		Scan(&session.User.Username, &session.User.Email, &session.User.FullName, &session.User.Role, &session.User.CityCode, &session.UserActive)
+		SELECT username, email, full_name, role, user_type, branch_code, carrier_code, is_active FROM users WHERE code = $1 FOR UPDATE`, session.User.Code).
+		Scan(&session.User.Username, &session.User.Email, &session.User.FullName, &session.User.Role, &session.User.UserType, &session.User.BranchCode, &session.User.CarrierCode, &session.UserActive)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return session, fmt.Errorf("lock refresh session owner: %w", err)
 	}

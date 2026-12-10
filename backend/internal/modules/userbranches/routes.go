@@ -13,7 +13,6 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		Get("/users/{code}/branches", h.listBranches)
 
 	update := protected.With(middleware.RequirePermission(rbac.UsersUpdate))
-	update.Put("/users/{code}/city", h.assignCity)
 	branches := update.With(middleware.RequirePermission(rbac.UserBranchesUpdate))
 	branches.Post("/users/{code}/branches", h.assignBranch)
 	branches.Put("/users/{code}/branches/default", h.switchDefault)

@@ -18,6 +18,8 @@ const (
 	VTY = "VTY" // vehicle_types
 	VEH = "VEH" // vehicles
 	VCP = "VCP" // vehicle_capacities
+	BPR = "BPR" // bid_priorities
+	BAC = "BAC" // bid_allocation_criteria
 	BKR = "BKR" // booking_requests
 	BID = "BID" // booking_bids
 	BBR = "BBR" // booking_bid_responses
@@ -28,7 +30,7 @@ const (
 
 var prefixes = map[string]struct{}{
 	USR: {}, RTK: {}, CTY: {}, BRN: {}, UBR: {}, ADR: {}, STS: {},
-	CAR: {}, VTY: {}, VEH: {}, VCP: {},
+	CAR: {}, VTY: {}, VEH: {}, VCP: {}, BPR: {}, BAC: {},
 	BKR: {}, BID: {}, BBR: {}, BCR: {}, BHS: {}, IDK: {},
 }
 

@@ -5,11 +5,11 @@ import { useParams } from 'next/navigation'
 import { useState } from 'react'
 import { Loader2, Pencil } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
-import { can, ROLE_LABEL } from '@/lib/permissions'
+import { can, ROLE_LABEL, USER_TYPE_LABEL } from '@/lib/permissions'
 import type { ManagedUser, UpdateUserInput } from '@/lib/types'
-import { useBranches, useCities } from '@/hooks/use-locations'
+import { useBranches } from '@/hooks/use-locations'
 import {
-  useAssignBranch, useAssignCity, useRemoveBranch, useSetDefaultBranch, useUpdateUser, useUser, useUserBranches,
+  useAssignBranch, useRemoveBranch, useSetDefaultBranch, useUpdateUser, useUser, useUserBranches,
 } from '@/hooks/use-users'
 import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
@@ -91,70 +91,23 @@ export default function UserPage() {
                     ['Username', u.username],
                     ['Email', u.email],
                     ['Role', ROLE_LABEL[u.role] ?? u.role],
-                    ...(u.role === 'vendor' || (u.role === 'driver' && u.carrierCode)
+                    ['User type', u.userType ? USER_TYPE_LABEL[u.userType] : '—'],
+                    ...(u.role === 'vendor' || u.userType === 'FIELD_EXECUTIVE'
                       ? [['Carrier', u.carrierCode ? <Link key="c" href={`/carriers/${u.carrierCode}`} className="text-primary hover:underline">{carrierName(u.carrierCode)}</Link> : '—'] as [string, React.ReactNode]]
                       : []),
+                    ['Phone', u.phone || '—'],
+                    ...(u.userType === 'FIELD_EXECUTIVE' ? [['Licence number', u.licenseNumber || '—'] as [string, React.ReactNode]] : []),
                     ['Status', u.is_active ? 'Active' : 'Inactive'],
                   ]}
                 />
               )}
             </CardContent>
           </Card>
-          <CityCard user={u} canEdit={canEdit} />
           <BranchesCard user={u} canEdit={canEdit && can(me?.role, 'userbranches:update')} />
         </div>
         <AuditCard record={u} />
       </div>
     </>
-  )
-}
-
-function CityCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }) {
-  const cities = useCities()
-  const assign = useAssignCity(user.code)
-  const [choice, setChoice] = useState(user.city_code ?? '')
-  const current = cities.data?.find((c) => c.code === user.city_code)
-  const options = (cities.data ?? []).filter((c) => c.is_active !== false)
-
-  return (
-    <Card>
-      <CardContent className="grid gap-3">
-        <div className="grid gap-1">
-          <h2 className="text-sm font-semibold">City</h2>
-          <p className="text-sm text-muted-foreground">
-            {user.city_code ? (
-              <>Assigned to <Link className="text-primary hover:underline" href={`/cities/${user.city_code}`}>{current?.name ?? user.city_code}</Link>.</>
-            ) : (
-              'No city assigned.'
-            )}
-          </p>
-        </div>
-        {canEdit && user.is_active && (
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (choice) assign.mutate(choice)
-            }}
-          >
-            <label className="grid min-w-56 flex-1 gap-1.5">
-              <span className="sr-only">City</span>
-              <select className={selectClass} value={choice} onChange={(e) => setChoice(e.target.value)}>
-                <option value="">Choose a city</option>
-                {options.map((c) => (
-                  <option key={c.code} value={c.code}>{[c.name ?? c.code, c.state].filter(Boolean).join(', ')}</option>
-                ))}
-              </select>
-            </label>
-            <Button type="submit" variant="outline" disabled={!choice || choice === user.city_code || assign.isPending}>
-              {assign.isPending && <Loader2 className="animate-spin" />}
-              {user.city_code ? 'Change city' : 'Assign city'}
-            </Button>
-          </form>
-        )}
-        {assign.isError && <Alert>{saveErrorMessage(assign.error)}</Alert>}
-      </CardContent>
-    </Card>
   )
 }
 
@@ -168,10 +121,9 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
   const [makeDefault, setMakeDefault] = useState(false)
 
   const have = new Set((assigned.data ?? []).map((b) => b.branchCode))
-  // Suggest branches in the user's city first; others still work if the API allows them.
   const options = (all.data ?? [])
     .filter((b) => b.is_active !== false && !have.has(b.code))
-    .sort((a, b) => Number(b.city_code === user.city_code) - Number(a.city_code === user.city_code) || (a.name ?? '').localeCompare(b.name ?? ''))
+    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
   const error = add.error ?? setDefault.error ?? remove.error
   const busy = add.isPending || setDefault.isPending || remove.isPending
 
@@ -181,7 +133,7 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
         <div className="grid gap-1">
           <h2 className="text-sm font-semibold">Branches</h2>
           <p className="text-sm text-muted-foreground">
-            The user works in these branches. Their default branch is used when they sign in.
+            The user works in these branches. The default one is their home branch and is used when they sign in.
             {canEdit && ' Managers can only change people who share at least one branch with them.'}
           </p>
         </div>
@@ -249,7 +201,7 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
             </label>
           </form>
         )}
-        {!user.is_active && canEdit && <p className="text-xs text-muted-foreground">Activate this user to change their city or branches.</p>}
+        {!user.is_active && canEdit && <p className="text-xs text-muted-foreground">Activate this user to change their branches.</p>}
       </CardContent>
     </Card>
   )

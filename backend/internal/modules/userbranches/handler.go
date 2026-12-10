@@ -26,14 +26,6 @@ func NewHandler(service *Service, logger *slog.Logger, authenticate func(http.Ha
 	return &Handler{service: service, logger: logger, authenticate: authenticate}
 }
 
-func (h *Handler) assignCity(w http.ResponseWriter, r *http.Request) {
-	input, err := decodeInput[AssignCityInput](w, r)
-	if err == nil {
-		err = h.service.AssignCity(r.Context(), chi.URLParam(r, "code"), input.CityCode)
-	}
-	h.respond(w, r, http.StatusNoContent, nil, err)
-}
-
 func (h *Handler) listBranches(w http.ResponseWriter, r *http.Request) {
 	code := chi.URLParam(r, "code")
 	user, ok := middleware.AuthUserFromContext(r.Context())

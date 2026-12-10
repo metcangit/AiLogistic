@@ -1,6 +1,6 @@
 # Booking Bid
 
-Dispatchers create a booking request; it is broadcast to every active carrier that owns an active vehicle of the requested type. Vendors accept (with a rate, in `ACCEPT_WITH_RATE` mode), the dispatcher approves one accepted bid, the other open bids are rejected, and the winning vendor adds the vehicle and driver to confirm the booking.
+Dispatchers create a booking request; bids are sent to the carriers on the first `bid_priorities` priority for its origin branch, destination branch and vehicle type (several carriers may share a priority). A request stays open 60 minutes and each bid 15 minutes by default (`expiryInMin`). When every bid at a priority has expired or been declined, the next priority gets bids; with none left the request expires. The expiry job does this on a timer. Vendors accept (with a rate, in `ACCEPT_WITH_RATE` mode), the dispatcher approves one accepted bid, the other open bids are rejected, and the winning vendor adds the vehicle and driver to confirm the booking.
 
 The API contract is in `Booking-Bid-API-and-Frontend-Contract.pdf` in this folder; the table design is in `Booking-System-Database-Design.pdf`.
 
@@ -57,10 +57,10 @@ A 3-minute recording of this walkthrough, followed by the admin screens (carrier
 ## Where this differs from the contract
 
 - Validation errors return `400 VALIDATION_ERROR` with field messages in `error.details`, the same as the rest of the API, rather than `422 VALIDATION_FAILED`.
-- Codes use the prefixes in CLAUDE.md: `CAR` carriers, `BKR` requests, `BID` bids, `BBR` rate responses, `BHS` history.
+- Codes use the prefixes in CLAUDE.md: `CAR` carriers, `BKR` requests, `BID` bids, `BBR` rate responses, `BHS` history, `BPR` bid priorities, `BAC` allocation criteria. Drivers are users with role `driver` and `user_type = FIELD_EXECUTIVE`.
 - Booking requests are not scoped to the dispatcher's branches yet.
 - There is no `/internal/demo/reset`; use `make seed-demo` with `DEMO_RESET=true`.
 
 ## Settings
 
-`BID_MODE` (`ACCEPT_ONLY` or `ACCEPT_WITH_RATE`), `BID_MAX_RESPONSES`, `BID_DEFAULT_WINDOW_HOURS`, `BID_VEHICLE_INFO_HOURS`, `BID_EXPIRY_EVERY` (how often the API runs the expiry job itself) and `INTERNAL_SECRET` (lets an outside scheduler call the expiry job). See `backend/.env.example`.
+`BID_MODE` (`ACCEPT_ONLY` or `ACCEPT_WITH_RATE`), `BID_MAX_RESPONSES`, `BID_REQUEST_EXPIRY_MIN` (default 60), `BID_EXPIRY_MIN` (default 15), `BID_VEHICLE_INFO_HOURS`, `BID_EXPIRY_EVERY` (how often the API runs the expiry job itself) and `INTERNAL_SECRET` (lets an outside scheduler call the expiry job). See `backend/.env.example`.

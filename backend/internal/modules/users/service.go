@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -37,7 +38,7 @@ type UserRepository interface {
 	SetActive(context.Context, string, bool) (User, error)
 	inTx(context.Context, func(context.Context) error) error
 	lockMutationUsers(context.Context, string, string) (actor, target User, err error)
-	setAssignedCity(context.Context, string, string) error
+	setHomeBranch(context.Context, string, *string) error
 }
 
 type Service struct {
@@ -62,6 +63,10 @@ func (s *Service) Create(ctx context.Context, input CreateUserInput) (User, erro
 		return User{}, err
 	}
 	if err := validateRole(input.Role); err != nil {
+		return User{}, err
+	}
+	userType, err := resolveUserType(input.UserType, input.Role)
+	if err != nil {
 		return User{}, err
 	}
 	if err := validatePassword(input.Password); err != nil {
@@ -95,12 +100,13 @@ func (s *Service) Create(ctx context.Context, input CreateUserInput) (User, erro
 		if !rbac.CanAssignRole(current.Role, input.Role) {
 			return apperrors.ErrForbidden
 		}
-		if err := s.validateCarrier(ctx, input.Role, input.CarrierCode); err != nil {
+		if err := s.validateCarrier(ctx, input.Role, userType, input.CarrierCode); err != nil {
 			return err
 		}
 		user, err = s.repo.Create(ctx, User{
-			Base:     basemodel.NewAudit(basemodel.Actor(ctx)),
-			Username: input.Username, Email: email, FullName: name, Role: input.Role, PasswordHash: hash, CarrierCode: input.CarrierCode,
+			Model:    basemodel.Model{Base: basemodel.NewAudit(basemodel.Actor(ctx))},
+			Username: input.Username, Email: email, FullName: name, Role: input.Role, PasswordHash: hash, UserType: &userType,
+			CarrierCode: input.CarrierCode, Phone: trimOptional(input.Phone), LicenseNumber: trimOptional(input.LicenseNumber),
 		})
 		return err
 	})
@@ -114,7 +120,14 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 	if input == (UpdateUserInput{}) {
 		return User{}, invalid("body", "provide at least one user field to update")
 	}
-	changes := UserChanges{Role: input.Role, IsActive: input.IsActive, CarrierCode: input.CarrierCode}
+	changes := UserChanges{Role: input.Role, IsActive: input.IsActive, CarrierCode: input.CarrierCode,
+		Phone: trimOptional(input.Phone), LicenseNumber: trimOptional(input.LicenseNumber)}
+	if input.UserType != nil {
+		if !slices.Contains(userTypes, *input.UserType) {
+			return User{}, invalid("userType", "must be OFFICE_STAFF, FIELD_EXECUTIVE, VENDOR or CUSTOMER")
+		}
+		changes.UserType = input.UserType
+	}
 	if input.Username != nil {
 		if !IsValidUsername(*input.Username) {
 			return User{}, invalidUsername()
@@ -151,6 +164,36 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 		changes.PasswordHash = &hash
 	}
 	return s.mutateUser(ctx, code, changes)
+}
+
+// resolveUserType validates an explicit type, or derives it from the role (driver -> FIELD_EXECUTIVE).
+func resolveUserType(requested *string, role string) (string, error) {
+	if requested != nil {
+		if !slices.Contains(userTypes, *requested) {
+			return "", invalid("userType", "must be OFFICE_STAFF, FIELD_EXECUTIVE, VENDOR or CUSTOMER")
+		}
+		return *requested, nil
+	}
+	switch role {
+	case rbac.RoleDriver:
+		return TypeFieldExecutive, nil
+	case rbac.RoleVendor:
+		return TypeVendor, nil
+	case rbac.RoleCustomer:
+		return TypeCustomer, nil
+	}
+	return TypeOfficeStaff, nil
+}
+
+func trimOptional(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*v)
+	if t == "" {
+		return nil
+	}
+	return &t
 }
 
 func (s *Service) SetActive(ctx context.Context, code string, active bool) (User, error) {

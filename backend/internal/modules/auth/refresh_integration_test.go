@@ -58,7 +58,7 @@ func TestRefreshLifecyclePostgres(t *testing.T) {
 		t.Helper()
 		username := strings.ToLower(randomToken(16))
 		user, err := accounts.Create(ctx, users.User{
-			Base: basemodel.NewAudit(basemodel.SystemUsername), Username: username,
+			Model: basemodel.Model{Base: basemodel.NewAudit(basemodel.SystemUsername)}, Username: username,
 			Email: username + "@example.invalid", FullName: "Refresh test",
 			Role: rbac.RoleDriver, PasswordHash: "test fixture",
 		})

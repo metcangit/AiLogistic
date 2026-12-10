@@ -45,6 +45,10 @@ const (
 	VehiclesCreate     = "vehicles:create"
 	VehicleTypesCreate = "vehicle_types:create"
 
+	// Bid priorities: which carriers are asked first for a lane, and the allocation criteria configuration.
+	BidPrioritiesRead   = "bid_priorities:read"
+	BidPrioritiesManage = "bid_priorities:manage"
+
 	// Booking bid flow: staff create, approve and cancel requests; a vendor answers its own carrier's bids.
 	BookingsRead    = "bookings:read"
 	BookingsCreate  = "bookings:create"
@@ -65,10 +69,10 @@ var grantsByRole = map[string][]string{
 	RoleAdmin: {"*"},
 	RoleManager: {UsersCreate, UsersRead, UsersUpdate, "shipments:*", "orders:*", "reports:read", LocationsRead, LocationsUpdate, UserBranchesReadOwn, UserBranchesUpdate,
 		AddressesRead, AddressesCreate, AddressesUpdate, CarriersAll, VehiclesAll, VehicleTypesAll, CapacitiesAll,
-		StatusesRead, BookingsAll, BidsAll, ChangesAll, HistoryRead},
+		StatusesRead, BookingsAll, BidsAll, ChangesAll, HistoryRead, BidPrioritiesRead, BidPrioritiesManage},
 	RoleDispatcher: {"shipments:create", "shipments:read", "shipments:update", "orders:read", LocationsRead, UserBranchesReadOwn,
 		AddressesRead, CarriersRead, "vehicles:read", "vehicle_types:read", "capacities:read",
-		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead},
+		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead, BidPrioritiesRead},
 	RoleDriver:   {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn, BookingsReadOwn},
 	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn},
 	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier, UserBranchesReadOwn},

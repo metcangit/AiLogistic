@@ -40,6 +40,11 @@ func (h *Handler) createVehicleType(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, out, err)
 }
 
+func (h *Handler) listAllVehicles(w http.ResponseWriter, r *http.Request) {
+	list, err := h.service.ListAllVehicles(r.Context())
+	h.respond(w, r, http.StatusOK, list, err)
+}
+
 func (h *Handler) listCarriers(w http.ResponseWriter, r *http.Request) {
 	list, err := h.service.ListCarriers(r.Context())
 	h.respond(w, r, http.StatusOK, list, err)
@@ -87,9 +92,9 @@ func (h *Handler) myVehicles(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, out, err)
 }
 
-func (h *Handler) myDrivers(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) myFieldExecutives(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.AuthUserFromContext(r.Context())
-	out, err := h.service.MyDrivers(r.Context(), user.Code)
+	out, err := h.service.MyFieldExecutives(r.Context(), user.Code)
 	h.respond(w, r, http.StatusOK, out, err)
 }
 

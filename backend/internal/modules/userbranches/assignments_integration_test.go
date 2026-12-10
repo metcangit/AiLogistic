@@ -84,13 +84,6 @@ func TestAssignmentsPostgres(t *testing.T) {
 		}
 	}
 
-	if err := service.AssignCity(ctx, userCode, cityCode); err != nil {
-		t.Fatal(err)
-	}
-	account, err := accounts.GetByCode(ctx, userCode)
-	if err != nil || account.CityCode == nil || *account.CityCode != cityCode || account.UpdatedBy == nil || *account.UpdatedBy != basemodel.SystemUsername {
-		t.Fatal("failed to persist city or acting username")
-	}
 	if a, err := assign(first, false); err != nil || !a.IsDefault || a.CreatedBy == nil || *a.CreatedBy != basemodel.SystemUsername {
 		t.Fatalf("first assignment should be the audited default (error %v)", err)
 	}

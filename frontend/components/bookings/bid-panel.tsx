@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { inr, isBidding, MODE_LABEL, timeLeft, toRate, when } from '@/lib/bookings'
-import { useAccept, useBid, useMyDrivers, useMyVehicles, useResponses, useUpdateRate, useVehicleDetails } from '@/hooks/use-bookings'
+import { useAccept, useBid, useMyFieldExecutives, useMyVehicles, useResponses, useUpdateRate, useVehicleDetails } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -18,7 +18,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const veh = useVehicleDetails()
   const approved = b?.statusCode === 'BB_APPROVED'
   const vehicles = useMyVehicles(approved ? r?.vehicleTypeCode : null)
-  const drivers = useMyDrivers(approved)
+  const drivers = useMyFieldExecutives(approved)
   const [rate, setRate] = useState('')
   const [f, setF] = useState({ vehicleCode: '', driverCode: '', helperDriverCode: '' })
   const [notice, setNotice] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
@@ -32,6 +32,8 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const open = isBidding(r.statusCode)
   const rateValue = toRate(rate)
   const rateOk = rateValue != null
+  // A pending bid has its own, shorter deadline; after accepting, the request's deadline is the one that matters.
+  const respondBy = b.statusCode === 'BB_PENDING' ? (b.expiryDatetime ?? r.expiryDatetime) : r.expiryDatetime
   const done = (text: string) => { setNotice({ tone: 'good', text }); setRate('') }
   const failed = (e: unknown) => setNotice({ tone: 'error', text: problem(e) })
 
@@ -45,7 +47,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         ['Delivery', when(r.deliveryTime)],
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
         ['Bid mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${max} rate updates` : ''}` : '-'],
-        ...(open ? [['Respond by', `${when(r.bidExpiresAt)} · ${timeLeft(r.bidExpiresAt)}`] as [string, string]] : []),
+        ...(open ? [['Respond by', `${when(respondBy)} · ${timeLeft(respondBy)}`] as [string, string]] : []),
         ...(b.rate != null ? [['Your rate', <span key="r" className="font-mono">{inr(b.rate)}{b.rank != null && <span className="font-sans text-muted-foreground"> · rank {b.rank}</span>}</span>] as [string, ReactNode]] : []),
       ]} />
 

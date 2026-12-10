@@ -17,19 +17,31 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"logistics/internal/middleware"
+	"logistics/internal/modules/bidpriorities"
 	"logistics/internal/modules/fleet"
 	"logistics/internal/rbac"
 	"logistics/internal/shared/basemodel"
 	"logistics/internal/shared/codes"
 )
 
+// Default expiry, in minutes, when neither the request nor the configuration says otherwise.
+const (
+	defaultRequestExpiryMin = 60
+	defaultBidExpiryMin     = 15
+	maxExpiryMin            = 7 * 24 * 60
+)
+
 // FleetPort is what the booking flow needs from the fleet module.
 type FleetPort interface {
 	VendorCarrierCode(ctx context.Context, userCode string) (string, error)
-	EligibleCarrierCodes(ctx context.Context, vehicleTypeCode string) ([]string, error)
 	ActiveVehicleType(ctx context.Context, code string) (bool, error)
 	CheckVehicle(ctx context.Context, carrierCode, vehicleCode, vehicleTypeCode string) error
-	CheckDriver(ctx context.Context, carrierCode, driverCode string) error
+	CheckDriver(ctx context.Context, carrierCode, userCode string) error
+}
+
+// AllocationPort picks which vendors get a bid next (see bidpriorities.Service.NextGroup).
+type AllocationPort interface {
+	NextGroup(ctx context.Context, q bidpriorities.Query) (bidpriorities.Group, bool, error)
 }
 
 // BranchPort locks a branch for reading inside the caller's transaction.
@@ -38,19 +50,27 @@ type BranchPort interface {
 }
 
 type Service struct {
-	repo     *Repository
-	fleet    FleetPort
-	branches BranchPort
-	cfg      Config
-	now      func() time.Time
+	repo      *Repository
+	fleet     FleetPort
+	branches  BranchPort
+	allocator AllocationPort
+	cfg       Config
+	now       func() time.Time
 }
 
-func NewService(repo *Repository, fleetPort FleetPort, branches BranchPort, cfg Config) *Service {
+func NewService(repo *Repository, fleetPort FleetPort, branches BranchPort, allocator AllocationPort, cfg Config) *Service {
+	if cfg.RequestExpiryMin == 0 {
+		cfg.RequestExpiryMin = defaultRequestExpiryMin
+	}
+	if cfg.BidExpiryMin == 0 {
+		cfg.BidExpiryMin = defaultBidExpiryMin
+	}
+	cfg.DefaultBidWindowHours = (cfg.RequestExpiryMin + 59) / 60
 	cfg.ApprovalModes = approvalModes
 	if cfg.BidMode == ModeAcceptOnly {
 		cfg.MaxBidResponses = 1
 	}
-	return &Service{repo: repo, fleet: fleetPort, branches: branches, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
+	return &Service{repo: repo, fleet: fleetPort, branches: branches, allocator: allocator, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *Service) Config() Config { return s.cfg }
@@ -92,11 +112,20 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if !slices.Contains(approvalModes, in.ApprovalMode) {
 		fields["approvalMode"] = "must be MANUAL, AUTO_FIRST_ACCEPT or AUTO_LOWEST_RATE"
 	}
-	if in.BidWindowHours == 0 {
-		in.BidWindowHours = s.cfg.DefaultBidWindowHours
+	if in.ExpiryInMin == 0 && in.BidWindowHours > 0 {
+		in.ExpiryInMin = in.BidWindowHours * 60 // legacy input
 	}
-	if in.BidWindowHours < 1 || in.BidWindowHours > 168 {
-		fields["bidWindowHours"] = "must be between 1 and 168"
+	if in.ExpiryInMin == 0 {
+		in.ExpiryInMin = s.cfg.RequestExpiryMin
+	}
+	if in.ExpiryInMin < 1 || in.ExpiryInMin > maxExpiryMin {
+		fields["expiryInMin"] = fmt.Sprintf("must be between 1 and %d", maxExpiryMin)
+	}
+	if in.BidExpiryInMin == 0 {
+		in.BidExpiryInMin = s.cfg.BidExpiryMin
+	}
+	if in.BidExpiryInMin < 1 || in.BidExpiryInMin > maxExpiryMin {
+		fields["bidExpiryInMin"] = fmt.Sprintf("must be between 1 and %d", maxExpiryMin)
 	}
 	if len(in.AdditionalData) > 0 && string(in.AdditionalData) != "null" {
 		var obj map[string]any
@@ -131,30 +160,30 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			}
 			return validation("Some fields need attention.", map[string]any{"vehicleTypeCode": "must be an active vehicle type"})
 		}
-		vendors, err := s.fleet.EligibleCarrierCodes(ctx, in.VehicleTypeCode)
+		group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
+			OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleTypeCode})
 		if err != nil {
 			return err
 		}
-		if len(vendors) == 0 {
-			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier owns an active vehicle of this type, so nobody could bid.")
+		if !ok {
+			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier is set up for this lane and vehicle type with an active vehicle, so nobody could bid.")
 		}
-		mode, maxResp, expires := s.cfg.BidMode, s.cfg.MaxBidResponses, now.Add(time.Duration(in.BidWindowHours)*time.Hour)
+		mode, maxResp, expires := s.cfg.BidMode, s.cfg.MaxBidResponses, now.Add(time.Duration(in.ExpiryInMin)*time.Minute)
 		status := BRPendingBID
 		code, err = s.repo.insertRequest(ctx, request{
 			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: &in.CustomerCode,
 			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
-			BaseRate: in.BaseRate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode, BidExpiresAt: &expires,
+			BaseRate: in.BaseRate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode,
+			ExpiryInMin: &in.ExpiryInMin, ExpiryDatetime: &expires, CurrentPriority: &group.Priority,
 			StatusCode: &status, AdditionalData: in.AdditionalData,
 		}, actor)
 		if err != nil {
 			return err
 		}
-		for _, v := range vendors {
-			if _, err := s.repo.insertBid(ctx, code, v, actor); err != nil {
-				return err
-			}
+		if err := s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf("Request created; priority %d: bids sent to %d vendor%s", group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+			return err
 		}
-		return s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf("Request created and broadcast to %d vendor%s", len(vendors), plural(len(vendors))), "", actor)
+		return s.sendBids(ctx, code, group, in.BidExpiryInMin, expires, actor)
 	})
 	if err != nil {
 		return BookingRequest{}, err
@@ -234,6 +263,9 @@ func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequ
 			if canMoveBid(deref(b.StatusCode), BBCancelled) {
 				b.StatusCode = ptr(BBCancelled)
 				if err := s.repo.saveBid(ctx, b, actor); err != nil {
+					return err
+				}
+				if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBCancelled, "Bid to %s cancelled with the request", actor); err != nil {
 					return err
 				}
 			}
@@ -358,6 +390,9 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 		}
 		if deref(b.StatusCode) != BBPending {
 			return invalidTransition(fmt.Sprintf("Bid %s is %s and cannot be accepted.", b.Code, deref(b.StatusCode)), deref(b.StatusCode))
+		}
+		if b.ExpiryDatetime != nil && !b.ExpiryDatetime.After(s.now()) {
+			return refused(http.StatusConflict, "BID_EXPIRED", "The time to respond to this bid has passed.")
 		}
 		if in.Version != nil && b.Version != nil && *in.Version != *b.Version {
 			return refused(http.StatusConflict, "STALE_VERSION", "This bid changed since you opened it. Reload and try again.")
@@ -601,60 +636,203 @@ func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, acto
 	return rejected, nil
 }
 
-// ---- expiry job ----
+// ---- allocation and expiry ----
 
-// Expire closes bidding on requests whose deadline passed. Each request runs in its own transaction.
+// sendBids creates one pending bid per carrier of the priority group. Each bid stays open for bidMin minutes,
+// but never past the request's own deadline.
+func (s *Service) sendBids(ctx context.Context, requestCode string, group bidpriorities.Group, bidMin int, requestExpires time.Time, actor string) error {
+	expires := s.now().Add(time.Duration(bidMin) * time.Minute)
+	if expires.After(requestExpires) {
+		expires = requestExpires
+	}
+	for _, v := range group.CarrierCodes {
+		code, err := s.repo.insertBid(ctx, requestCode, v, group.Priority, bidMin, expires, actor)
+		if err != nil {
+			return err
+		}
+		if err := s.addBidHistory(ctx, requestCode, code, v, BBPending, fmt.Sprintf("Bid sent to %%s (priority %d)", group.Priority), actor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addBidHistory logs one step of a bid; text holds a %s for the carrier's name.
+func (s *Service) addBidHistory(ctx context.Context, requestCode, bidCode, carrierCode, status, text, actor string) error {
+	return s.repo.addHistory(ctx, requestCode, &bidCode, status, fmt.Sprintf(text, s.repo.carrierName(ctx, carrierCode)), "", actor)
+}
+
+// Expire is the auto-expiry job (the API runs it on a timer, BID_EXPIRY_EVERY). In two passes:
+//  1. Bids past their own expiry become BB_EXPIRED. When that leaves a request still waiting for its first accept
+//     with nobody left to answer at its current priority, the next priority group gets bids; with no group left
+//     the request expires.
+//  2. Requests past their deadline close: pending bids expire, then the request expires, or is auto-approved
+//     (lowest rate) when it asked for that.
+//
+// Each request runs in its own transaction. It returns the codes of the requests it changed.
 func (s *Service) Expire(ctx context.Context) ([]string, error) {
-	actor := basemodel.SystemUsername
-	ctx = basemodel.WithActor(ctx, actor)
+	ctx = basemodel.WithActor(ctx, basemodel.SystemUsername)
 	var processed []string
 	for range 500 {
-		found := false
-		err := s.repo.inTx(ctx, func(ctx context.Context) error {
-			q, ok, err := s.repo.nextDueRequest(ctx, processed)
-			if err != nil || !ok {
-				return err
-			}
-			found = true
-			processed = append(processed, q.Code)
-			bids, err := s.repo.bidsOfRequest(ctx, q.Code, true)
+		code, err := s.expireOne(ctx, s.repo.nextRequestWithDueBid, s.expireDueBids, processed)
+		if err != nil || code == "" {
 			if err != nil {
-				return err
+				return processed, err
 			}
-			accepted := []bid{}
-			for _, b := range bids {
-				switch deref(b.StatusCode) {
-				case BBPending:
-					b.StatusCode = ptr(BBExpired)
-					if err := s.repo.saveBid(ctx, b, actor); err != nil {
-						return err
-					}
-				case BBAccepted:
-					accepted = append(accepted, b)
-				}
-			}
-			switch {
-			case len(accepted) == 0:
-				if err := s.repo.setRequestStatus(ctx, q.Code, BRExpired, actor, nil); err != nil {
-					return err
-				}
-				return s.repo.addHistory(ctx, q.Code, nil, BRExpired, "Bidding closed with no accepted bid; request expired", "", actor)
-			case deref(q.ApprovalMode) == ApprovalAutoLowestRate:
-				sort.SliceStable(accepted, func(i, j int) bool { return intvOr(accepted[i].Rank, 1<<30) < intvOr(accepted[j].Rank, 1<<30) })
-				_, err := s.approveLocked(ctx, q, accepted[0].Code, actor, "approved automatically with the lowest rate when bidding closed")
-				return err
-			default:
-				return s.repo.addHistory(ctx, q.Code, nil, deref(q.StatusCode), "Bidding closed; waiting for the dispatcher to approve", "", actor)
-			}
-		})
-		if err != nil {
-			return processed, err
-		}
-		if !found {
 			break
+		}
+		processed = append(processed, code)
+	}
+	var done []string // pass 2 starts fresh: a request handled in pass 1 may also be past its deadline
+	for range 500 {
+		code, err := s.expireOne(ctx, s.repo.nextDueRequest, s.closeRequest, done)
+		if err != nil || code == "" {
+			if err != nil {
+				return processed, err
+			}
+			break
+		}
+		done = append(done, code)
+		if !slices.Contains(processed, code) {
+			processed = append(processed, code)
 		}
 	}
 	return processed, nil
+}
+
+// expireOne claims the next request with claim, handles it with handle in one transaction, and returns its code.
+func (s *Service) expireOne(ctx context.Context, claim func(context.Context, []string) (request, bool, error),
+	handle func(context.Context, request) error, skip []string) (string, error) {
+	var code string
+	err := s.repo.inTx(ctx, func(ctx context.Context) error {
+		q, ok, err := claim(ctx, skip)
+		if err != nil || !ok {
+			return err
+		}
+		code = q.Code
+		return handle(ctx, q)
+	})
+	return code, err
+}
+
+// expireDueBids closes the pending bids whose own expiry passed and moves the request on if nobody is left.
+func (s *Service) expireDueBids(ctx context.Context, q request) error {
+	actor := basemodel.SystemUsername
+	bids, err := s.repo.bidsOfRequest(ctx, q.Code, true)
+	if err != nil {
+		return err
+	}
+	expired := 0
+	for _, b := range bids {
+		if deref(b.StatusCode) == BBPending && b.ExpiryDatetime != nil && !b.ExpiryDatetime.After(s.now()) {
+			b.StatusCode = ptr(BBExpired)
+			if err := s.repo.saveBid(ctx, b, actor); err != nil {
+				return err
+			}
+			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, "Bid to %s expired without a response", actor); err != nil {
+				return err
+			}
+			expired++
+		}
+	}
+	if expired == 0 {
+		return nil
+	}
+	if err := s.repo.addHistory(ctx, q.Code, nil, deref(q.StatusCode), fmt.Sprintf("%d bid%s at priority %d expired", expired, plural(expired), intvOr(q.CurrentPriority, 1)), "", actor); err != nil {
+		return err
+	}
+	// Only a request still waiting for its first accept moves to the next priority, and only before its own deadline.
+	if deref(q.StatusCode) != BRPendingBID || (q.ExpiryDatetime != nil && !q.ExpiryDatetime.After(s.now())) {
+		return nil
+	}
+	return s.escalate(ctx, q)
+}
+
+// escalate sends the request to the next priority group once every bid of the current one has expired or been
+// rejected. A group may hold several carriers; all of them get a bid at the same time. With no group left the
+// request expires.
+func (s *Service) escalate(ctx context.Context, q request) error {
+	actor := basemodel.SystemUsername
+	bids, err := s.repo.bidsOfRequest(ctx, q.Code, true)
+	if err != nil {
+		return err
+	}
+	current := intvOr(q.CurrentPriority, 1)
+	asked := make([]string, 0, len(bids))
+	bidMin := s.cfg.BidExpiryMin
+	for _, b := range bids {
+		asked = append(asked, deref(b.VendorCode))
+		if intvOr(b.Priority, 1) != current {
+			continue
+		}
+		if st := deref(b.StatusCode); st == BBPending || st == BBAccepted || st == BBApproved || st == BBConfirmed {
+			return nil // someone at this priority can still answer
+		}
+		if b.ExpiryInMin != nil {
+			bidMin = *b.ExpiryInMin
+		}
+	}
+	group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
+		OriginBranchCode: deref(q.OriginBranchCode), DestinationBranchCode: deref(q.DestinationBranchCode),
+		VehicleTypeCode: deref(q.VehicleTypeCode), AfterPriority: current, ExcludeCarriers: asked})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if err := s.repo.setRequestStatus(ctx, q.Code, BRExpired, actor, nil); err != nil {
+			return err
+		}
+		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, fmt.Sprintf("Every vendor up to priority %d expired or declined and no priority is left; request expired", current), "", actor)
+	}
+	expires := s.now().Add(time.Duration(bidMin) * time.Minute)
+	if q.ExpiryDatetime != nil && expires.After(*q.ExpiryDatetime) {
+		expires = *q.ExpiryDatetime
+	}
+	if err := s.repo.setCurrentPriority(ctx, q.Code, group.Priority, actor); err != nil {
+		return err
+	}
+	if err := s.repo.addHistory(ctx, q.Code, nil, BRPendingBID,
+		fmt.Sprintf("Priority %d did not answer; priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+		return err
+	}
+	return s.sendBids(ctx, q.Code, group, bidMin, expires, actor)
+}
+
+// closeRequest ends bidding on a request past its own deadline.
+func (s *Service) closeRequest(ctx context.Context, q request) error {
+	actor := basemodel.SystemUsername
+	bids, err := s.repo.bidsOfRequest(ctx, q.Code, true)
+	if err != nil {
+		return err
+	}
+	accepted := []bid{}
+	for _, b := range bids {
+		switch deref(b.StatusCode) {
+		case BBPending:
+			b.StatusCode = ptr(BBExpired)
+			if err := s.repo.saveBid(ctx, b, actor); err != nil {
+				return err
+			}
+			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, "Bid to %s expired when bidding closed", actor); err != nil {
+				return err
+			}
+		case BBAccepted:
+			accepted = append(accepted, b)
+		}
+	}
+	switch {
+	case len(accepted) == 0:
+		if err := s.repo.setRequestStatus(ctx, q.Code, BRExpired, actor, nil); err != nil {
+			return err
+		}
+		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, "Bidding closed with no accepted bid; request expired", "", actor)
+	case deref(q.ApprovalMode) == ApprovalAutoLowestRate:
+		sort.SliceStable(accepted, func(i, j int) bool { return intvOr(accepted[i].Rank, 1<<30) < intvOr(accepted[j].Rank, 1<<30) })
+		_, err := s.approveLocked(ctx, q, accepted[0].Code, actor, "approved automatically with the lowest rate when bidding closed")
+		return err
+	default:
+		return s.repo.addHistory(ctx, q.Code, nil, deref(q.StatusCode), "Bidding closed; waiting for the dispatcher to approve", "", actor)
+	}
 }
 
 // ---- helpers ----
@@ -697,7 +875,7 @@ func (s *Service) biddingOpen(q request) error {
 	if !isOpenRequest(deref(q.StatusCode)) {
 		return &Error{Status: http.StatusConflict, Code: "REQUEST_CLOSED", Message: "This request is no longer open for bidding.", Details: map[string]any{"current": deref(q.StatusCode)}}
 	}
-	if q.BidExpiresAt != nil && !q.BidExpiresAt.After(s.now()) {
+	if q.ExpiryDatetime != nil && !q.ExpiryDatetime.After(s.now()) {
 		return refused(http.StatusConflict, "BID_EXPIRED", "The bidding deadline has passed.")
 	}
 	return nil

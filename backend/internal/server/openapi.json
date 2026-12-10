@@ -606,54 +606,6 @@
         }
       }
     },
-    "/api/v1/users/{code}/city": {
-      "put": {
-        "tags": [
-          "Assignments"
-        ],
-        "summary": "Assign a city to a user",
-        "operationId": "assignUserCity",
-        "description": "Requires users:update and an active city.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/UserCode"
-          },
-          {
-            "$ref": "#/components/parameters/ActiveBranch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CityAssignmentInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "City assigned."
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
     "/api/v1/users/{code}/branches": {
       "get": {
         "tags": [
@@ -3662,6 +3614,394 @@
           }
         }
       }
+    },
+    "/api/v1/vehicles": {
+      "get": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "List every carrier's vehicles",
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Vehicle"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/carriers/me/field-executives": {
+      "get": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "List my carrier's field executives",
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Driver"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/bid-priorities": {
+      "get": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "List bid priorities",
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BidPriority"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Add a carrier to a lane at a priority",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BidPriorityCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BidPriority"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/bid-priorities/{code}": {
+      "put": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Change a priority or turn it off",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BPR-[0-9]{6,}$",
+              "example": "BPR-000001"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BidPriorityPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BidPriority"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/bid-allocation-criteria": {
+      "get": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "List allocation criteria",
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AllocationCriteria"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/bid-allocation-criteria/{code}": {
+      "put": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Turn an allocation criterion on or off",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BAC-[0-9]{6,}$",
+              "example": "BAC-000001"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocationCriteriaPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AllocationCriteria"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4025,10 +4365,27 @@
               "vendor"
             ]
           },
-          "cityCode": {
+          "userType": {
             "type": "string",
-            "pattern": "^CTY-[0-9]{6,}$",
-            "example": "CTY-000001",
+            "nullable": true,
+            "enum": [
+              "OFFICE_STAFF",
+              "FIELD_EXECUTIVE",
+              "VENDOR",
+              "CUSTOMER",
+              null
+            ]
+          },
+          "branchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001",
+            "nullable": true
+          },
+          "carrierCode": {
+            "type": "string",
+            "pattern": "^CAR-[0-9]{6,}$",
+            "example": "CAR-000001",
             "nullable": true
           }
         },
@@ -4037,8 +4394,7 @@
           "username",
           "email",
           "fullName",
-          "role",
-          "cityCode"
+          "role"
         ]
       },
       "BranchProfile": {
@@ -4198,6 +4554,25 @@
             "example": "CAR-000001",
             "nullable": true,
             "description": "Carrier of a vendor (required) or driver (optional); null for other roles."
+          },
+          "userType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "OFFICE_STAFF",
+              "FIELD_EXECUTIVE",
+              "VENDOR",
+              "CUSTOMER",
+              null
+            ]
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "licenseNumber": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false,
@@ -4254,6 +4629,25 @@
             "example": "CAR-000001",
             "nullable": true,
             "description": "Carrier of a vendor (required) or driver (optional); null for other roles."
+          },
+          "userType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "OFFICE_STAFF",
+              "FIELD_EXECUTIVE",
+              "VENDOR",
+              "CUSTOMER",
+              null
+            ]
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "licenseNumber": {
+            "type": "string",
+            "nullable": true
           }
         },
         "minProperties": 1,
@@ -4295,12 +4689,6 @@
           "is_active": {
             "type": "boolean"
           },
-          "city_code": {
-            "type": "string",
-            "pattern": "^CTY-[0-9]{6,}$",
-            "example": "CTY-000001",
-            "nullable": true
-          },
           "createdBy": {
             "type": "string",
             "nullable": true
@@ -4323,6 +4711,31 @@
             "example": "CAR-000001",
             "nullable": true,
             "description": "Carrier of a vendor (required) or driver (optional); null for other roles."
+          },
+          "userType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "OFFICE_STAFF",
+              "FIELD_EXECUTIVE",
+              "VENDOR",
+              "CUSTOMER",
+              null
+            ]
+          },
+          "branchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "licenseNumber": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -4754,20 +5167,6 @@
           "updatedAt"
         ]
       },
-      "CityAssignmentInput": {
-        "type": "object",
-        "properties": {
-          "cityCode": {
-            "type": "string",
-            "pattern": "^CTY-[0-9]{6,}$",
-            "example": "CTY-000001"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "cityCode"
-        ]
-      },
       "BranchAssignmentInput": {
         "type": "object",
         "properties": {
@@ -5181,6 +5580,26 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "backupEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleTypeCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^VTY-[0-9]{6,}$",
+              "example": "VTY-000001"
+            }
+          },
+          "branchCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^BRN-[0-9]{6,}$",
+              "example": "BRN-000001"
+            }
           }
         },
         "required": [
@@ -5207,6 +5626,26 @@
           "contactEmail": {
             "type": "string",
             "nullable": true
+          },
+          "backupEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleTypeCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^VTY-[0-9]{6,}$",
+              "example": "VTY-000001"
+            }
+          },
+          "branchCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^BRN-[0-9]{6,}$",
+              "example": "BRN-000001"
+            }
           }
         },
         "required": [
@@ -5259,6 +5698,27 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "length": {
+            "type": "number",
+            "nullable": true,
+            "description": "metres"
+          },
+          "breadth": {
+            "type": "number",
+            "nullable": true,
+            "description": "metres"
+          },
+          "capacity": {
+            "type": "number",
+            "nullable": true,
+            "description": "tonnes"
+          },
+          "trailerNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -5280,6 +5740,27 @@
             "type": "string",
             "pattern": "^VTY-[0-9]{6,}$",
             "example": "VTY-000001"
+          },
+          "length": {
+            "type": "number",
+            "nullable": true,
+            "description": "metres"
+          },
+          "breadth": {
+            "type": "number",
+            "nullable": true,
+            "description": "metres"
+          },
+          "capacity": {
+            "type": "number",
+            "nullable": true,
+            "description": "tonnes"
+          },
+          "trailerNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -5334,6 +5815,14 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "licenseNumber": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -5342,45 +5831,7 @@
           "carrierCode",
           "isActive"
         ],
-        "description": "A user account with role driver."
-      },
-      "CarrierUser": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "pattern": "^USR-[0-9]{6,}$",
-            "example": "USR-000001"
-          },
-          "carrierCode": {
-            "type": "string",
-            "pattern": "^CAR-[0-9]{6,}$",
-            "example": "CAR-000001"
-          },
-          "userCode": {
-            "type": "string",
-            "pattern": "^USR-[0-9]{6,}$",
-            "example": "USR-000001"
-          },
-          "username": {
-            "type": "string",
-            "nullable": true
-          },
-          "fullName": {
-            "type": "string",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "code",
-          "carrierCode",
-          "userCode"
-        ],
-        "description": "A vendor account (users.carrier_code) of the carrier."
+        "description": "A field executive: a user with role driver and user_type FIELD_EXECUTIVE."
       },
       "CarrierDetail": {
         "allOf": [
@@ -5396,22 +5847,36 @@
                   "$ref": "#/components/schemas/Vehicle"
                 }
               },
-              "drivers": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Driver"
-                }
-              },
               "users": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/CarrierUser"
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "pattern": "^USR-[0-9]{6,}$",
+                      "example": "USR-000001"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "fullName": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              },
+              "fieldExecutives": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Driver"
                 }
               }
             },
             "required": [
               "vehicles",
-              "drivers",
+              "fieldExecutives",
               "users"
             ]
           }
@@ -5572,6 +6037,21 @@
           "request": {
             "$ref": "#/components/schemas/BookingRequest",
             "description": "Included on GET /booking-bids/{code} and in a vendor list."
+          },
+          "expiryInMin": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1
+          },
+          "expiryDatetime": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "priority": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1
           }
         },
         "required": [
@@ -5742,6 +6222,21 @@
             "items": {
               "$ref": "#/components/schemas/HistoryItem"
             }
+          },
+          "expiryInMin": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1
+          },
+          "expiryDatetime": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "currentPriority": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1
           }
         },
         "required": [
@@ -5805,6 +6300,16 @@
           "additionalData": {
             "type": "object",
             "additionalProperties": true
+          },
+          "expiryInMin": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Minutes the request stays open (default 60)."
+          },
+          "bidExpiryInMin": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Minutes each bid stays open (default 15)."
           }
         },
         "required": [
@@ -5988,6 +6493,12 @@
           },
           "vehicleInfoHours": {
             "type": "integer"
+          },
+          "requestExpiryMin": {
+            "type": "integer"
+          },
+          "bidExpiryMin": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6028,6 +6539,183 @@
           "BR_VEHICLE_INFO_PENDING": 1,
           "BR_CONFIRMED": 1,
           "CLOSED": 1
+        }
+      },
+      "BidPriority": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^BPR-[0-9]{6,}$",
+            "example": "BPR-000001"
+          },
+          "originBranchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001",
+            "nullable": true
+          },
+          "destinationBranchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001",
+            "nullable": true
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "pattern": "^VTY-[0-9]{6,}$",
+            "example": "VTY-000001",
+            "nullable": true
+          },
+          "carrierCode": {
+            "type": "string",
+            "pattern": "^CAR-[0-9]{6,}$",
+            "example": "CAR-000001",
+            "nullable": true
+          },
+          "priority": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        }
+      },
+      "BidPriorityCreate": {
+        "type": "object",
+        "properties": {
+          "originBranchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "destinationBranchCode": {
+            "type": "string",
+            "pattern": "^BRN-[0-9]{6,}$",
+            "example": "BRN-000001"
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "pattern": "^VTY-[0-9]{6,}$",
+            "example": "VTY-000001"
+          },
+          "carrierCode": {
+            "type": "string",
+            "pattern": "^CAR-[0-9]{6,}$",
+            "example": "CAR-000001"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "originBranchCode",
+          "destinationBranchCode",
+          "vehicleTypeCode",
+          "carrierCode",
+          "priority"
+        ]
+      },
+      "BidPriorityPatch": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true
+          }
+        }
+      },
+      "AllocationCriteria": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^BAC-[0-9]{6,}$",
+            "example": "BAC-000001"
+          },
+          "criteriaType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "LANE_MATCH",
+              "PRIORITY_ORDER",
+              null
+            ]
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "sequence": {
+            "type": "integer",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        }
+      },
+      "AllocationCriteriaPatch": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true
+          }
         }
       }
     }
