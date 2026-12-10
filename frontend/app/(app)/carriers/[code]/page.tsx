@@ -100,7 +100,8 @@ export default function CarrierPage() {
           </div>
         )}
       </CardContent></Card>
-      <div className="grid gap-6 lg:grid-cols-3">
+      {/* Three cards side by side only from 1280px; next to the sidebar at 1024px each would be ~230px wide. */}
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Vehicles</h2>
           <ul className="grid gap-2 text-sm">
@@ -116,7 +117,7 @@ export default function CarrierPage() {
               </li>
             ) : (
               <li key={v.code} className="flex items-start justify-between gap-2">
-                <span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleTypeCode)}{v.length != null && v.breadth != null && ` · ${v.length} × ${v.breadth} m`}{v.capacity != null && ` · ${v.capacity} t`}</span>{!!v.trailerNumbers?.length && <span className="block text-xs text-muted-foreground">Trailers {v.trailerNumbers.join(', ')}</span>}</span>
+                <span><span className="whitespace-nowrap font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleTypeCode)}{v.length != null && v.breadth != null && ` · ${v.length} × ${v.breadth} m`}{v.capacity != null && ` · ${v.capacity} t`}</span>{!!v.trailerNumbers?.length && <span className="block text-xs text-muted-foreground">Trailers {v.trailerNumbers.join(', ')}</span>}</span>
                 <span className="flex flex-col items-end gap-1">
                   <StatusBadge active={v.isActive} />
                   {canEditVehicle && (
