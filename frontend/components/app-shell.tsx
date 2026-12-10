@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Database, LogOut, Menu, X, Truck, Gavel } from 'lucide-react'
+import { Database, LogOut, Menu, X, Truck, Gavel, CalendarRange } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
@@ -13,6 +13,7 @@ import { isMasterPath, MasterTabs, mastersFor } from './masters'
 const NAV = [
   { href: '/bookings', label: 'Bookings', icon: Truck, permission: 'bookings:read' },
   { href: '/my-bids', label: 'My bids', icon: Gavel, permission: 'bids:read_own', unless: 'bookings:read' },
+  { href: '/vehicle-capacity', label: 'Vehicle capacity', icon: CalendarRange, permission: 'capacities:read' },
 ]
 
 export function AppShell({ children }: { children: React.ReactNode }) {
