@@ -43,7 +43,8 @@ export function SidePanel({ title, meta, onClose, children }: { title: ReactNode
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => ref.current?.focus(), [])
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={onClose}>
+    // On wide screens the backdrop starts right of the 240px sidebar, so its links and Sign out still work while a panel is open.
+    <div className="fixed inset-y-0 right-0 left-0 z-40 flex justify-end bg-black/40 lg:left-[240px]" onClick={onClose}>
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal className="h-full w-full max-w-xl overflow-y-auto bg-card shadow-2xl outline-none animate-in slide-in-from-right-6 duration-200" onClick={(e) => e.stopPropagation()}>
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b bg-card px-5 py-4">
           <div className="grid gap-1.5">
