@@ -14,7 +14,7 @@ type BidPriority struct {
 	basemodel.Model
 	OriginBranchCode      *string `json:"originBranchCode"`
 	DestinationBranchCode *string `json:"destinationBranchCode"`
-	VehicleTypeCode       *string `json:"vehicleType"`
+	VehicleTypeCode       *string `json:"vehicleTypeCode"`
 	CarrierCode           *string `json:"carrierCode"`
 	Priority              *int    `json:"priority"`
 	IsActive              *bool   `json:"isActive"`
@@ -33,7 +33,7 @@ type Criteria struct {
 type PriorityInput struct {
 	OriginBranchCode      string `json:"originBranchCode"`
 	DestinationBranchCode string `json:"destinationBranchCode"`
-	VehicleTypeCode       string `json:"vehicleType"`
+	VehicleTypeCode       string `json:"vehicleTypeCode"`
 	CarrierCode           string `json:"carrierCode"`
 	Priority              int    `json:"priority"`
 }

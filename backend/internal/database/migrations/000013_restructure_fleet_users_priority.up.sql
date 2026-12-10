@@ -1,11 +1,12 @@
 BEGIN;
 
 -- ---- users: user_type, home branch instead of city, phone/licence for field executives ----
+-- phone and license_number already exist where 000012 carried drivers over.
 ALTER TABLE users
     ADD COLUMN user_type TEXT,
     ADD COLUMN branch_code TEXT,
-    ADD COLUMN phone TEXT,
-    ADD COLUMN license_number TEXT;
+    ADD COLUMN IF NOT EXISTS phone TEXT,
+    ADD COLUMN IF NOT EXISTS license_number TEXT;
 
 UPDATE users SET user_type = CASE role
     WHEN 'driver' THEN 'FIELD_EXECUTIVE'
@@ -24,29 +25,6 @@ CREATE INDEX users_user_type_idx ON users (user_type);
 
 DROP INDEX IF EXISTS users_city_code_idx;
 ALTER TABLE users DROP COLUMN city_code;
-
--- ---- drivers become field executives (users with user_type FIELD_EXECUTIVE) ----
-CREATE TEMP TABLE driver_map (old_code TEXT PRIMARY KEY, new_code TEXT NOT NULL) ON COMMIT DROP;
-DO $$
-DECLARE
-    d RECORD;
-    created TEXT;
-BEGIN
-    FOR d IN SELECT * FROM drivers ORDER BY code LOOP
-        -- No login yet: an unusable password hash and a reserved .invalid address until an admin sets real ones.
-        INSERT INTO users (email, password_hash, full_name, role, username, is_active, user_type, carrier_code,
-                           phone, license_number, created_by, updated_by)
-        VALUES (lower(d.code) || '@field-executive.invalid', '!', COALESCE(d.name, d.code), 'driver', lower(d.code),
-                COALESCE(d.is_active, true), 'FIELD_EXECUTIVE', d.carrier_code, d.phone, d.license_number, 'system', 'system')
-        RETURNING code INTO created;
-        INSERT INTO driver_map VALUES (d.code, created);
-    END LOOP;
-END;
-$$;
-UPDATE booking_bids b SET driver_code = m.new_code FROM driver_map m WHERE b.driver_code = m.old_code;
-UPDATE booking_bids b SET helper_driver_code = m.new_code FROM driver_map m WHERE b.helper_driver_code = m.old_code;
-DROP TABLE drivers;
-DROP SEQUENCE drivers_code_seq;
 
 -- ---- carriers: backup email, vehicle types and branches served ----
 ALTER TABLE carriers

@@ -149,8 +149,8 @@ func (s *Service) CheckVehicle(ctx context.Context, carrierCode, vehicleCode, ve
 	return nil
 }
 
-// CheckFieldExecutive: the driver or helper is an active field executive of the carrier.
-func (s *Service) CheckFieldExecutive(ctx context.Context, carrierCode, userCode string) error {
+// CheckDriver: the driver or helper is an active field executive of the carrier.
+func (s *Service) CheckDriver(ctx context.Context, carrierCode, userCode string) error {
 	if !codes.Validate(codes.USR, userCode) {
 		return ErrDriverNotEligible
 	}

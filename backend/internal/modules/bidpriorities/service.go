@@ -84,7 +84,7 @@ func (s *Service) CreatePriority(ctx context.Context, in PriorityInput) (BidPrio
 	}
 	for _, c := range []struct{ table, field, code string }{
 		{"branches", "originBranchCode", in.OriginBranchCode}, {"branches", "destinationBranchCode", in.DestinationBranchCode},
-		{"vehicle_types", "vehicleType", in.VehicleTypeCode}, {"carriers", "carrierCode", in.CarrierCode},
+		{"vehicle_types", "vehicleTypeCode", in.VehicleTypeCode}, {"carriers", "carrierCode", in.CarrierCode},
 	} {
 		ok, err := s.repo.activeCount(ctx, c.table, c.code)
 		if err != nil {

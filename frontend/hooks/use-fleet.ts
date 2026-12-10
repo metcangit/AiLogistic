@@ -20,7 +20,7 @@ export interface VendorAccount { code: string; username: string; fullName: strin
 export interface FleetVehicle {
   code: string
   registrationNumber: string | null
-  vehicleType: string | null
+  vehicleTypeCode: string | null
   length: number | null
   breadth: number | null
   capacity: number | null
@@ -33,7 +33,7 @@ export const useVehicles = () => useQuery({ queryKey: ['fleet', 'vehicles'], que
 export const useCarriers = (enabled = true) => useQuery({ queryKey: ['fleet', 'carriers'], queryFn: () => get<Carrier[]>('/carriers'), enabled })
 export const useCarrier = (code: string) => useQuery({ queryKey: ['fleet', 'carrier', code], queryFn: () => get<CarrierDetail>(`/carriers/${code}`) })
 
-export interface VehicleBody { registrationNumber: string; vehicleType: string; length?: number; breadth?: number; capacity?: number; trailerNumbers?: string[] }
+export interface VehicleBody { registrationNumber: string; vehicleTypeCode: string; length?: number; breadth?: number; capacity?: number; trailerNumbers?: string[] }
 
 function useFleetWrite<V, R>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient()

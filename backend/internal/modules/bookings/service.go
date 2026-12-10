@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/shopspring/decimal"
+	"logistics/internal/shared/money"
 	"net/http"
 	"slices"
 	"sort"
@@ -34,7 +36,7 @@ type FleetPort interface {
 	VendorCarrierCode(ctx context.Context, userCode string) (string, error)
 	ActiveVehicleType(ctx context.Context, code string) (bool, error)
 	CheckVehicle(ctx context.Context, carrierCode, vehicleCode, vehicleTypeCode string) error
-	CheckFieldExecutive(ctx context.Context, carrierCode, userCode string) error
+	CheckDriver(ctx context.Context, carrierCode, userCode string) error
 }
 
 // AllocationPort picks which vendors get a bid next (see bidpriorities.Service.NextGroup).
@@ -91,8 +93,8 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if !codes.Validate(codes.USR, in.CustomerCode) {
 		fields["customerCode"] = "choose a customer"
 	}
-	if !codes.Validate(codes.VTY, in.VehicleType) {
-		fields["vehicleType"] = "choose a vehicle type"
+	if !codes.Validate(codes.VTY, in.VehicleTypeCode) {
+		fields["vehicleTypeCode"] = "choose a vehicle type"
 	}
 	now := s.now()
 	if in.AppointmentTime.IsZero() || in.AppointmentTime.Before(now) {
@@ -101,7 +103,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if in.DeliveryTime.IsZero() || !in.DeliveryTime.After(in.AppointmentTime) {
 		fields["deliveryTime"] = "must be after the appointment time"
 	}
-	if in.BaseRate <= 0 || in.BaseRate >= 1e10 {
+	if in.BaseRate == nil || !in.BaseRate.Positive() {
 		fields["baseRate"] = "must be above zero"
 	}
 	if in.ApprovalMode == "" {
@@ -152,26 +154,26 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			}
 			return validation("Some fields need attention.", map[string]any{"customerCode": "must be an active customer account"})
 		}
-		if ok, err := s.fleet.ActiveVehicleType(ctx, in.VehicleType); err != nil || !ok {
+		if ok, err := s.fleet.ActiveVehicleType(ctx, in.VehicleTypeCode); err != nil || !ok {
 			if err != nil {
 				return err
 			}
-			return validation("Some fields need attention.", map[string]any{"vehicleType": "must be an active vehicle type"})
+			return validation("Some fields need attention.", map[string]any{"vehicleTypeCode": "must be an active vehicle type"})
 		}
 		group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
-			OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleType})
+			OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleTypeCode})
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier is set up for this lane and vehicle type with an active vehicle, so nobody could bid.")
 		}
-		rate, mode, maxResp, expires := in.BaseRate, s.cfg.BidMode, s.cfg.MaxBidResponses, now.Add(time.Duration(in.ExpiryInMin)*time.Minute)
+		mode, maxResp, expires := s.cfg.BidMode, s.cfg.MaxBidResponses, now.Add(time.Duration(in.ExpiryInMin)*time.Minute)
 		status := BRPendingBID
 		code, err = s.repo.insertRequest(ctx, request{
 			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: &in.CustomerCode,
-			VehicleTypeCode: &in.VehicleType, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
-			BaseRate: &rate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode,
+			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
+			BaseRate: in.BaseRate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode,
 			ExpiryInMin: &in.ExpiryInMin, ExpiryDatetime: &expires, CurrentPriority: &group.Priority,
 			StatusCode: &status, AdditionalData: in.AdditionalData,
 		}, actor)
@@ -396,7 +398,7 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 		rateMode := deref(q.BidMode) == ModeAcceptWithRate
 		text := fmt.Sprintf("%s accepted", s.repo.carrierName(ctx, carrier))
 		if rateMode {
-			if in.Rate == nil || *in.Rate <= 0 || *in.Rate >= 1e10 {
+			if in.Rate == nil || !in.Rate.Positive() {
 				return refused(http.StatusUnprocessableEntity, "RATE_REQUIRED", "Enter a rate above zero to accept this request.")
 			}
 			if intv(b.ResponseCount) >= maxResponses(q) {
@@ -444,7 +446,7 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 
 // UpdateRate changes the rate of an accepted bid and writes a response row.
 func (s *Service) UpdateRate(ctx context.Context, code string, in RateInput) (BidActionResult, error) {
-	if in.Rate <= 0 || in.Rate >= 1e10 {
+	if in.Rate == nil || !in.Rate.Positive() {
 		return BidActionResult{}, refused(http.StatusUnprocessableEntity, "RATE_REQUIRED", "Enter a rate above zero.")
 	}
 	user, _ := middleware.AuthUserFromContext(ctx)
@@ -472,18 +474,18 @@ func (s *Service) UpdateRate(ctx context.Context, code string, in RateInput) (Bi
 		if intv(b.ResponseCount) >= maxResponses(q) {
 			return refused(http.StatusConflict, "RATE_UPDATE_LIMIT_REACHED", "You have used all rate updates for this bid.")
 		}
-		if err := s.repo.insertResponse(ctx, b.Code, intv(b.ResponseCount)+1, in.Rate, user.Username); err != nil {
+		if err := s.repo.insertResponse(ctx, b.Code, intv(b.ResponseCount)+1, *in.Rate, user.Username); err != nil {
 			return err
 		}
 		now := s.now()
-		b.Rate, b.ResponseCount, b.RespondedAt = &in.Rate, ptr(intv(b.ResponseCount)+1), &now
+		b.Rate, b.ResponseCount, b.RespondedAt = in.Rate, ptr(intv(b.ResponseCount)+1), &now
 		if err := s.repo.saveBid(ctx, b, user.Username); err != nil {
 			return err
 		}
 		if err := s.rerank(ctx, q, b.Code); err != nil {
 			return err
 		}
-		return s.repo.addHistory(ctx, q.Code, &b.Code, BBAccepted, fmt.Sprintf("%s updated rate to %s", s.repo.carrierName(ctx, carrier), inr(in.Rate)), "", user.Username)
+		return s.repo.addHistory(ctx, q.Code, &b.Code, BBAccepted, fmt.Sprintf("%s updated rate to %s", s.repo.carrierName(ctx, carrier), inr(*in.Rate)), "", user.Username)
 	})
 	if err != nil {
 		return BidActionResult{}, err
@@ -499,8 +501,8 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 		return BidActionResult{}, err
 	}
 	helper := ""
-	if in.HelperDriver != nil {
-		helper = strings.TrimSpace(*in.HelperDriver)
+	if in.HelperDriverCode != nil {
+		helper = strings.TrimSpace(*in.HelperDriverCode)
 	}
 	err = s.repo.inTx(ctx, func(ctx context.Context) error {
 		q, b, err := s.lockBidForVendor(ctx, code, carrier)
@@ -510,21 +512,21 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 		if deref(b.StatusCode) != BBApproved || deref(q.StatusCode) != BRVehicleInfoPending {
 			return invalidTransition(fmt.Sprintf("Bid %s is %s, so vehicle details cannot be added.", b.Code, deref(b.StatusCode)), deref(b.StatusCode))
 		}
-		if err := s.fleet.CheckVehicle(ctx, carrier, in.Vehicle, deref(q.VehicleTypeCode)); err != nil {
+		if err := s.fleet.CheckVehicle(ctx, carrier, in.VehicleCode, deref(q.VehicleTypeCode)); err != nil {
 			return fleetError(err, "Choose an active vehicle of your fleet with the requested type.")
 		}
-		if err := s.fleet.CheckFieldExecutive(ctx, carrier, in.Driver); err != nil {
+		if err := s.fleet.CheckDriver(ctx, carrier, in.DriverCode); err != nil {
 			return fleetError(err, "Choose an active driver of your fleet.")
 		}
 		if helper != "" {
-			if helper == in.Driver {
+			if helper == in.DriverCode {
 				return refused(http.StatusUnprocessableEntity, "DRIVER_NOT_ELIGIBLE", "The helper driver must be a different person from the driver.")
 			}
-			if err := s.fleet.CheckFieldExecutive(ctx, carrier, helper); err != nil {
+			if err := s.fleet.CheckDriver(ctx, carrier, helper); err != nil {
 				return fleetError(err, "Choose an active helper driver of your fleet.")
 			}
 		}
-		b.VehicleCode, b.DriverCode, b.StatusCode = &in.Vehicle, &in.Driver, ptr(BBConfirmed)
+		b.VehicleCode, b.DriverCode, b.StatusCode = &in.VehicleCode, &in.DriverCode, ptr(BBConfirmed)
 		b.HelperDriverCode = nil
 		if helper != "" {
 			b.HelperDriverCode = &helper
@@ -879,8 +881,8 @@ func (s *Service) rerank(ctx context.Context, q request, changedBid string) erro
 	}
 	sort.SliceStable(accepted, func(i, j int) bool {
 		a, b := accepted[i], accepted[j]
-		if rateMode && floatv(a.Rate) != floatv(b.Rate) {
-			return floatv(a.Rate) < floatv(b.Rate)
+		if rateMode && !rateOf(a.Rate).Equal(rateOf(b.Rate)) {
+			return rateOf(a.Rate).LessThan(rateOf(b.Rate))
 		}
 		return timev(a.RespondedAt).Before(timev(b.RespondedAt))
 	})
@@ -958,11 +960,11 @@ func intvOr(p *int, fallback int) int {
 	}
 	return *p
 }
-func floatv(p *float64) float64 {
+func rateOf(p *money.Rate) decimal.Decimal {
 	if p == nil {
-		return 0
+		return decimal.Zero
 	}
-	return *p
+	return p.Decimal
 }
 func timev(p *time.Time) time.Time {
 	if p == nil {
@@ -978,9 +980,9 @@ func plural(n int) string {
 }
 
 // inr formats an amount the Indian way: ₹1,23,456 (paise only when present).
-func inr(v float64) string {
-	whole := int64(v)
-	paise := int64((v-float64(whole))*100 + 0.5)
+func inr(v money.Rate) string {
+	cents := v.Decimal.Shift(2).Round(0).IntPart()
+	whole, paise := cents/100, cents%100
 	s := strconv.FormatInt(whole, 10)
 	if len(s) > 3 {
 		head, tail := s[:len(s)-3], s[len(s)-3:]

@@ -64,12 +64,12 @@ export default function CarrierPage() {
           <h2 className="text-sm font-semibold">Vehicles</h2>
           <ul className="grid gap-2 text-sm">
             {c.vehicles.length === 0 && <li className="text-muted-foreground">No vehicles. Without one, this carrier gets no bids.</li>}
-            {c.vehicles.map((v) => <li key={v.code} className="flex items-center justify-between gap-2"><span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleType)}{v.length != null && v.breadth != null && ` · ${v.length} × ${v.breadth} m`}{v.capacity != null && ` · ${v.capacity} t`}</span>{!!v.trailerNumbers?.length && <span className="block text-xs text-muted-foreground">Trailers {v.trailerNumbers.join(', ')}</span>}</span><StatusBadge active={v.isActive} /></li>)}
+            {c.vehicles.map((v) => <li key={v.code} className="flex items-center justify-between gap-2"><span><span className="font-mono">{v.registrationNumber}</span><span className="block text-xs text-muted-foreground">{typeName(v.vehicleTypeCode)}{v.length != null && v.breadth != null && ` · ${v.length} × ${v.breadth} m`}{v.capacity != null && ` · ${v.capacity} t`}</span>{!!v.trailerNumbers?.length && <span className="block text-xs text-muted-foreground">Trailers {v.trailerNumbers.join(', ')}</span>}</span><StatusBadge active={v.isActive} /></li>)}
           </ul>
           {canAddVehicle && (
             <div className="grid gap-2 border-t pt-3">
               <Input placeholder="Registration, e.g. MH 04 KL 2210" aria-label="Registration number" value={veh.registrationNumber} onChange={(e) => setVeh({ ...veh, registrationNumber: e.target.value })} />
-              <select className={selectClass} aria-label="Vehicle type" value={veh.vehicleType} onChange={(e) => setVeh({ ...veh, vehicleType: e.target.value })}>
+              <select className={selectClass} aria-label="Vehicle type" value={veh.vehicleTypeCode} onChange={(e) => setVeh({ ...veh, vehicleTypeCode: e.target.value })}>
                 <option value="">Choose a type</option>{types.data?.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
               </select>
               <div className="grid grid-cols-3 gap-2">
@@ -78,7 +78,7 @@ export default function CarrierPage() {
                 <Input type="number" min="0" step="any" placeholder="Tons" aria-label="Capacity in tonnes" value={veh.capacity} onChange={(e) => setVeh({ ...veh, capacity: e.target.value })} />
               </div>
               <Input placeholder="Trailer numbers, comma separated" aria-label="Trailer numbers" value={veh.trailers} onChange={(e) => setVeh({ ...veh, trailers: e.target.value })} />
-              <Button variant="outline" disabled={!veh.registrationNumber.trim() || !veh.vehicleType || addVehicle.isPending}
+              <Button variant="outline" disabled={!veh.registrationNumber.trim() || !veh.vehicleTypeCode || addVehicle.isPending}
                 onClick={() => addVehicle.mutate(vehicleInput(veh), { onSuccess: () => { setVeh(emptyVehicle); ok('Vehicle added.') }, onError: fail })}>Add vehicle</Button>
             </div>
           )}
@@ -91,7 +91,7 @@ export default function CarrierPage() {
             {c.fieldExecutives.map((d) => <li key={d.code} className="flex items-center justify-between gap-2"><Link href={`/users/${d.code}`} className="hover:text-primary hover:underline">{d.name}{d.phone && <span className="block text-xs text-muted-foreground">{d.phone}</span>}</Link><StatusBadge active={d.isActive} /></li>)}
           </ul>
           {can(user?.role, 'users:create') && (
-            <Button asChild variant="outline"><Link href="/users/new">Add field executive</Link></Button>
+            <Button asChild variant="outline"><Link href={`/users/new?role=driver&carrier=${c.code}`}>Add field executive</Link></Button>
           )}
         </CardContent></Card>
         <Card><CardContent className="grid gap-3">

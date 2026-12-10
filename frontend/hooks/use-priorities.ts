@@ -7,13 +7,13 @@ export interface BidPriority {
   code: string
   originBranchCode: string
   destinationBranchCode: string
-  vehicleType: string
+  vehicleTypeCode: string
   carrierCode: string
   priority: number
   isActive: boolean | null
 }
 export interface AllocationCriteria { code: string; criteriaType: string; name: string | null; description: string | null; sequence: number | null; isActive: boolean | null }
-export type NewPriority = Pick<BidPriority, 'originBranchCode' | 'destinationBranchCode' | 'vehicleType' | 'carrierCode' | 'priority'>
+export type NewPriority = Pick<BidPriority, 'originBranchCode' | 'destinationBranchCode' | 'vehicleTypeCode' | 'carrierCode' | 'priority'>
 
 export const usePriorities = () => useQuery({ queryKey: ['priorities', 'list'], queryFn: () => get<BidPriority[]>('/bid-priorities') })
 export const useCriteria = () => useQuery({ queryKey: ['priorities', 'criteria'], queryFn: () => get<AllocationCriteria[]>('/bid-allocation-criteria') })

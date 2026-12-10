@@ -16,7 +16,7 @@ const (
 	vehicleTypeColumns = "id::text, code, name, description, is_active, created_by, updated_by, created_at, updated_at"
 	carrierColumns     = "id::text, code, name, contact_name, contact_phone, contact_email, backup_email, address_code, vehicle_type_codes, branch_codes, is_active, created_by, updated_by, created_at, updated_at"
 	vehicleColumns     = "id::text, code, registration_number, vehicle_type_code, carrier_code, length::float8, breadth::float8, capacity::float8, trailer_numbers, is_active, created_by, updated_by, created_at, updated_at"
-	executiveColumns   = "id::text, code, username, full_name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
+	executiveColumns   = "id::text, code, username, email, full_name, phone, license_number, carrier_code, is_active, created_by, updated_by, created_at, updated_at"
 )
 
 type Repository struct {
@@ -257,7 +257,7 @@ func scanVehicle(row pgx.Row) (Vehicle, error) {
 
 func scanExecutive(row pgx.Row) (FieldExecutive, error) {
 	var e FieldExecutive
-	err := row.Scan(&e.ID, &e.Code, &e.Username, &e.Name, &e.Phone, &e.LicenseNumber, &e.CarrierCode, &e.IsActive,
+	err := row.Scan(&e.ID, &e.Code, &e.Username, &e.Email, &e.Name, &e.Phone, &e.LicenseNumber, &e.CarrierCode, &e.IsActive,
 		&e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt)
 	return e, wrapScan("field executive", err, &e.Model)
 }

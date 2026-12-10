@@ -41,7 +41,8 @@ export interface Bid {
   vendorCode: string | null
   vendorName: string | null
   statusCode: string | null
-  rate: number | null
+  /** Money is a decimal string with two places, e.g. "40500.00" (CLAUDE.md). */
+  rate: string | null
   rank: number | null
   responseCount: number | null
   isApproved: boolean | null
@@ -51,11 +52,11 @@ export interface Bid {
   expiryInMin: number | null
   expiryDatetime: string | null
   priority: number | null
-  vehicle: string | null
+  vehicleCode: string | null
   vehicleNumber?: string | null
-  driver: string | null
+  driverCode: string | null
   driverName?: string | null
-  helperDriver: string | null
+  helperDriverCode: string | null
   helperDriverName?: string | null
   version: number | null
   request?: BookingRequest
@@ -69,11 +70,11 @@ export interface BookingRequest {
   destinationBranchName: string | null
   customerCode?: string | null
   customerName?: string | null
-  vehicleType: string | null
+  vehicleTypeCode: string | null
   vehicleTypeName: string | null
   appointmentTime: string | null
   deliveryTime: string | null
-  baseRate: number | null
+  baseRate: string | null
   bidMode: BidMode | null
   maxBidResponses: number | null
   approvalMode: ApprovalMode | null
@@ -86,14 +87,14 @@ export interface BookingRequest {
   createdAt: string | null
   bidCount?: number
   acceptedCount?: number
-  bestRate?: number
+  bestRate?: string
   additionalData?: Record<string, unknown>
   bids?: Bid[]
   history?: HistoryItem[]
 }
 
-export interface BidResponse { sequence: number; rate: number | null; rank: number | null; createdAt: string }
-export interface Vehicle { code: string; registrationNumber: string | null; vehicleType: string | null; isActive: boolean | null }
+export interface BidResponse { sequence: number; rate: string | null; rank: number | null; createdAt: string }
+export interface Vehicle { code: string; registrationNumber: string | null; vehicleTypeCode: string | null; isActive: boolean | null }
 export interface FieldExecutive { code: string; name: string | null; phone: string | null; licenseNumber: string | null; isActive: boolean | null }
 
 export interface BidActionResult {
@@ -107,10 +108,10 @@ export interface CreateRequestBody {
   originBranchCode: string
   destinationBranchCode: string
   customerCode: string
-  vehicleType: string
+  vehicleTypeCode: string
   appointmentTime: string
   deliveryTime: string
-  baseRate: number
+  baseRate: string
   approvalMode: ApprovalMode
   expiryInMin: number
   bidExpiryInMin: number
@@ -127,7 +128,22 @@ export const APPROVAL_LABEL: Record<ApprovalMode, string> = {
   AUTO_LOWEST_RATE: 'Auto approve lowest rate',
 }
 
-export const inr = (n?: number | null) => (n == null ? '-' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }))
+/** ₹1,23,456 from a decimal string such as "123456.00"; paise only when not zero. No float maths. */
+export function inr(v?: string | null) {
+  if (v == null || v === '') return '-'
+  const [whole, paise = ''] = v.split('.')
+  const grouped = BigInt(whole || '0').toLocaleString('en-IN')
+  return '₹' + grouped + (paise && Number(paise) !== 0 ? '.' + paise.padEnd(2, '0') : '')
+}
+
+/** What someone typed ("40500", "40500.5") as the API's rate string ("40500.50"), or null if it isn't a rate above zero. */
+export function toRate(input: string): string | null {
+  const t = input.trim()
+  if (!/^\d{1,10}(\.\d{1,2})?$/.test(t)) return null
+  const [whole, paise = ''] = t.split('.')
+  const out = BigInt(whole).toString() + '.' + paise.padEnd(2, '0')
+  return /^0\.00$/.test(out) ? null : out
+}
 
 export const when = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '-'

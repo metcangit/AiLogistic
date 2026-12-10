@@ -14,29 +14,11 @@ ALTER TABLE vehicles DROP COLUMN trailer_numbers, DROP COLUMN capacity, DROP COL
 DROP INDEX IF EXISTS carriers_branch_codes_idx, carriers_vehicle_type_codes_idx;
 ALTER TABLE carriers DROP COLUMN branch_codes, DROP COLUMN vehicle_type_codes, DROP COLUMN backup_email;
 
--- Field executives go back to an empty drivers table; their user rows stay.
-CREATE SEQUENCE drivers_code_seq;
-CREATE TABLE drivers (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code TEXT NOT NULL UNIQUE DEFAULT next_prefixed_code('DRV', 'drivers_code_seq'),
-    name TEXT,
-    phone TEXT,
-    license_number TEXT,
-    carrier_code TEXT,
-    is_active BOOLEAN DEFAULT true,
-    created_by TEXT,
-    updated_by TEXT,
-    created_at TIMESTAMPTZ DEFAULT now(),
-    updated_at TIMESTAMPTZ DEFAULT now(),
-    CONSTRAINT drivers_code_format CHECK (code ~ '^DRV-[0-9]{6,}$')
-);
-CREATE INDEX drivers_carrier_idx ON drivers (carrier_code);
-CREATE TRIGGER drivers_code_immutable BEFORE UPDATE ON drivers FOR EACH ROW EXECUTE FUNCTION reject_code_change();
-
 ALTER TABLE users ADD COLUMN city_code TEXT;
 CREATE INDEX users_city_code_idx ON users (city_code);
 DROP INDEX IF EXISTS users_user_type_idx, users_branch_code_idx;
 ALTER TABLE users DROP CONSTRAINT users_user_type_valid;
-ALTER TABLE users DROP COLUMN license_number, DROP COLUMN phone, DROP COLUMN branch_code, DROP COLUMN user_type;
+-- phone and license_number belong to 000012; its down migration removes them.
+ALTER TABLE users DROP COLUMN branch_code, DROP COLUMN user_type;
 
 COMMIT;

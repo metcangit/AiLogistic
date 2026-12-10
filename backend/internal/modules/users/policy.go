@@ -76,6 +76,9 @@ func (s *Service) mutateUser(ctx context.Context, code string, changes UserChang
 				userType, _ = resolveUserType(nil, role)
 				changes.UserType = &userType
 			}
+			if !canHaveCarrier(role, userType) && !changes.CarrierCode.Present {
+				changes.CarrierCode = CarrierCodePatch{Present: true}
+			}
 		}
 		if (changingRole || changes.UserType != nil) && !canHaveCarrier(role, userType) && !changes.CarrierCode.Present {
 			changes.CarrierCode = CarrierCodePatch{Present: true}

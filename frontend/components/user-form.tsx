@@ -49,6 +49,7 @@ type Values = z.infer<ReturnType<typeof makeSchema>>
 
 export function UserForm({
   user,
+  initial,
   actorRole,
   isSelf,
   submitLabel,
@@ -56,6 +57,8 @@ export function UserForm({
   onCancel,
 }: {
   user?: ManagedUser
+  /** Starting values for a new user, e.g. from "Add driver account" on a carrier page. */
+  initial?: { role?: Role; carrierCode?: string }
   actorRole: Role
   isSelf?: boolean
   submitLabel: string
@@ -69,19 +72,20 @@ export function UserForm({
       full_name: user?.full_name ?? '',
       username: user?.username ?? '',
       email: user?.email ?? '',
-      role: user?.role ?? 'customer',
+      role: user?.role ?? initial?.role ?? 'customer',
       password: '',
       is_active: user?.is_active ?? true,
-      userType: user?.userType ?? userTypeFor(user?.role ?? 'customer'),
-      carrierCode: user?.carrierCode ?? '',
+      userType: user?.userType ?? userTypeFor(user?.role ?? initial?.role ?? 'customer'),
+      carrierCode: user?.carrierCode ?? initial?.carrierCode ?? '',
       phone: user?.phone ?? '',
       licenseNumber: user?.licenseNumber ?? '',
     },
   })
-  const vendor = form.watch('role') === 'vendor'
+  const role = form.watch('role')
+  const vendor = role === 'vendor'
   const executive = form.watch('userType') === 'FIELD_EXECUTIVE'
-  // Vendors need a carrier; a field executive may drive for one.
-  const hasCarrier = vendor || executive
+  // Vendors need a carrier; a driver (field executive) may drive for one.
+  const hasCarrier = vendor || role === 'driver' || executive
   const carriers = useCarriers(hasCarrier)
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
   const roles = ROLES.filter((r) => canAssignRole(actorRole, r) || r === user?.role)
@@ -170,10 +174,11 @@ export function UserForm({
         <Field id="user-phone" label="Phone (optional)" error={errors.phone?.message}>
           <Input type="tel" autoComplete="off" {...form.register('phone')} />
         </Field>
-        {hasCarrier && (
+        {/* Mounted once the carriers are loaded, so a preset carrier shows as selected. */}
+        {hasCarrier && !carriers.isPending && (
           <Field id="user-carrier" label={vendor ? 'Carrier' : 'Carrier (optional)'} hint={vendor ? 'The vendor answers booking bids for this carrier.' : 'The carrier this person drives for.'} error={errors.carrierCode?.message}>
             <select className={selectClass} {...form.register('carrierCode')}>
-              <option value="">Choose a carrier</option>
+              <option value="">{vendor ? 'Choose a carrier' : 'No carrier'}</option>
               {(carriers.data ?? []).filter((c) => c.isActive !== false || c.code === user?.carrierCode).map((c) => (
                 <option key={c.code} value={c.code}>{c.name}</option>
               ))}

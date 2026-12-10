@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
-import { inr, isBidding, MODE_LABEL, timeLeft, when } from '@/lib/bookings'
+import { inr, isBidding, MODE_LABEL, timeLeft, toRate, when } from '@/lib/bookings'
 import { useAccept, useBid, useMyFieldExecutives, useMyVehicles, useResponses, useUpdateRate, useVehicleDetails } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,10 +17,10 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const rateUp = useUpdateRate()
   const veh = useVehicleDetails()
   const approved = b?.statusCode === 'BB_APPROVED'
-  const vehicles = useMyVehicles(approved ? r?.vehicleType : null)
+  const vehicles = useMyVehicles(approved ? r?.vehicleTypeCode : null)
   const drivers = useMyFieldExecutives(approved)
   const [rate, setRate] = useState('')
-  const [f, setF] = useState({ vehicle: '', driver: '', helperDriver: '' })
+  const [f, setF] = useState({ vehicleCode: '', driverCode: '', helperDriverCode: '' })
   const [notice, setNotice] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
 
   if (!b || !r) {
@@ -30,7 +30,8 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const max = r.maxBidResponses ?? 1
   const left = max - (b.responseCount ?? 0)
   const open = isBidding(r.statusCode)
-  const rateOk = Number(rate) > 0
+  const rateValue = toRate(rate)
+  const rateOk = rateValue != null
   // A pending bid has its own, shorter deadline; after accepting, the request's deadline is the one that matters.
   const respondBy = b.statusCode === 'BB_PENDING' ? (b.expiryDatetime ?? r.expiryDatetime) : r.expiryDatetime
   const done = (text: string) => { setNotice({ tone: 'good', text }); setRate('') }
@@ -58,12 +59,12 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
             : `Accepting confirms you can supply this vehicle at the base rate of ${inr(r.baseRate)}.`}</Note>
           {rateMode && (
             <Field id="bid-rate" label="Your rate (INR)" hint={`Base rate ${inr(r.baseRate)}`}>
-              <Input type="number" min="1" inputMode="numeric" value={rate} onChange={(e) => setRate(e.target.value)} />
+              <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
             </Field>
           )}
           <div>
             <Button disabled={accept.isPending || (rateMode && !rateOk)}
-              onClick={() => accept.mutate({ code: b.code, rate: rateMode ? Number(rate) : undefined, version: b.version }, {
+              onClick={() => accept.mutate({ code: b.code, rate: rateMode ? rateValue! : undefined, version: b.version }, {
                 onSuccess: (x) => done(x.autoApproved ? 'Accepted and approved automatically. Add the vehicle and driver below.' : 'Booking accepted. The dispatcher sees your response now.'),
                 onError: failed,
               })}>
@@ -77,10 +78,10 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         <div className="grid gap-3">
           <Note>Accepted at {inr(b.rate)}. You can change your rate {left} more time{left === 1 ? '' : 's'} until the dispatcher approves a bid.</Note>
           <Field id="bid-new-rate" label="New rate (INR)">
-            <Input type="number" min="1" inputMode="numeric" value={rate} onChange={(e) => setRate(e.target.value)} />
+            <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
           </Field>
           <div>
-            <Button disabled={rateUp.isPending || !rateOk} onClick={() => rateUp.mutate({ code: b.code, rate: Number(rate) }, { onSuccess: () => done('Rate updated.'), onError: failed })}>
+            <Button disabled={rateUp.isPending || !rateOk} onClick={() => rateUp.mutate({ code: b.code, rate: rateValue! }, { onSuccess: () => done('Rate updated.'), onError: failed })}>
               {rateUp.isPending && <Loader2 className="animate-spin" />}Update rate
             </Button>
           </div>
@@ -93,28 +94,28 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         <div className="grid gap-3">
           <Note tone="good">Your bid was approved. Add the vehicle and driver to confirm the booking{r.vehicleInfoDueAt ? ` by ${when(r.vehicleInfoDueAt)}` : ''}.</Note>
           <Field id="bid-vehicle" label="Vehicle" hint={`Active ${r.vehicleTypeName} vehicles of your fleet`}>
-            <select className={selectClass} value={f.vehicle} onChange={(e) => setF({ ...f, vehicle: e.target.value })}>
+            <select className={selectClass} value={f.vehicleCode} onChange={(e) => setF({ ...f, vehicleCode: e.target.value })}>
               <option value="">Choose a vehicle</option>
               {vehicles.data?.map((v) => <option key={v.code} value={v.code}>{v.registrationNumber}</option>)}
             </select>
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field id="bid-driver" label="Driver">
-              <select className={selectClass} value={f.driver} onChange={(e) => setF({ ...f, driver: e.target.value, helperDriver: e.target.value === f.helperDriver ? '' : f.helperDriver })}>
+              <select className={selectClass} value={f.driverCode} onChange={(e) => setF({ ...f, driverCode: e.target.value, helperDriverCode: e.target.value === f.helperDriverCode ? '' : f.helperDriverCode })}>
                 <option value="">Choose a driver</option>
                 {drivers.data?.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
               </select>
             </Field>
             <Field id="bid-helper" label="Helper driver (optional)">
-              <select className={selectClass} value={f.helperDriver} onChange={(e) => setF({ ...f, helperDriver: e.target.value })}>
+              <select className={selectClass} value={f.helperDriverCode} onChange={(e) => setF({ ...f, helperDriverCode: e.target.value })}>
                 <option value="">None</option>
-                {drivers.data?.filter((d) => d.code !== f.driver).map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
+                {drivers.data?.filter((d) => d.code !== f.driverCode).map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
               </select>
             </Field>
           </div>
           {vehicles.data?.length === 0 && <Note tone="error">Your fleet has no active {r.vehicleTypeName}. Ask the administrator to add one.</Note>}
           <div>
-            <Button disabled={veh.isPending || !f.vehicle || !f.driver}
+            <Button disabled={veh.isPending || !f.vehicleCode || !f.driverCode}
               onClick={() => veh.mutate({ code: b.code, ...f }, { onSuccess: () => done('Booking confirmed.'), onError: failed })}>
               {veh.isPending && <Loader2 className="animate-spin" />}Confirm booking
             </Button>
@@ -123,7 +124,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       )}
 
       {b.statusCode === 'BB_CONFIRMED' && (
-        <Note tone="good">Booking confirmed with {b.vehicleNumber ?? b.vehicle}, driver {b.driverName ?? b.driver}{b.helperDriverName ? `, helper ${b.helperDriverName}` : ''}.</Note>
+        <Note tone="good">Booking confirmed with {b.vehicleNumber ?? b.vehicleCode}, driver {b.driverName ?? b.driverCode}{b.helperDriverName ? `, helper ${b.helperDriverName}` : ''}.</Note>
       )}
       {['BB_REJECTED', 'BB_EXPIRED', 'BB_CANCELLED'].includes(b.statusCode ?? '') && <Note>This bid is closed. No further action is possible.</Note>}
       {b.statusCode === 'BB_PENDING' && !open && <Note>Bidding on this request has closed.</Note>}

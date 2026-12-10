@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"logistics/internal/modules/statuses"
+	"logistics/internal/shared/money"
 )
 
 // Every pair of statuses: allowed exactly when the contract's transition tables list it.
@@ -47,8 +48,8 @@ func TestTransitionTables(t *testing.T) {
 }
 
 func TestINR(t *testing.T) {
-	for in, want := range map[float64]string{0: "₹0", 999: "₹999", 1000: "₹1,000", 38900: "₹38,900", 123456: "₹1,23,456", 12345678.5: "₹1,23,45,678.50"} {
-		if got := inr(in); got != want {
+	for in, want := range map[string]string{"0": "₹0", "999": "₹999", "1000": "₹1,000", "38900": "₹38,900", "123456": "₹1,23,456", "12345678.5": "₹1,23,45,678.50", "0.07": "₹0.07"} {
+		if got := inr(money.MustRate(in)); got != want {
 			t.Errorf("inr(%v) = %q, want %q", in, got, want)
 		}
 	}

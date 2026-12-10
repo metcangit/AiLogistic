@@ -29,7 +29,7 @@ type Carrier struct {
 type Vehicle struct {
 	basemodel.Model
 	RegistrationNumber *string  `json:"registrationNumber"`
-	VehicleTypeCode    *string  `json:"vehicleType"`
+	VehicleTypeCode    *string  `json:"vehicleTypeCode"`
 	CarrierCode        *string  `json:"carrierCode"`
 	Length             *float64 `json:"length"`
 	Breadth            *float64 `json:"breadth"`
@@ -38,10 +38,11 @@ type Vehicle struct {
 	IsActive           *bool    `json:"isActive"`
 }
 
-// FieldExecutive is a user with user_type FIELD_EXECUTIVE (what used to be a carrier driver).
+// FieldExecutive (a driver) is a user with user_type FIELD_EXECUTIVE; carrierCode says which carrier it drives for.
 type FieldExecutive struct {
 	basemodel.Model
 	Username      string  `json:"username"`
+	Email         string  `json:"email"`
 	Name          *string `json:"name"`
 	Phone         *string `json:"phone"`
 	LicenseNumber *string `json:"licenseNumber"`
@@ -80,7 +81,7 @@ type CarrierInput struct {
 
 type VehicleInput struct {
 	RegistrationNumber string   `json:"registrationNumber"`
-	VehicleTypeCode    string   `json:"vehicleType"`
+	VehicleTypeCode    string   `json:"vehicleTypeCode"`
 	Length             *float64 `json:"length"`
 	Breadth            *float64 `json:"breadth"`
 	Capacity           *float64 `json:"capacity"`

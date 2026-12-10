@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"logistics/internal/shared/money"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -197,15 +199,14 @@ func seed(ctx context.Context) error {
 			}
 			vehicle[v[0]] = vc
 		}
+		// Drivers are user accounts with role driver and the carrier they drive for (CLAUDE.md).
 		for _, d := range c.drivers {
-			login := strings.ToLower(strings.ReplaceAll(d, " ", "."))
-			dc, err := findOrInsert(sys, pool, "SELECT code FROM users WHERE user_type = 'FIELD_EXECUTIVE' AND lower(full_name) = lower($1) AND carrier_code = $2", []any{d, code},
-				`INSERT INTO users (email, password_hash, full_name, role, user_type, username, is_active, carrier_code, created_by, updated_by)
-				 VALUES ($1, '!', $2, 'driver', 'FIELD_EXECUTIVE', $1, true, $3, 'system', 'system') RETURNING code`, []any{login + "@field.demo.ailogistic.in", d, code})
+			login := strings.ReplaceAll(strings.ToLower(d), " ", ".")
+			u, err := account(login+"@demo.ailogistic.in", login, d, rbac.RoleDriver, &code)
 			if err != nil {
 				return fmt.Errorf("seed driver %s: %w", d, err)
 			}
-			driver[d] = dc
+			driver[d] = u.Code
 		}
 		// A vendor account is created with its carrier (CLAUDE.md: vendors need an active carrier_code).
 		u, err := account(c.login+"@demo.ailogistic.in", c.login, c.name, rbac.RoleVendor, &code)
@@ -251,11 +252,12 @@ func seed(ctx context.Context) error {
 
 	disp := as(dispatcher)
 	now := time.Now().UTC()
+	rupees := func(v float64) *money.Rate { r := money.MustRate(strconv.FormatFloat(v, 'f', 2, 64)); return &r }
 	create := func(from, to, vt, cust string, rate float64, inHours, window int, mode string) (bookings.BookingRequest, error) {
 		return svc.CreateRequest(disp, bookings.CreateRequestInput{
-			OriginBranchCode: branch[from], DestinationBranchCode: branch[to], CustomerCode: customer[cust], VehicleType: vtype[vt],
+			OriginBranchCode: branch[from], DestinationBranchCode: branch[to], CustomerCode: customer[cust], VehicleTypeCode: vtype[vt],
 			AppointmentTime: now.Add(time.Duration(inHours) * time.Hour), DeliveryTime: now.Add(time.Duration(inHours+10) * time.Hour),
-			BaseRate: rate, ApprovalMode: mode, BidWindowHours: window,
+			BaseRate: rupees(rate), ApprovalMode: mode, BidWindowHours: window,
 		})
 	}
 	bidOf := func(r bookings.BookingRequest, carrierName string) string {
@@ -269,7 +271,7 @@ func seed(ctx context.Context) error {
 	accept := func(r bookings.BookingRequest, carrierName string, rate float64) error {
 		in := bookings.StatusInput{Status: "ACCEPTED"}
 		if bid.BidMode == bookings.ModeAcceptWithRate {
-			in.Rate = &rate
+			in.Rate = rupees(rate)
 		}
 		_, err := svc.Accept(as(vendor[carrierName]), bidOf(r, carrierName), in)
 		return err
@@ -309,7 +311,7 @@ func seed(ctx context.Context) error {
 		return step(err, "approve")
 	}
 	if _, err := svc.SubmitVehicleDetails(as(vendor["BlueAxle Transport"]), bidOf(r, "BlueAxle Transport"),
-		bookings.VehicleDetailsInput{Vehicle: vehicle["KA 01 AF 5520"], Driver: driver["Arun Kumar"], HelperDriver: ptr(driver["Prakash Gowda"])}); err != nil {
+		bookings.VehicleDetailsInput{VehicleCode: vehicle["KA 01 AF 5520"], DriverCode: driver["Arun Kumar"], HelperDriverCode: ptr(driver["Prakash Gowda"])}); err != nil {
 		return step(err, "vehicle details")
 	}
 	// Vehicle info pending.

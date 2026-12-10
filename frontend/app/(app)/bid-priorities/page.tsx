@@ -14,7 +14,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
 
-const empty = { originBranchCode: '', destinationBranchCode: '', vehicleType: '', carrierCode: '', priority: '1' }
+const empty = { originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', carrierCode: '', priority: '1' }
 
 export default function BidPrioritiesPage() {
   const { user } = useAuth()
@@ -37,10 +37,10 @@ export default function BidPrioritiesPage() {
   // The API sorts by lane then priority, so grouping keeps that order.
   const lanes = new Map<string, BidPriority[]>()
   for (const p of priorities.data ?? []) {
-    const key = `${p.originBranchCode}|${p.destinationBranchCode}|${p.vehicleType}`
+    const key = `${p.originBranchCode}|${p.destinationBranchCode}|${p.vehicleTypeCode}`
     lanes.set(key, [...(lanes.get(key) ?? []), p])
   }
-  const complete = form.originBranchCode && form.destinationBranchCode && form.vehicleType && form.carrierCode && Number(form.priority) >= 1
+  const complete = form.originBranchCode && form.destinationBranchCode && form.vehicleTypeCode && form.carrierCode && Number(form.priority) >= 1
   const select = (field: keyof typeof empty, label: string, list: { code: string; name?: string | null }[] | undefined) => (
     <select className={selectClass} aria-label={label} value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })}>
       <option value="">{label}</option>
@@ -59,7 +59,7 @@ export default function BidPrioritiesPage() {
           ) : (
             [...lanes].map(([key, rows]) => (
               <Card key={key}><CardContent className="grid gap-2">
-                <h2 className="text-sm font-semibold">{name(branches.data, rows[0].originBranchCode)} → {name(branches.data, rows[0].destinationBranchCode)}<span className="ml-2 font-normal text-muted-foreground">{name(types.data, rows[0].vehicleType)}</span></h2>
+                <h2 className="text-sm font-semibold">{name(branches.data, rows[0].originBranchCode)} → {name(branches.data, rows[0].destinationBranchCode)}<span className="ml-2 font-normal text-muted-foreground">{name(types.data, rows[0].vehicleTypeCode)}</span></h2>
                 <ul className="divide-y">
                   {rows.map((p) => (
                     <li key={p.code} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -88,7 +88,7 @@ export default function BidPrioritiesPage() {
               <h2 className="text-sm font-semibold">Add priority</h2>
               {select('originBranchCode', 'Origin branch', branches.data)}
               {select('destinationBranchCode', 'Destination branch', branches.data)}
-              {select('vehicleType', 'Vehicle type', types.data)}
+              {select('vehicleTypeCode', 'Vehicle type', types.data)}
               {select('carrierCode', 'Carrier', carriers.data)}
               <Input type="number" min="1" max="99" aria-label="Priority" placeholder="Priority" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} />
               <Button disabled={!complete || add.isPending}

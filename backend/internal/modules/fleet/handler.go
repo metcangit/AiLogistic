@@ -88,7 +88,7 @@ func (h *Handler) myCarrier(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) myVehicles(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.AuthUserFromContext(r.Context())
-	out, err := h.service.MyVehicles(r.Context(), user.Code, r.URL.Query().Get("vehicleType"))
+	out, err := h.service.MyVehicles(r.Context(), user.Code, r.URL.Query().Get("vehicleTypeCode"))
 	h.respond(w, r, http.StatusOK, out, err)
 }
 

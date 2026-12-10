@@ -37,10 +37,10 @@ export default function VehiclesPage() {
   const carrierName = (code: string | null) => carriers.data?.find((c) => c.code === code)?.name ?? code ?? '—'
   const q = query.trim().toLowerCase()
   const rows = (vehicles.data ?? []).filter(
-    (v) => matchesStatus(v.isActive, status) && [v.registrationNumber, typeName(v.vehicleType), carrierName(v.carrierCode)].join(' ').toLowerCase().includes(q),
+    (v) => matchesStatus(v.isActive, status) && [v.registrationNumber, typeName(v.vehicleTypeCode), carrierName(v.carrierCode)].join(' ').toLowerCase().includes(q),
   )
   const set = (patch: Partial<typeof emptyForm>) => setForm({ ...form, ...patch })
-  const ready = form.carrierCode && form.vehicleType && form.registrationNumber.trim()
+  const ready = form.carrierCode && form.vehicleTypeCode && form.registrationNumber.trim()
 
   const save = (e: React.FormEvent) => {
     e.preventDefault()
@@ -72,7 +72,7 @@ export default function VehiclesPage() {
               </select>
             </Field>
             <Field id="type" label="Vehicle type">
-              <select className={selectClass} value={form.vehicleType} onChange={(e) => set({ vehicleType: e.target.value })}>
+              <select className={selectClass} value={form.vehicleTypeCode} onChange={(e) => set({ vehicleTypeCode: e.target.value })}>
                 <option value="">Choose a type</option>{types.data?.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
               </select>
             </Field>
@@ -95,7 +95,7 @@ export default function VehiclesPage() {
             {rows.length === 0 && <EmptyRow cols={5}>{vehicles.data.length === 0 ? 'No vehicles yet.' : 'No vehicle matches.'}</EmptyRow>}
             {rows.map((v) => (
               <tr key={v.code} className="hover:bg-muted/40">
-                <td className="px-4 py-3"><span className="font-mono">{v.registrationNumber}</span><div className="text-xs text-muted-foreground">{typeName(v.vehicleType)}</div></td>
+                <td className="px-4 py-3"><span className="font-mono">{v.registrationNumber}</span><div className="text-xs text-muted-foreground">{typeName(v.vehicleTypeCode)}</div></td>
                 <td className="px-4 py-3">{v.carrierCode ? <Link href={`/carriers/${v.carrierCode}`} className="hover:text-primary hover:underline">{carrierName(v.carrierCode)}</Link> : '—'}</td>
                 <td className="hidden px-4 py-3 md:table-cell">{v.length != null && v.breadth != null ? `${v.length} × ${v.breadth} m` : '—'}{!!v.trailerNumbers?.length && <div className="text-xs text-muted-foreground">Trailers {v.trailerNumbers.join(', ')}</div>}</td>
                 <td className="hidden px-4 py-3 sm:table-cell">{v.capacity != null ? `${v.capacity} t` : '—'}</td>

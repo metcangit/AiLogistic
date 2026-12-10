@@ -52,12 +52,14 @@ After sign-in, dispatchers and admins land on Bookings, vendors on My bids.
 | Branches on a user page | `GET/POST /users/{code}/branches`, `PUT …/branches/default`, `DELETE …/branches/{branchCode}` | `users:update` + `userbranches:update`; managers only for users sharing a branch with them |
 | `/bookings` | `GET /booking-requests`, `/summary`, `/{code}`; `POST /booking-requests`, `/{code}/cancel`; `POST /booking-bids/{code}/approve`; `POST /internal/jobs/expire` | `bookings:read` (admin, manager, dispatcher); create, approve, cancel and the expiry button need their own permissions |
 | `/my-bids` | `GET /booking-bids`, `/{code}`, `/{code}/responses`; `PATCH /{code}/status`, `/{code}/rate`; `PUT /{code}/vehicle-details` | `bids:read_own`, `bids:respond_own` (vendor) |
-| `/carriers`, `/carriers/[code]` | `GET/POST /carriers`, `POST /carriers/{code}/vehicles`, `/drivers`, `PUT /carriers/{code}/users/{userCode}` (moves a vendor to this carrier), `POST /vehicle-types` | `carriers:read` to view; `carriers:*`, `vehicles:*`, `vehicle_types:*` (admin, manager) to change |
+| `/carriers`, `/carriers/[code]` | `GET/POST /carriers`, `POST /carriers/{code}/vehicles`, `PUT /carriers/{code}/users/{userCode}` (moves a vendor to this carrier); drivers are user accounts added on `/users/new`, `POST /vehicle-types` | `carriers:read` to view; `carriers:*`, `vehicles:*`, `vehicle_types:*` (admin, manager) to change |
 | `/account` | `GET /auth/me`, `POST /auth/logout`, `POST /auth/logout-all` | everyone signed in |
 
 Edits send only the fields you changed. Clearing a text field sends `null`, which the API treats as "clear this value".
 
 ## Limits from the API
+
+- Rates are decimal strings ("42000.00"); `lib/bookings.ts` formats them with `inr()` and turns typed amounts into that form with `toRate()`, without floating-point maths.
 
 - Booking screens refresh every 10 seconds; there is no live push.
 - Every write sends an `Idempotency-Key`, so a retried request is not applied twice.

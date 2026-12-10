@@ -41,8 +41,8 @@ export const useBid = (code?: string | null) =>
   useQuery({ queryKey: ['bids', 'one', code], enabled: !!code, queryFn: () => get<Bid>(`/booking-bids/${code}`), refetchInterval: POLL })
 export const useResponses = (code?: string | null) =>
   useQuery({ queryKey: ['bids', 'responses', code], enabled: !!code, queryFn: () => get<BidResponse[]>(`/booking-bids/${code}/responses`) })
-export const useMyVehicles = (vehicleType?: string | null) =>
-  useQuery({ queryKey: ['fleet', 'my-vehicles', vehicleType], enabled: !!vehicleType, queryFn: () => get<Vehicle[]>(`/carriers/me/vehicles?vehicleType=${vehicleType}`) })
+export const useMyVehicles = (vehicleTypeCode?: string | null) =>
+  useQuery({ queryKey: ['fleet', 'my-vehicles', vehicleTypeCode], enabled: !!vehicleTypeCode, queryFn: () => get<Vehicle[]>(`/carriers/me/vehicles?vehicleTypeCode=${vehicleTypeCode}`) })
 export const useMyFieldExecutives = (enabled: boolean) =>
   useQuery({ queryKey: ['fleet', 'my-field-executives'], enabled, queryFn: () => get<FieldExecutive[]>('/carriers/me/field-executives') })
 
@@ -62,10 +62,12 @@ export const useCreateRequest = () => useWrite((b: CreateRequestBody) => post<Bo
 export const useCancelRequest = () => useWrite((v: { code: string; remarks?: string }) => post<BookingRequest>(`/booking-requests/${v.code}/cancel`, { remarks: v.remarks ?? '' }))
 export const useApprove = () => useWrite((v: { code: string; remarks?: string }) => post<BidActionResult>(`/booking-bids/${v.code}/approve`, { remarks: v.remarks ?? '' }))
 export const useAccept = () =>
-  useWrite((v: { code: string; rate?: number; version?: number | null }) =>
+  useWrite((v: { code: string; rate?: string; version?: number | null }) =>
     patch<BidActionResult>(`/booking-bids/${v.code}/status`, { status: 'ACCEPTED', ...(v.rate != null ? { rate: v.rate } : {}), ...(v.version != null ? { version: v.version } : {}) }))
-export const useUpdateRate = () => useWrite((v: { code: string; rate: number }) => patch<BidActionResult>(`/booking-bids/${v.code}/rate`, { rate: v.rate }))
+export const useUpdateRate = () => useWrite((v: { code: string; rate: string }) => patch<BidActionResult>(`/booking-bids/${v.code}/rate`, { rate: v.rate }))
 export const useVehicleDetails = () =>
-  useWrite((v: { code: string; vehicle: string; driver: string; helperDriver?: string }) =>
-    put<BidActionResult>(`/booking-bids/${v.code}/vehicle-details`, { vehicle: v.vehicle, driver: v.driver, ...(v.helperDriver ? { helperDriver: v.helperDriver } : {}) }))
+  useWrite((v: { code: string; vehicleCode: string; driverCode: string; helperDriverCode?: string }) =>
+    put<BidActionResult>(`/booking-bids/${v.code}/vehicle-details`, {
+      vehicleCode: v.vehicleCode, driverCode: v.driverCode, ...(v.helperDriverCode ? { helperDriverCode: v.helperDriverCode } : {}),
+    }))
 export const useRunExpiry = () => useWrite(() => post<{ processed: string[] }>('/internal/jobs/expire', {}))

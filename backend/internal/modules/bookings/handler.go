@@ -60,7 +60,7 @@ func (h *Handler) listRequests(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	size, _ := strconv.Atoi(q.Get("pageSize"))
 	list, meta, err := h.service.ListRequests(r.Context(), ListFilter{
-		Status: q.Get("status"), StatusGroup: q.Get("statusGroup"), VehicleType: q.Get("vehicleType"), Q: q.Get("q"), Page: page, PageSize: size,
+		Status: q.Get("status"), StatusGroup: q.Get("statusGroup"), VehicleTypeCode: q.Get("vehicleTypeCode"), Q: q.Get("q"), Page: page, PageSize: size,
 	})
 	if err != nil {
 		h.respond(w, r, 0, nil, err)

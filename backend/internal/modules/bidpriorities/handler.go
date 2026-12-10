@@ -28,7 +28,7 @@ func (h *Handler) listPriorities(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	out, err := h.service.ListPriorities(r.Context(), PriorityFilter{
 		OriginBranchCode: q.Get("originBranchCode"), DestinationBranchCode: q.Get("destinationBranchCode"),
-		VehicleTypeCode: q.Get("vehicleType"), CarrierCode: q.Get("carrierCode")})
+		VehicleTypeCode: q.Get("vehicleTypeCode"), CarrierCode: q.Get("carrierCode")})
 	h.respond(w, r, http.StatusOK, out, err)
 }
 
