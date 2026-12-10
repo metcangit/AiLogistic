@@ -65,6 +65,11 @@ export interface Bid {
 
 export interface BookingRequest {
   code: string
+  bookingTypeCode?: string | null
+  bookingTypeName?: string | null
+  bidExpiryInMin?: number | null
+  vehicleDetailsRequired?: boolean | null
+  vehicleDetailsDueHours?: number | null
   originBranchCode: string | null
   originBranchName: string | null
   destinationBranchCode: string | null
@@ -106,6 +111,7 @@ export interface BidActionResult {
 }
 
 export interface CreateRequestBody {
+  bookingTypeCode?: string
   originBranchCode: string
   destinationBranchCode: string
   customerCode: string
@@ -113,9 +119,9 @@ export interface CreateRequestBody {
   appointmentTime: string
   deliveryTime: string
   baseRate: string
-  approvalMode: ApprovalMode
-  expiryInMin: number
-  bidExpiryInMin: number
+  approvalMode?: ApprovalMode
+  expiryInMin?: number
+  bidExpiryInMin?: number
 }
 
 export const CLOSED_REQUEST = ['BR_REJECTED', 'BR_EXPIRED', 'BR_CANCELLED']

@@ -4717,6 +4717,454 @@
           }
         }
       }
+    },
+    "/api/v1/booking-config-fields": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "List booking setting definitions",
+        "operationId": "listBookingConfigFields",
+        "description": "Requires booking_types:read.",
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BookingConfigField"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Create a custom booking setting",
+        "operationId": "createBookingConfigField",
+        "description": "Requires booking_types:manage.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BookingConfigField"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/booking-config-fields/{code}": {
+      "parameters": [
+        {
+          "name": "code",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^BCF-[0-9]{6,}$"
+          }
+        }
+      ],
+      "put": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Rename a custom booking setting",
+        "operationId": "updateBookingConfigField",
+        "description": "Requires booking_types:manage.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BookingConfigField"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Delete an unused custom booking setting",
+        "operationId": "deleteBookingConfigField",
+        "description": "Requires booking_types:manage. Settings saved in any booking config must be removed from those configs first.",
+        "responses": {
+          "204": {
+            "description": "Setting deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/booking-types": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "List booking configs",
+        "operationId": "listBookingTypes",
+        "description": "Requires booking_types:read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Set to true to list only active booking types. Non-admins always see only active types."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BookingType"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Create a booking config",
+        "operationId": "createBookingType",
+        "description": "Requires booking_types:manage.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingTypeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BookingType"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/booking-types/{code}": {
+      "put": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Update a booking config",
+        "operationId": "updateBookingType",
+        "description": "Requires booking_types:manage. Updates apply to future bookings.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BTY-[0-9]{6,}$",
+              "example": "BTY-000001"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingTypeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BookingType"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6653,6 +7101,13 @@
             "type": "string",
             "nullable": true
           },
+          "vendorNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Vendors invited when the booking was created."
+          },
           "at": {
             "type": "string",
             "format": "date-time"
@@ -6976,6 +7431,28 @@
             "type": "integer",
             "nullable": true,
             "minimum": 1
+          },
+          "bookingTypeCode": {
+            "type": "string",
+            "pattern": "^BTY-[0-9]{6,}$",
+            "example": "BTY-000001",
+            "nullable": true
+          },
+          "bookingTypeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "bidExpiryInMin": {
+            "type": "integer",
+            "nullable": true
+          },
+          "vehicleDetailsRequired": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "vehicleDetailsDueHours": {
+            "type": "integer",
+            "nullable": true
           }
         },
         "required": [
@@ -7049,6 +7526,12 @@
             "type": "integer",
             "minimum": 1,
             "description": "Minutes each bid stays open (default 15)."
+          },
+          "bookingTypeCode": {
+            "type": "string",
+            "pattern": "^BTY-[0-9]{6,}$",
+            "example": "BTY-000001",
+            "description": "Optional active booking config. It controls whether vendors can submit their own rates."
           }
         },
         "required": [
@@ -7706,6 +8189,128 @@
             "description": "The request version the editor read."
           }
         }
+      },
+      "BookingConfigField": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^BCF-[0-9]{6,}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "settingKey": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "allowVendorBidding",
+              "isActive",
+              null
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "settingKey"
+        ]
+      },
+      "BookingTypeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "allowVendorBidding": {
+            "type": "boolean",
+            "description": "When false, vendors can only accept or decline the base-rate offer."
+          },
+          "customSettings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Custom Yes/No values keyed by BCF code. Omit to preserve saved values, or use an empty object to clear them."
+          }
+        },
+        "required": [
+          "name",
+          "allowVendorBidding"
+        ]
+      },
+      "BookingType": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^BTY-[0-9]{6,}$",
+            "example": "BTY-000001"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "allowVendorBidding": {
+            "type": "boolean",
+            "description": "When false, vendors can only accept or decline the base-rate offer."
+          },
+          "customSettings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Custom Yes/No values keyed by BCF code."
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "isActive",
+          "allowVendorBidding"
+        ]
       }
     }
   }

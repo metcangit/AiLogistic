@@ -7,27 +7,17 @@ import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { APPROVAL_LABEL, inr, isBidding, localInput, MODE_LABEL, timeLeft, toRate, when, type ApprovalMode, type BookingRequest } from '@/lib/bookings'
 import { ApiError } from '@/lib/api'
-import { useBidConfig, useCancelRequest, useRebroadcast, useRequest, useRunExpiry, useUpdateRequest } from '@/hooks/use-bookings'
+import { useBidConfig, useCancelRequest, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
 import { BidTable } from './bid-table'
 import { Facts, Note, problem, SectionLabel, selectClass, SidePanel, StatusPill } from './parts'
 
-// The job does two things: bids past their own time expire (and the request moves to the next priority,
-// or expires when none is left), and requests past their deadline close. Its answer lists every request it
-// changed, so the message says "updated", not "closed".
-const expiryText = (n: number) =>
-  n === 0 ? 'Expiry job ran. Nothing was due.'
-    : n === 1 ? 'Expiry job updated 1 request: expired offers moved it to the next priority, or it closed.'
-    : `Expiry job updated ${n} requests: expired offers moved them to the next priority, or they closed.`
-
 export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose: () => void; onCopy?: (code: string) => void }) {
   const { user } = useAuth()
   const { data: r, error } = useRequest(code)
   const cancel = useCancelRequest()
-  const rebroadcast = useRebroadcast()
-  const expiry = useRunExpiry()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [remarks, setRemarks] = useState('')
   const [editing, setEditing] = useState(false)
@@ -39,8 +29,6 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
   const rateMode = r.bidMode === 'ACCEPT_WITH_RATE'
   const canCancel = ['BR_PENDING_BID', 'BR_PENDING_APPROVAL', 'BR_VEHICLE_INFO_PENDING'].includes(r.statusCode ?? '') && can(user?.role, 'bookings:cancel')
   const bidding = isBidding(r.statusCode)
-  const canRebroadcast = bidding && can(user?.role, 'bookings:rebroadcast')
-  const canRunExpiry = bidding && can(user?.role, 'bookings:run_jobs')
   // Terms can change only while nobody has accepted: once a carrier says yes, they said yes to these terms.
   const canEdit = r.statusCode === 'BR_PENDING_BID' && can(user?.role, 'bookings:update') && !!r.expiryDatetime && new Date(r.expiryDatetime).getTime() > Date.now()
   const canCopy = !!onCopy && can(user?.role, 'bookings:create')
@@ -63,6 +51,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
         </div>
       )}
       <Facts items={[
+        ...(r.bookingTypeName ? [['Booking config', r.bookingTypeName] as [string, string]] : []),
         ['Route', `${r.originBranchName} → ${r.destinationBranchName}`],
         ['Vehicle type', r.vehicleTypeName],
         ['Appointment', when(r.appointmentTime)],
@@ -80,27 +69,9 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
       <SectionLabel>Offers</SectionLabel>
       <BidTable r={r} onNotice={setNotice} />
 
-      {(canCancel || canRebroadcast || canRunExpiry) && (
+      {canCancel && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {canRebroadcast && !confirmCancel && (
-            <Button variant="outline" disabled={rebroadcast.isPending}
-              onClick={() => rebroadcast.mutate(r.code, {
-                onSuccess: ({ addedBidCount }) => done(addedBidCount === 0
-                  ? 'No new eligible carriers at this priority.'
-                  : `Sent ${addedBidCount} new offer${addedBidCount === 1 ? '' : 's'}.`),
-                onError: failed,
-              })}>
-              {rebroadcast.isPending && <Loader2 className="animate-spin" />}
-              Rebroadcast
-            </Button>
-          )}
-          {canRunExpiry && !confirmCancel && (
-            <Button variant="outline" disabled={expiry.isPending}
-              onClick={() => expiry.mutate(undefined, { onSuccess: (x) => done(expiryText(x.processed.length)), onError: failed })}>
-              Run expiry job now
-            </Button>
-          )}
-          {canCancel && (!confirmCancel ? (
+          {!confirmCancel ? (
             <Button variant="outline" className="border-destructive/50 text-destructive hover:bg-destructive/8" onClick={() => setConfirmCancel(true)}>Cancel request</Button>
           ) : (
             <>
@@ -111,7 +82,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
               </Button>
               <Button variant="outline" onClick={() => setConfirmCancel(false)}>Keep request</Button>
             </>
-          ))}
+          )}
         </div>
       )}
 
@@ -199,7 +170,9 @@ function EditTerms({ r, onCancel, onSaved }: { r: BookingRequest; onCancel: () =
         </Field>
         <Field id="er-approval" label="Approval" error={errors.approvalMode}>
           <select className={selectClass} value={f.approvalMode} onChange={(e) => set({ approvalMode: e.target.value as ApprovalMode })}>
-            {(cfg?.approvalModes ?? (['MANUAL', 'AUTO_FIRST_ACCEPT', 'AUTO_LOWEST_RATE'] as ApprovalMode[])).map((m) => <option key={m} value={m}>{APPROVAL_LABEL[m]}</option>)}
+            {(cfg?.approvalModes ?? (['MANUAL', 'AUTO_FIRST_ACCEPT', 'AUTO_LOWEST_RATE'] as ApprovalMode[]))
+              .filter((m) => !r.bookingTypeCode || r.bidMode !== 'ACCEPT_ONLY' || m !== 'AUTO_LOWEST_RATE')
+              .map((m) => <option key={m} value={m}>{APPROVAL_LABEL[m]}</option>)}
           </select>
         </Field>
       </div>

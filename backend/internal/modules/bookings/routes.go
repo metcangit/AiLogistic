@@ -13,6 +13,14 @@ import (
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	protected := r.With(h.authenticate)
 	protected.Get("/config/bid", h.config)
+	protected.With(middleware.RequirePermission(rbac.BookingTypesRead)).Get("/booking-types", h.listBookingTypes)
+	protected.With(middleware.RequirePermission(rbac.BookingTypesRead)).Get("/booking-config-fields", h.listBookingConfigFields)
+	manageTypes := protected.With(middleware.RequirePermission(rbac.BookingTypesManage))
+	manageTypes.Post("/booking-types", h.saveBookingType)
+	manageTypes.Put("/booking-types/{code}", h.saveBookingType)
+	manageTypes.Post("/booking-config-fields", h.saveBookingConfigField)
+	manageTypes.Put("/booking-config-fields/{code}", h.saveBookingConfigField)
+	manageTypes.Delete("/booking-config-fields/{code}", h.deleteBookingConfigField)
 	// Status labels: GET /statuses belongs to the statuses module (statuses:read).
 
 	read := protected.With(middleware.RequirePermission(rbac.BookingsRead))

@@ -67,3 +67,18 @@ ORDER BY user_code;
 -- Status references
 -- Add a LEFT JOIN to statuses for each table that introduces a status_code,
 -- and report rows with a non-null status_code and no matching status.
+
+-- Booking requests whose selected configuration no longer exists.
+SELECT r.code AS booking_request_code, r.booking_type_code
+FROM booking_requests AS r
+LEFT JOIN booking_types AS t ON t.code = r.booking_type_code
+WHERE r.booking_type_code IS NOT NULL AND t.code IS NULL
+ORDER BY r.code;
+
+-- Custom booking settings whose field definition does not exist.
+SELECT t.code AS booking_type_code, entry.field_code
+FROM booking_types AS t
+CROSS JOIN LATERAL jsonb_object_keys(t.custom_settings) AS entry(field_code)
+LEFT JOIN booking_config_fields AS f ON f.code = entry.field_code AND f.setting_key IS NULL
+WHERE f.code IS NULL
+ORDER BY t.code, entry.field_code;

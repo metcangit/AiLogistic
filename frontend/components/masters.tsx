@@ -3,12 +3,12 @@
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Building2, ListOrdered, Map, Shapes, Truck, Users, Warehouse } from 'lucide-react'
+import { Building2, ListOrdered, Map, Settings2, Shapes, Timer, Truck, Users, Warehouse } from 'lucide-react'
 import { can } from '@/lib/permissions'
 import type { Role } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-type Tab = { href: string; label: string; icon: typeof Truck; permission: string }
+type Tab = { href: string; label: string; icon: typeof Truck; permission: string | string[] }
 
 /** Sidebar sections that hold several screens as a row of tabs, in tab order. The screens keep their own URLs. */
 export const SECTIONS: { href: string; label: string; tabs: Tab[] }[] = [
@@ -19,6 +19,7 @@ export const SECTIONS: { href: string; label: string; tabs: Tab[] }[] = [
       { href: '/masters/vehicles', label: 'Vehicles', icon: Truck, permission: 'carriers:read' },
       { href: '/masters/vehicle-types', label: 'Vehicle types', icon: Shapes, permission: 'vehicle_types:read' },
       { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'carriers:read' },
+      { href: '/masters/booking-types', label: 'Booking configs', icon: Settings2, permission: 'booking_types:read' },
       { href: '/bid-priorities', label: 'Carrier priorities', icon: ListOrdered, permission: 'bid_priorities:read' },
     ],
   },
@@ -29,6 +30,7 @@ export const SECTIONS: { href: string; label: string; tabs: Tab[] }[] = [
       { href: '/users', label: 'Users', icon: Users, permission: 'users:read' },
       { href: '/branches', label: 'Branches', icon: Building2, permission: 'locations:read' },
       { href: '/cities', label: 'Cities', icon: Map, permission: 'locations:read' },
+      { href: '/settings/booking-operations', label: 'Booking operations', icon: Timer, permission: ['bookings:run_jobs', 'bookings:rebroadcast'] },
     ],
   },
 ]
@@ -37,7 +39,8 @@ const inTab = (pathname: string, href: string) => pathname === href || pathname.
 
 /** The tabs of a section that this role can open. */
 export const tabsFor = (section: string, role: Role | undefined) =>
-  (SECTIONS.find((s) => s.href === section)?.tabs ?? []).filter((t) => can(role, t.permission))
+  (SECTIONS.find((s) => s.href === section)?.tabs ?? []).filter(({ permission }) =>
+    typeof permission === 'string' ? can(role, permission) : permission.some((p) => can(role, p)))
 
 /** The section the page belongs to, if any. */
 export const sectionOf = (pathname: string) =>

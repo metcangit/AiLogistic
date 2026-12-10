@@ -20,6 +20,8 @@ const (
 	VCP = "VCP" // vehicle_capacities
 	BPR = "BPR" // bid_priorities
 	BAC = "BAC" // bid_allocation_criteria
+	BTY = "BTY" // booking_types
+	BCF = "BCF" // booking_config_fields
 	BKR = "BKR" // booking_requests
 	BID = "BID" // booking_bids
 	BBR = "BBR" // booking_bid_responses
@@ -31,7 +33,7 @@ const (
 var prefixes = map[string]struct{}{
 	USR: {}, RTK: {}, CTY: {}, BRN: {}, UBR: {}, ADR: {}, STS: {},
 	CAR: {}, VTY: {}, VEH: {}, VCP: {}, BPR: {}, BAC: {},
-	BKR: {}, BID: {}, BBR: {}, BCR: {}, BHS: {}, IDK: {},
+	BTY: {}, BCF: {}, BKR: {}, BID: {}, BBR: {}, BCR: {}, BHS: {}, IDK: {},
 }
 
 // digits accepts ASCII digits only, at least six of them.

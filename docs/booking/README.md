@@ -4,9 +4,11 @@ Dispatchers create a booking request; bids are sent to the carriers on the first
 
 The API contract is in `Booking-Bid-API-and-Frontend-Contract.pdf` in this folder; the table design is in `Booking-System-Database-Design.pdf`.
 
-Use **Rebroadcast** in an open booking's details to invite carriers that have become eligible at the current priority. It keeps existing bids and the original request deadline. The action reports how many new bids it sent, including zero when the eligible carriers already have bids.
+In **Settings → Booking operations**, look up an open booking by code and choose **Rebroadcast booking** to invite carriers that have become eligible at the current priority. It keeps existing bids and the original request deadline. The action reports how many new bids it sent, including zero when the eligible carriers already have bids.
 
 Dispatchers can create and manage bookings whose origin is one of their active assigned branches. Their booking list, status counts, bids, history and manual expiry job use the same scope. The destination can be any active branch. Managers and admins can work across branches, and vendors continue to see bids for their carrier.
+
+Administrators maintain **Masters → Booking configs**. Each config has a name and a **Setting** dropdown for **Allow vendor bidding**, **Available for new bookings** and administrator-defined settings. Use **Add custom setting** to name another Yes/No setting in a popup. The new setting becomes available in the dropdown for all configs, and its value is saved per config. Custom values are available for reference. Select a custom setting in the dropdown to rename or delete it. Renaming preserves saved values. To delete a setting in use, remove it from each booking config and save those configs first. Select a config when creating a booking. When bidding is on, vendors can submit their own rate. When it is off, vendors can accept or decline at the base rate. Approval, expiry and vehicle confirmation follow the normal booking flow. Existing bookings retain the bidding permission they were created with.
 
 Booking and bid writes require an `Idempotency-Key`. Retrying the same request with the same key returns the saved response, even when both submissions arrive together. Reusing the key for a different endpoint or payload returns `422 IDEMPOTENCY_KEY_REUSED`. The booking screens also share an in-flight write across repeat clicks on the same action.
 
@@ -54,7 +56,7 @@ Demo accounts (all use `DEMO_PASSWORD`):
 A 3-minute recording of this walkthrough, followed by the admin screens (carriers, cities, branches, users), is in `booking-bid-demo.mp4` in this folder.
 
 1. Dispatcher: open the request in Pending approval. Bids are ranked lowest rate first; approve rank 1 and the others are rejected.
-2. Dispatcher: show the Closed column. The demo request whose bidding deadline had passed is already Expired: the API runs the expiry job every minute by itself. Run expiry job now does the same on demand, so it only changes something when a deadline has just passed.
+2. Dispatcher: show the Closed column. The demo request whose bidding deadline had passed is already Expired: the API runs the expiry job every minute by itself. **Run expiry job now** in **Settings → Booking operations** does the same on demand, so it only changes something when a deadline has just passed.
 3. Dispatcher: New booking request, choose Tempo 14 ft, create and broadcast.
 4. Vendor (northline@): the request appears under New requests. Accept with a rate, then update the rate.
 5. Dispatcher: the new rate and rank show in the request panel and history.

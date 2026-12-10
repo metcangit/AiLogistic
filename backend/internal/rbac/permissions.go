@@ -66,6 +66,8 @@ const (
 	BookingsRebroadcast = "bookings:rebroadcast"
 	BookingsUpdate      = "bookings:update"
 	BookingsRunJobs     = "bookings:run_jobs"
+	BookingTypesRead    = "booking_types:read"
+	BookingTypesManage  = "booking_types:manage"
 
 	BookingsReadOwn        = "bookings:read_own"
 	BookingsCreateOwn      = "bookings:create_own"
@@ -80,10 +82,10 @@ var grantsByRole = map[string][]string{
 	RoleAdmin: {"*"},
 	RoleManager: {UsersCreate, UsersRead, UsersUpdate, "shipments:*", "orders:*", "reports:read", LocationsRead, LocationsUpdate, UserBranchesReadOwn, UserBranchesUpdate,
 		AddressesRead, AddressesCreate, AddressesUpdate, CarriersAll, VehiclesAll, VehicleTypesAll, CapacitiesAll,
-		StatusesRead, BookingsAll, BidsAll, ChangesAll, HistoryRead, BidPrioritiesRead, BidPrioritiesManage},
+		StatusesRead, BookingsAll, BidsAll, ChangesAll, HistoryRead, BidPrioritiesRead, BidPrioritiesManage, BookingTypesRead},
 	RoleDispatcher: {"shipments:create", "shipments:read", "shipments:update", "orders:read", LocationsRead, UserBranchesReadOwn,
 		AddressesRead, CarriersRead, "vehicles:read", "vehicle_types:read", CapacitiesAll,
-		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead, BidPrioritiesRead},
+		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead, BidPrioritiesRead, BookingTypesRead},
 	RoleDriver:   {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn, BookingsReadOwn, CapacitiesRead},
 	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn},
 	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier, UserBranchesReadOwn, CapacitiesAll},

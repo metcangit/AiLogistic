@@ -51,23 +51,28 @@ type Config struct {
 // request is a booking_requests row.
 type request struct {
 	basemodel.Model
-	OriginBranchCode      *string
-	DestinationBranchCode *string
-	CustomerCode          *string
-	VehicleTypeCode       *string
-	AppointmentTime       *time.Time
-	DeliveryTime          *time.Time
-	BaseRate              *money.Rate
-	BidMode               *string
-	MaxBidResponses       *int
-	ApprovalMode          *string
-	ExpiryInMin           *int
-	ExpiryDatetime        *time.Time
-	CurrentPriority       *int
-	VehicleInfoDueAt      *time.Time
-	StatusCode            *string
-	Version               *int
-	AdditionalData        json.RawMessage
+	BookingTypeCode        *string
+	BookingTypeName        *string
+	BidExpiryInMin         *int
+	VehicleDetailsRequired *bool
+	VehicleDetailsDueHours *int
+	OriginBranchCode       *string
+	DestinationBranchCode  *string
+	CustomerCode           *string
+	VehicleTypeCode        *string
+	AppointmentTime        *time.Time
+	DeliveryTime           *time.Time
+	BaseRate               *money.Rate
+	BidMode                *string
+	MaxBidResponses        *int
+	ApprovalMode           *string
+	ExpiryInMin            *int
+	ExpiryDatetime         *time.Time
+	CurrentPriority        *int
+	VehicleInfoDueAt       *time.Time
+	StatusCode             *string
+	Version                *int
+	AdditionalData         json.RawMessage
 }
 
 // bid is a booking_bids row.
@@ -95,36 +100,41 @@ type bid struct {
 // ---- API shapes (camelCase, as in the contract) ----
 
 type BookingRequest struct {
-	Code                  string          `json:"code"`
-	OriginBranchCode      *string         `json:"originBranchCode"`
-	OriginBranchName      *string         `json:"originBranchName"`
-	DestinationBranchCode *string         `json:"destinationBranchCode"`
-	DestinationBranchName *string         `json:"destinationBranchName"`
-	CustomerCode          *string         `json:"customerCode"`
-	CustomerName          *string         `json:"customerName"`
-	VehicleTypeCode       *string         `json:"vehicleTypeCode"`
-	VehicleTypeName       *string         `json:"vehicleTypeName"`
-	AppointmentTime       *time.Time      `json:"appointmentTime"`
-	DeliveryTime          *time.Time      `json:"deliveryTime"`
-	BaseRate              *money.Rate     `json:"baseRate"`
-	BidMode               *string         `json:"bidMode"`
-	MaxBidResponses       *int            `json:"maxBidResponses"`
-	ApprovalMode          *string         `json:"approvalMode"`
-	ExpiryInMin           *int            `json:"expiryInMin"`
-	ExpiryDatetime        *time.Time      `json:"expiryDatetime"`
-	BidExpiresAt          *time.Time      `json:"bidExpiresAt"` // same value as expiryDatetime, kept for the current frontend
-	CurrentPriority       *int            `json:"currentPriority"`
-	VehicleInfoDueAt      *time.Time      `json:"vehicleInfoDueAt,omitempty"`
-	StatusCode            *string         `json:"statusCode"`
-	Version               *int            `json:"version"`
-	CreatedBy             *string         `json:"createdBy"`
-	CreatedAt             *time.Time      `json:"createdAt"`
-	BidCount              *int            `json:"bidCount,omitempty"`
-	AcceptedCount         *int            `json:"acceptedCount,omitempty"`
-	BestRate              *money.Rate     `json:"bestRate,omitempty"`
-	AdditionalData        json.RawMessage `json:"additionalData,omitempty"`
-	Bids                  []Bid           `json:"bids,omitempty"`
-	History               []HistoryItem   `json:"history,omitempty"`
+	Code                   string          `json:"code"`
+	BookingTypeCode        *string         `json:"bookingTypeCode"`
+	BookingTypeName        *string         `json:"bookingTypeName"`
+	BidExpiryInMin         *int            `json:"bidExpiryInMin"`
+	VehicleDetailsRequired *bool           `json:"vehicleDetailsRequired"`
+	VehicleDetailsDueHours *int            `json:"vehicleDetailsDueHours"`
+	OriginBranchCode       *string         `json:"originBranchCode"`
+	OriginBranchName       *string         `json:"originBranchName"`
+	DestinationBranchCode  *string         `json:"destinationBranchCode"`
+	DestinationBranchName  *string         `json:"destinationBranchName"`
+	CustomerCode           *string         `json:"customerCode"`
+	CustomerName           *string         `json:"customerName"`
+	VehicleTypeCode        *string         `json:"vehicleTypeCode"`
+	VehicleTypeName        *string         `json:"vehicleTypeName"`
+	AppointmentTime        *time.Time      `json:"appointmentTime"`
+	DeliveryTime           *time.Time      `json:"deliveryTime"`
+	BaseRate               *money.Rate     `json:"baseRate"`
+	BidMode                *string         `json:"bidMode"`
+	MaxBidResponses        *int            `json:"maxBidResponses"`
+	ApprovalMode           *string         `json:"approvalMode"`
+	ExpiryInMin            *int            `json:"expiryInMin"`
+	ExpiryDatetime         *time.Time      `json:"expiryDatetime"`
+	BidExpiresAt           *time.Time      `json:"bidExpiresAt"` // same value as expiryDatetime, kept for the current frontend
+	CurrentPriority        *int            `json:"currentPriority"`
+	VehicleInfoDueAt       *time.Time      `json:"vehicleInfoDueAt,omitempty"`
+	StatusCode             *string         `json:"statusCode"`
+	Version                *int            `json:"version"`
+	CreatedBy              *string         `json:"createdBy"`
+	CreatedAt              *time.Time      `json:"createdAt"`
+	BidCount               *int            `json:"bidCount,omitempty"`
+	AcceptedCount          *int            `json:"acceptedCount,omitempty"`
+	BestRate               *money.Rate     `json:"bestRate,omitempty"`
+	AdditionalData         json.RawMessage `json:"additionalData,omitempty"`
+	Bids                   []Bid           `json:"bids,omitempty"`
+	History                []HistoryItem   `json:"history,omitempty"`
 }
 
 type Bid struct {
@@ -211,6 +221,7 @@ type ListFilter struct {
 // ---- inputs ----
 
 type CreateRequestInput struct {
+	BookingTypeCode       string          `json:"bookingTypeCode"`
 	OriginBranchCode      string          `json:"originBranchCode"`
 	DestinationBranchCode string          `json:"destinationBranchCode"`
 	CustomerCode          string          `json:"customerCode"`

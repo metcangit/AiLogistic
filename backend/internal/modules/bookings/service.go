@@ -65,6 +65,9 @@ func NewService(repo *Repository, fleetPort FleetPort, branches BranchPort, allo
 	if cfg.BidExpiryMin == 0 {
 		cfg.BidExpiryMin = defaultBidExpiryMin
 	}
+	if cfg.VehicleInfoHours == 0 {
+		cfg.VehicleInfoHours = 6
+	}
 	cfg.DefaultBidWindowHours = (cfg.RequestExpiryMin + 59) / 60
 	cfg.ApprovalModes = approvalModes
 	if cfg.BidMode == ModeAcceptOnly {
@@ -127,6 +130,9 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if in.BidExpiryInMin < 1 || in.BidExpiryInMin > maxExpiryMin {
 		fields["bidExpiryInMin"] = fmt.Sprintf("must be between 1 and %d", maxExpiryMin)
 	}
+	if in.BookingTypeCode != "" && !codes.Validate(codes.BTY, in.BookingTypeCode) {
+		fields["bookingTypeCode"] = "choose a booking config"
+	}
 	if len(in.AdditionalData) > 0 && string(in.AdditionalData) != "null" {
 		var obj map[string]any
 		if json.Unmarshal(in.AdditionalData, &obj) != nil {
@@ -141,6 +147,23 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
 		if err := s.checkCreateOrigin(ctx, in.OriginBranchCode, true); err != nil {
 			return err
+		}
+		mode, maxResp := s.cfg.BidMode, s.cfg.MaxBidResponses
+		detailsRequired, dueHours := ptr(true), ptr(s.cfg.VehicleInfoHours)
+		var typeCode, typeName *string
+		if in.BookingTypeCode != "" {
+			selected, err := s.bookingTypeForRequest(ctx, in.BookingTypeCode)
+			if err != nil {
+				return err
+			}
+			typeCode, typeName = &selected.Code, selected.Name
+			mode = ModeAcceptWithRate
+			if !*selected.AllowVendorBidding {
+				if in.ApprovalMode == ApprovalAutoLowestRate {
+					return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval requires vendor bidding"})
+				}
+				mode, maxResp = ModeAcceptOnly, 1
+			}
 		}
 		for _, f := range []struct{ key, code string }{{"originBranchCode", in.OriginBranchCode}, {"destinationBranchCode", in.DestinationBranchCode}} {
 			active, err := s.branches.LockAssignmentBranch(ctx, f.code)
@@ -171,9 +194,11 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 		if !ok {
 			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier is set up for this lane and vehicle type with an active vehicle, so nobody could bid.")
 		}
-		mode, maxResp, expires := s.cfg.BidMode, s.cfg.MaxBidResponses, now.Add(time.Duration(in.ExpiryInMin)*time.Minute)
+		expires := now.Add(time.Duration(in.ExpiryInMin) * time.Minute)
 		status := BRPendingBID
 		code, err = s.repo.insertRequest(ctx, request{
+			BookingTypeCode: typeCode, BookingTypeName: typeName, BidExpiryInMin: &in.BidExpiryInMin,
+			VehicleDetailsRequired: detailsRequired, VehicleDetailsDueHours: dueHours,
 			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: &in.CustomerCode,
 			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
 			BaseRate: in.BaseRate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode,
@@ -255,10 +280,10 @@ func (s *Service) Rebroadcast(ctx context.Context, code string) (RebroadcastResu
 		}
 		priority := intvOr(request.CurrentPriority, 1)
 		asked := make([]string, 0, len(bids))
-		bidMinutes := s.cfg.BidExpiryMin
+		bidMinutes := intvOr(request.BidExpiryInMin, s.cfg.BidExpiryMin)
 		for _, bid := range bids {
 			asked = append(asked, deref(bid.VendorCode))
-			if intvOr(bid.Priority, 1) == priority && bid.ExpiryInMin != nil {
+			if request.BidExpiryInMin == nil && intvOr(bid.Priority, 1) == priority && bid.ExpiryInMin != nil {
 				bidMinutes = *bid.ExpiryInMin
 			}
 		}
@@ -341,6 +366,9 @@ func (s *Service) UpdateRequest(ctx context.Context, code string, in UpdateReque
 			q.BaseRate = in.BaseRate
 		}
 		if in.ApprovalMode != nil {
+			if q.BookingTypeCode != nil && deref(q.BidMode) == ModeAcceptOnly && *in.ApprovalMode == ApprovalAutoLowestRate {
+				return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval requires vendor bidding"})
+			}
 			q.ApprovalMode = in.ApprovalMode
 		}
 		fields := map[string]any{}
@@ -803,10 +831,12 @@ func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, acto
 	}
 	now := s.now()
 	var rejected []string
+	var approved bid
 	for _, b := range bids {
 		switch {
 		case b.Code == winnerCode:
 			b.StatusCode, b.IsApproved, b.ApprovedBy, b.ApprovedAt = ptr(BBApproved), ptr(true), &actor, &now
+			approved = b
 		case deref(b.StatusCode) == BBPending || deref(b.StatusCode) == BBAccepted:
 			b.StatusCode = ptr(BBRejected)
 			rejected = append(rejected, b.Code)
@@ -817,8 +847,12 @@ func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, acto
 			return nil, err
 		}
 	}
-	due := now.Add(time.Duration(s.cfg.VehicleInfoHours) * time.Hour)
-	if err := s.repo.setRequestStatus(ctx, q.Code, BRVehicleInfoPending, actor, &due); err != nil {
+	detailsRequired := q.VehicleDetailsRequired == nil || *q.VehicleDetailsRequired
+	var due *time.Time
+	if detailsRequired {
+		due = ptrTime(now.Add(time.Duration(intvOr(q.VehicleDetailsDueHours, s.cfg.VehicleInfoHours)) * time.Hour))
+	}
+	if err := s.repo.setRequestStatus(ctx, q.Code, BRVehicleInfoPending, actor, due); err != nil {
 		return nil, err
 	}
 	winner := s.repo.carrierName(ctx, deref(bids[idx].VendorCode))
@@ -832,6 +866,19 @@ func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, acto
 			if err := s.repo.addHistory(ctx, q.Code, &c, BBRejected, name+" rejected because another bid was approved", "", actor); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if !detailsRequired {
+		approved.StatusCode = ptr(BBConfirmed)
+		if err := s.repo.saveBid(ctx, approved, actor); err != nil {
+			return nil, err
+		}
+		if err := s.repo.setRequestStatus(ctx, q.Code, BRConfirmed, actor, nil); err != nil {
+			return nil, err
+		}
+		if err := s.repo.addHistory(ctx, q.Code, &winnerCode, BBConfirmed,
+			"Booking confirmed at approval; vehicle details are optional for this booking type", "", actor); err != nil {
+			return nil, err
 		}
 	}
 	return rejected, nil
@@ -966,7 +1013,7 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 	}
 	current := intvOr(q.CurrentPriority, 1)
 	asked := make([]string, 0, len(bids))
-	bidMin := s.cfg.BidExpiryMin
+	bidMin := intvOr(q.BidExpiryInMin, s.cfg.BidExpiryMin)
 	for _, b := range bids {
 		asked = append(asked, deref(b.VendorCode))
 		if intvOr(b.Priority, 1) != current {
@@ -975,7 +1022,7 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 		if st := deref(b.StatusCode); st == BBPending || st == BBAccepted || st == BBApproved || st == BBConfirmed {
 			return nil // someone at this priority can still answer
 		}
-		if b.ExpiryInMin != nil {
+		if q.BidExpiryInMin == nil && b.ExpiryInMin != nil {
 			bidMin = *b.ExpiryInMin
 		}
 	}
