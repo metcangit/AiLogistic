@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -180,12 +181,41 @@ func (r *Repository) createVehicle(ctx context.Context, v Vehicle) (Vehicle, err
 		v.IsActive, v.CreatedBy, v.UpdatedBy, v.CreatedAt, v.UpdatedAt))
 }
 
+// column is one "column = value" of an UPDATE.
+type column struct {
+	name  string
+	value any
+}
+
+// updateByCode updates the row with the given code and returns it scanned with scan; updated_by and updated_at are set too.
+func updateByCode[T any](ctx context.Context, r *Repository, table, returning, code string, cols []column, actor string, scan func(pgx.Row) (T, error)) (T, error) {
+	sets := make([]string, 0, len(cols)+2)
+	args := []any{code}
+	for _, c := range cols {
+		args = append(args, c.value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", c.name, len(args)))
+	}
+	args = append(args, actor)
+	sets = append(sets, fmt.Sprintf("updated_by = $%d", len(args)), "updated_at = now()")
+	return scan(r.db(ctx).QueryRow(ctx, "UPDATE "+table+" SET "+strings.Join(sets, ", ")+" WHERE code = $1 RETURNING "+returning, args...))
+}
+
+func (r *Repository) updateCarrier(ctx context.Context, code string, cols []column, actor string) (Carrier, error) {
+	return updateByCode(ctx, r, "carriers", carrierColumns, code, cols, actor, scanCarrier)
+}
+
+func (r *Repository) updateVehicle(ctx context.Context, code string, cols []column, actor string) (Vehicle, error) {
+	return updateByCode(ctx, r, "vehicles", vehicleColumns, code, cols, actor, scanVehicle)
+}
+
 // addCarrierVehicleType adds a vehicle type to the carrier's list if it is missing, so a carrier that adds a
-// vehicle of a new type also gets bids for that type.
+// vehicle of a new type also gets bids for that type. An empty list means no limit and stays empty: adding
+// the type there would limit the carrier to that one type.
 func (r *Repository) addCarrierVehicleType(ctx context.Context, carrierCode, vehicleTypeCode, actor string) error {
 	rows, err := r.db(ctx).Query(ctx, `UPDATE carriers SET vehicle_type_codes = array_append(COALESCE(vehicle_type_codes, '{}'), $2::text),
 		updated_by = $3, updated_at = now()
-		WHERE code = $1 AND NOT ($2::text = ANY(COALESCE(vehicle_type_codes, '{}')))`, carrierCode, vehicleTypeCode, actor)
+		WHERE code = $1 AND cardinality(COALESCE(vehicle_type_codes, '{}')) > 0
+		AND NOT ($2::text = ANY(COALESCE(vehicle_type_codes, '{}')))`, carrierCode, vehicleTypeCode, actor)
 	if err != nil {
 		return fmt.Errorf("add carrier vehicle type: %w", err)
 	}

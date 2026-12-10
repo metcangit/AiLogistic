@@ -2328,6 +2328,78 @@
             "$ref": "#/components/responses/InternalError"
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Edit a carrier",
+        "operationId": "updateCarrier",
+        "description": "Requires carriers:update.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "$ref": "#/components/parameters/CarrierCode"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CarrierPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Carrier"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
       }
     },
     "/api/v1/carriers/{code}/vehicles": {
@@ -4002,6 +4074,80 @@
           }
         }
       }
+    },
+    "/api/v1/vehicles/{code}": {
+      "patch": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Edit a vehicle",
+        "operationId": "updateVehicle",
+        "description": "Requires vehicles:update.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "$ref": "#/components/parameters/VehicleCode"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehiclePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Vehicle"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4165,6 +4311,17 @@
         "schema": {
           "type": "string",
           "maxLength": 200
+        }
+      },
+      "VehicleCode": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "Vehicle code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^VEH-[0-9]{6,}$",
+          "example": "VEH-000001"
         }
       }
     },
@@ -6722,6 +6879,101 @@
           "isActive": {
             "type": "boolean",
             "nullable": true
+          }
+        }
+      },
+      "CarrierPatch": {
+        "type": "object",
+        "description": "Fields left out stay as they are.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "contactName": {
+            "type": "string",
+            "nullable": true,
+            "description": "null or \"\" clears it."
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true,
+            "description": "null or \"\" clears it."
+          },
+          "contactEmail": {
+            "type": "string",
+            "nullable": true,
+            "description": "null or \"\" clears it."
+          },
+          "backupEmail": {
+            "type": "string",
+            "nullable": true,
+            "description": "null or \"\" clears it."
+          },
+          "vehicleTypeCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^VTY-[0-9]{6,}$"
+            },
+            "description": "Replaces the list. The carrier only gets bids for these types; empty means no limit."
+          },
+          "branchCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^BRN-[0-9]{6,}$"
+            },
+            "description": "Replaces the list. The carrier only gets bids for requests whose origin branch is listed; empty means no limit."
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false switches the carrier off: it gets no new bids."
+          }
+        }
+      },
+      "VehiclePatch": {
+        "type": "object",
+        "description": "Fields left out stay as they are.",
+        "properties": {
+          "registrationNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "pattern": "^VTY-[0-9]{6,}$",
+            "description": "When the carrier lists vehicle types, a new type is added to the list."
+          },
+          "length": {
+            "type": "number",
+            "nullable": true,
+            "description": "Metres; null clears it."
+          },
+          "breadth": {
+            "type": "number",
+            "nullable": true,
+            "description": "Metres; null clears it."
+          },
+          "capacity": {
+            "type": "number",
+            "nullable": true,
+            "description": "Tonnes; null clears it."
+          },
+          "trailerNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "maxItems": 10,
+            "description": "Replaces the list."
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false switches the vehicle off: it is not offered for new bookings."
           }
         }
       }

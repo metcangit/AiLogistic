@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
+import { CheckList } from '@/components/check-list'
 import { Note, problem } from '@/components/bookings/parts'
 
 const emptyCarrier = { name: '', contactName: '', contactPhone: '', contactEmail: '', backupEmail: '', vehicleTypeCodes: [] as string[], branchCodes: [] as string[] }
@@ -20,24 +21,6 @@ const emptyCarrier = { name: '', contactName: '', contactPhone: '', contactEmail
 /** Empty fields are left out of the request. */
 function filled(f: typeof emptyCarrier) {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => v.length > 0)) as { name: string } & Partial<typeof emptyCarrier>
-}
-
-function CheckList({ label, options, value, onChange }: { label: string; options: { code: string; name?: string | null }[]; value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <fieldset className="grid gap-1">
-      <legend className="mb-1 text-xs text-muted-foreground">{label}</legend>
-      <div className="grid max-h-32 gap-1 overflow-y-auto rounded-md border p-2">
-        {options.length === 0 && <span className="text-xs text-muted-foreground">None yet</span>}
-        {options.map((o) => (
-          <label key={o.code} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={value.includes(o.code)}
-              onChange={(e) => onChange(e.target.checked ? [...value, o.code] : value.filter((c) => c !== o.code))} />
-            {o.name || o.code}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  )
 }
 
 export default function CarriersPage() {
@@ -88,7 +71,7 @@ export default function CarriersPage() {
               <Input type="email" placeholder="Backup email" aria-label="Backup email" value={form.backupEmail} onChange={(e) => setForm({ ...form, backupEmail: e.target.value })} />
               <CheckList label="Vehicle types" options={types.data ?? []} value={form.vehicleTypeCodes} onChange={(vehicleTypeCodes) => setForm({ ...form, vehicleTypeCodes })} />
               <CheckList label="Branches" options={branches.data ?? []} value={form.branchCodes} onChange={(branchCodes) => setForm({ ...form, branchCodes })} />
-              <p className="text-xs text-muted-foreground">The carrier only gets bids for the vehicle types it lists and for requests picked up at the branches it lists. Leave a list empty for no limit. Adding a vehicle adds its type.</p>
+              <p className="text-xs text-muted-foreground">The carrier only gets bids for the vehicle types it lists and for requests picked up at the branches it lists. Leave a list empty for no limit. When types are listed, adding a vehicle of a new type adds it.</p>
               <Button disabled={!form.name.trim() || create.isPending}
                 onClick={() => create.mutate(filled(form), { onSuccess: (c) => { setForm(emptyCarrier); setMsg({ tone: 'good', text: `${c.name} added. Open it to add vehicles, field executives and a vendor account.` }) }, onError: (e) => setMsg({ tone: 'error', text: problem(e) }) })}>Add carrier</Button>
             </CardContent></Card>

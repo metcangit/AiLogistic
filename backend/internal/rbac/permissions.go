@@ -43,6 +43,7 @@ const (
 	CarriersCreate     = "carriers:create"
 	CarriersUpdate     = "carriers:update"
 	VehiclesCreate     = "vehicles:create"
+	VehiclesUpdate     = "vehicles:update"
 	VehicleTypesCreate = "vehicle_types:create"
 
 	// Bid priorities: which carriers are asked first for a lane, and the allocation criteria configuration.

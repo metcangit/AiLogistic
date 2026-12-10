@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { useVehicleTypes } from '@/hooks/use-bookings'
-import { useCarriers } from '@/hooks/use-fleet'
+import { useCarriers, useVehicles } from '@/hooks/use-fleet'
 import { useBranches } from '@/hooks/use-locations'
 import { useAddPriority, useCriteria, usePriorities, useUpdateCriteria, useUpdatePriority, type BidPriority } from '@/hooks/use-priorities'
 import { NoAccess, PageHeader } from '@/components/app-shell'
@@ -24,6 +24,7 @@ export default function BidPrioritiesPage() {
   const branches = useBranches()
   const types = useVehicleTypes()
   const carriers = useCarriers()
+  const vehicles = useVehicles()
   const add = useAddPriority()
   const update = useUpdatePriority()
   const updateCriteria = useUpdateCriteria()
@@ -39,6 +40,16 @@ export default function BidPrioritiesPage() {
   for (const p of priorities.data ?? []) {
     const key = `${p.originBranchCode}|${p.destinationBranchCode}|${p.vehicleTypeCode}`
     lanes.set(key, [...(lanes.get(key) ?? []), p])
+  }
+  // Why a carrier on a lane would not get the bid (allocation skips it without saying so).
+  const blocked = (p: BidPriority): string | null => {
+    const c = carriers.data?.find((x) => x.code === p.carrierCode)
+    if (!c || !vehicles.data) return null
+    if (c.isActive === false) return 'Carrier is switched off'
+    if (c.vehicleTypeCodes.length > 0 && !c.vehicleTypeCodes.includes(p.vehicleTypeCode)) return `${name(types.data, p.vehicleTypeCode)} is not in the carrier’s vehicle types`
+    if (c.branchCodes.length > 0 && !c.branchCodes.includes(p.originBranchCode)) return `Carrier does not serve ${name(branches.data, p.originBranchCode)}`
+    if (!vehicles.data.some((v) => v.carrierCode === c.code && v.vehicleTypeCode === p.vehicleTypeCode && v.isActive !== false)) return `No active ${name(types.data, p.vehicleTypeCode)}`
+    return null
   }
   const complete = form.originBranchCode && form.destinationBranchCode && form.vehicleTypeCode && form.carrierCode && Number(form.priority) >= 1
   const select = (field: keyof typeof empty, label: string, list: { code: string; name?: string | null }[] | undefined) => (
@@ -68,7 +79,10 @@ export default function BidPrioritiesPage() {
                           <Input type="number" min="1" max="99" className="w-16" aria-label={`Priority of ${name(carriers.data, p.carrierCode)}`} defaultValue={p.priority} key={p.priority}
                             onBlur={(e) => { const priority = Number(e.target.value); if (priority !== p.priority) update.mutate({ code: p.code, priority }, { onError: fail }) }} />
                         ) : <span className="w-8 font-semibold">{p.priority}</span>}
-                        <span className={p.isActive === false ? 'text-muted-foreground line-through' : ''}>{name(carriers.data, p.carrierCode)}</span>
+                        <span className={p.isActive === false ? 'text-muted-foreground line-through' : ''}>
+                          {name(carriers.data, p.carrierCode)}
+                          {p.isActive !== false && blocked(p) && <span className="block text-xs text-destructive">Gets no bid: {blocked(p)}</span>}
+                        </span>
                       </span>
                       {manage && (
                         <Button size="sm" variant="ghost" disabled={update.isPending} onClick={() => update.mutate({ code: p.code, isActive: p.isActive === false }, { onError: fail })}>

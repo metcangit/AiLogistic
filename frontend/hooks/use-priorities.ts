@@ -26,3 +26,10 @@ function usePriorityWrite<V, R>(fn: (v: V) => Promise<R>) {
 export const useAddPriority = () => usePriorityWrite((v: NewPriority) => post<BidPriority>('/bid-priorities', v))
 export const useUpdatePriority = () => usePriorityWrite(({ code, ...v }: { code: string; priority?: number; isActive?: boolean }) => put<BidPriority>(`/bid-priorities/${code}`, v))
 export const useUpdateCriteria = () => usePriorityWrite(({ code, ...v }: { code: string; isActive: boolean }) => put<AllocationCriteria>(`/bid-allocation-criteria/${code}`, v))
+/** Active priorities of one lane (origin branch, destination branch, vehicle type), for the new-request form. */
+export const useLanePriorities = (origin: string, destination: string, vehicleType: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['priorities', 'lane', origin, destination, vehicleType],
+    enabled: enabled && !!origin && !!destination && !!vehicleType,
+    queryFn: () => get<BidPriority[]>(`/bid-priorities?${new URLSearchParams({ originBranchCode: origin, destinationBranchCode: destination, vehicleTypeCode: vehicleType })}`),
+  })

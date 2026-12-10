@@ -9,6 +9,9 @@ import { ApiError } from '@/lib/api'
 import { APPROVAL_LABEL, localInput, MODE_LABEL, toRate, type ApprovalMode } from '@/lib/bookings'
 import { useBidConfig, useCreateRequest, useCustomers, useVehicleTypes } from '@/hooks/use-bookings'
 import { useBranches } from '@/hooks/use-locations'
+import { useLanePriorities } from '@/hooks/use-priorities'
+import { useAuth } from '@/lib/auth'
+import { can } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -51,6 +54,13 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
     },
   })
   const { errors, isSubmitting } = form.formState
+  // Warn when the request closes before every priority group on the lane can be asked.
+  const { user } = useAuth()
+  const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), can(user?.role, 'bid_priorities:read'))
+  const groups = new Set((lane.data ?? []).filter((p) => p.isActive !== false).map((p) => p.priority)).size
+  const requestMin = Number(form.watch('expiryInMin')) || 0
+  const bidMin = Number(form.watch('bidExpiryInMin')) || 0
+  const reachable = bidMin > 0 ? Math.ceil(requestMin / bidMin) : groups
   const activeBranches = (branches.data ?? []).filter((b) => b.is_active !== false)
   const activeTypes = (types.data ?? []).filter((t) => t.isActive !== false)
 
@@ -129,6 +139,12 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
             <Input type="number" min="1" inputMode="numeric" {...form.register('bidExpiryInMin')} />
           </Field>
         </div>
+        {groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
+          <Note tone="error">
+            This lane has {groups} priority groups. With {bidMin}-minute bids, only the first {reachable} can be asked before the request closes after {requestMin} minutes.
+            Keep the request open for at least {groups * bidMin} minutes, or shorten each bid.
+          </Note>
+        )}
         <div className="flex gap-2 pt-1">
           <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and send bids</Button>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

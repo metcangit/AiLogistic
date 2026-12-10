@@ -1,6 +1,10 @@
 package fleet
 
-import "logistics/internal/shared/basemodel"
+import (
+	"encoding/json"
+
+	"logistics/internal/shared/basemodel"
+)
 
 // Every struct embeds basemodel.Model (id, code, created_by, updated_by, created_at, updated_at).
 // JSON follows the booking API contract (camelCase).
@@ -86,4 +90,48 @@ type VehicleInput struct {
 	Breadth            *float64 `json:"breadth"`
 	Capacity           *float64 `json:"capacity"`
 	TrailerNumbers     []string `json:"trailerNumbers"`
+}
+
+// optional is a JSON field that can be left out, set to a value, or set to null (to clear it).
+type optional[T any] struct {
+	Set   bool
+	Value *T
+}
+
+func (o *optional[T]) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
+// CarrierPatch changes a carrier; fields left out stay as they are. Contact fields set to null or "" are cleared.
+// Vehicle types and branches replace the lists (an empty list means no limit).
+type CarrierPatch struct {
+	Name             *string          `json:"name"`
+	ContactName      optional[string] `json:"contactName"`
+	ContactPhone     optional[string] `json:"contactPhone"`
+	ContactEmail     optional[string] `json:"contactEmail"`
+	BackupEmail      optional[string] `json:"backupEmail"`
+	VehicleTypeCodes *[]string        `json:"vehicleTypeCodes"`
+	BranchCodes      *[]string        `json:"branchCodes"`
+	IsActive         *bool            `json:"isActive"`
+}
+
+// VehiclePatch changes a vehicle; fields left out stay as they are. Size and capacity set to null are cleared.
+type VehiclePatch struct {
+	RegistrationNumber *string           `json:"registrationNumber"`
+	VehicleTypeCode    *string           `json:"vehicleTypeCode"`
+	Length             optional[float64] `json:"length"`
+	Breadth            optional[float64] `json:"breadth"`
+	Capacity           optional[float64] `json:"capacity"`
+	TrailerNumbers     *[]string         `json:"trailerNumbers"`
+	IsActive           *bool             `json:"isActive"`
 }

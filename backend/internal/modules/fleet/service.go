@@ -245,7 +245,7 @@ func (s *Service) CreateVehicle(ctx context.Context, carrierCode string, in Vehi
 		return Vehicle{}, err
 	}
 	if !ok {
-		return Vehicle{}, invalid("vehicleType must identify an active vehicle type")
+		return Vehicle{}, invalid("vehicleTypeCode must identify an active vehicle type")
 	}
 	active := true
 	v := Vehicle{RegistrationNumber: &reg, VehicleTypeCode: &in.VehicleTypeCode, CarrierCode: &carrierCode,
@@ -257,10 +257,158 @@ func (s *Service) CreateVehicle(ctx context.Context, carrierCode string, in Vehi
 		if out, err = s.repo.createVehicle(ctx, v); err != nil {
 			return err
 		}
-		// The carrier's vehicle types limit which bids it gets; a vehicle of a new type adds that type.
+		// The carrier's vehicle types limit which bids it gets; a vehicle of a new type adds that type to a non-empty list.
 		return s.repo.addCarrierVehicleType(ctx, carrierCode, in.VehicleTypeCode, basemodel.Actor(ctx))
 	})
 	return out, wrapConflict("create vehicle", err, "a vehicle with this registration number already exists")
+}
+
+// UpdateCarrier changes a carrier's details, its vehicle types and branches (which limit the bids it gets),
+// or switches it off and on. A switched-off carrier gets no new bids.
+func (s *Service) UpdateCarrier(ctx context.Context, code string, in CarrierPatch) (Carrier, error) {
+	if !codes.Validate(codes.CAR, code) {
+		return Carrier{}, invalid("code must be a carrier code")
+	}
+	var cols []column
+	if in.Name != nil {
+		name, err := requiredText("name", *in.Name, 150)
+		if err != nil {
+			return Carrier{}, err
+		}
+		cols = append(cols, column{"name", name})
+	}
+	for _, f := range []struct {
+		field, col string
+		v          optional[string]
+		email      bool
+	}{
+		{"contactName", "contact_name", in.ContactName, false}, {"contactPhone", "contact_phone", in.ContactPhone, false},
+		{"contactEmail", "contact_email", in.ContactEmail, true}, {"backupEmail", "backup_email", in.BackupEmail, true},
+	} {
+		if !f.v.Set {
+			continue
+		}
+		v := trimmed(f.v.Value)
+		if v != nil && (len(*v) > 150 || strings.ContainsRune(*v, 0)) {
+			return Carrier{}, invalid(f.field + " must be at most 150 characters")
+		}
+		if f.email && v != nil && !emailaddr.Valid(*v) {
+			return Carrier{}, invalid(f.field + " must be a valid email address")
+		}
+		cols = append(cols, column{f.col, v})
+	}
+	var vehicleTypes, branches []string
+	if in.VehicleTypeCodes != nil {
+		var err error
+		if vehicleTypes, err = uniqueCodes("vehicleTypeCodes", codes.VTY, *in.VehicleTypeCodes); err != nil {
+			return Carrier{}, err
+		}
+		cols = append(cols, column{"vehicle_type_codes", vehicleTypes})
+	}
+	if in.BranchCodes != nil {
+		var err error
+		if branches, err = uniqueCodes("branchCodes", codes.BRN, *in.BranchCodes); err != nil {
+			return Carrier{}, err
+		}
+		cols = append(cols, column{"branch_codes", branches})
+	}
+	if in.IsActive != nil {
+		cols = append(cols, column{"is_active", *in.IsActive})
+	}
+	if len(cols) == 0 {
+		return Carrier{}, invalid("provide at least one field to change")
+	}
+	var out Carrier
+	err := s.repo.inTx(ctx, func(ctx context.Context) error {
+		if _, err := s.repo.getCarrier(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+			return apperrors.ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if n, err := s.repo.activeVehicleTypes(ctx, vehicleTypes); err != nil {
+			return err
+		} else if n != len(vehicleTypes) {
+			return invalid("vehicleTypeCodes must all identify active vehicle types")
+		}
+		if n, err := s.repo.activeBranches(ctx, branches); err != nil {
+			return err
+		} else if n != len(branches) {
+			return invalid("branchCodes must all identify active branches")
+		}
+		var err error
+		out, err = s.repo.updateCarrier(ctx, code, cols, basemodel.Actor(ctx))
+		return err
+	})
+	return out, wrapConflict("update carrier", err, "a carrier with this name already exists")
+}
+
+// UpdateVehicle changes a vehicle or switches it off and on. A switched-off vehicle is not offered for new
+// bookings, and a carrier with no active vehicle of a type gets no bids for it. A new type is added to the
+// carrier's vehicle types when it lists any, as when a vehicle is added.
+func (s *Service) UpdateVehicle(ctx context.Context, code string, in VehiclePatch) (Vehicle, error) {
+	if !codes.Validate(codes.VEH, code) {
+		return Vehicle{}, invalid("code must be a vehicle code")
+	}
+	var cols []column
+	if in.RegistrationNumber != nil {
+		reg, err := requiredText("registrationNumber", strings.ToUpper(*in.RegistrationNumber), 30)
+		if err != nil {
+			return Vehicle{}, err
+		}
+		cols = append(cols, column{"registration_number", reg})
+	}
+	if in.VehicleTypeCode != nil {
+		ok, err := s.ActiveVehicleType(ctx, *in.VehicleTypeCode)
+		if err != nil {
+			return Vehicle{}, err
+		}
+		if !ok {
+			return Vehicle{}, invalid("vehicleTypeCode must identify an active vehicle type")
+		}
+		cols = append(cols, column{"vehicle_type_code", *in.VehicleTypeCode})
+	}
+	for _, f := range []struct {
+		field string
+		v     optional[float64]
+	}{{"length", in.Length}, {"breadth", in.Breadth}, {"capacity", in.Capacity}} {
+		if !f.v.Set {
+			continue
+		}
+		if f.v.Value != nil && (*f.v.Value <= 0 || *f.v.Value >= 1e6) {
+			return Vehicle{}, invalid(f.field + " must be above zero")
+		}
+		cols = append(cols, column{f.field, f.v.Value})
+	}
+	if in.TrailerNumbers != nil {
+		trailers, err := trailerNumbers(*in.TrailerNumbers)
+		if err != nil {
+			return Vehicle{}, err
+		}
+		cols = append(cols, column{"trailer_numbers", trailers})
+	}
+	if in.IsActive != nil {
+		cols = append(cols, column{"is_active", *in.IsActive})
+	}
+	if len(cols) == 0 {
+		return Vehicle{}, invalid("provide at least one field to change")
+	}
+	var out Vehicle
+	err := s.repo.inTx(ctx, func(ctx context.Context) error {
+		before, err := s.repo.getVehicle(ctx, code)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperrors.ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if out, err = s.repo.updateVehicle(ctx, code, cols, basemodel.Actor(ctx)); err != nil {
+			return err
+		}
+		if in.VehicleTypeCode != nil && *in.VehicleTypeCode != deref(before.VehicleTypeCode) {
+			return s.repo.addCarrierVehicleType(ctx, deref(out.CarrierCode), *in.VehicleTypeCode, basemodel.Actor(ctx))
+		}
+		return nil
+	})
+	return out, wrapConflict("update vehicle", err, "a vehicle with this registration number already exists")
 }
 
 // LinkUser sets users.carrier_code: a vendor account acts for the carrier, a field executive drives for it.

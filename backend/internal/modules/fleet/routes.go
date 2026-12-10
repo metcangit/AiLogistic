@@ -27,7 +27,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	protected.With(middleware.RequirePermission(rbac.VehicleTypesCreate)).Post("/vehicle-types", h.createVehicleType)
 	protected.With(middleware.RequirePermission(rbac.CarriersCreate)).Post("/carriers", h.createCarrier)
 	protected.With(middleware.RequirePermission(rbac.VehiclesCreate)).Post("/carriers/{code}/vehicles", h.createVehicle)
+	protected.With(middleware.RequirePermission(rbac.VehiclesUpdate)).Patch("/vehicles/{code}", h.updateVehicle)
 	manage := protected.With(middleware.RequirePermission(rbac.CarriersUpdate))
+	manage.Patch("/carriers/{code}", h.updateCarrier)
 	// Linking sets users.carrier_code for a vendor or a field executive; they move by being linked to another carrier.
 	manage.Put("/carriers/{code}/users/{userCode}", h.linkUser)
 }

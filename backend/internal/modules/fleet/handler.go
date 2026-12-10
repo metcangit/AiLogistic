@@ -75,6 +75,26 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, out, err)
 }
 
+func (h *Handler) updateCarrier(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[CarrierPatch](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.UpdateCarrier(r.Context(), chi.URLParam(r, "code"), in)
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
+func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[VehiclePatch](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.UpdateVehicle(r.Context(), chi.URLParam(r, "code"), in)
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
 func (h *Handler) linkUser(w http.ResponseWriter, r *http.Request) {
 	err := h.service.LinkUser(r.Context(), chi.URLParam(r, "code"), chi.URLParam(r, "userCode"))
 	h.respond(w, r, http.StatusNoContent, nil, err)
