@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { useEditParam } from '@/lib/use-edit-param'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { get } from '@/lib/api'
@@ -17,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/badge'
-import { emptyVehicle, vehicleForm, vehicleInput, vehiclePatch } from '@/lib/vehicle'
+import { choosableTypes, emptyVehicle, vehicleForm, vehicleInput, vehiclePatch } from '@/lib/vehicle'
 import { CheckList } from '@/components/check-list'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
@@ -44,6 +45,7 @@ export default function CarrierPage() {
   const [msg, setMsg] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
   const ok = (text: string) => setMsg({ tone: 'good', text })
   const fail = (e: unknown) => setMsg({ tone: 'error', text: problem(e) })
+  useEditParam(manage && !!carrier.data, () => carrier.data && setEditing(carrierForm(carrier.data)))
 
   if (carrier.isPending) return <LoadingRows rows={4} />
   if (carrier.isError) return <><PageHeader title="Carrier" back={{ href: '/carriers', label: 'Carriers' }} /><QueryError error={carrier.error} what="view this carrier" /></>
@@ -70,7 +72,7 @@ export default function CarrierPage() {
               <div className="flex flex-wrap gap-2 border-t pt-3">
                 <Button variant="outline" onClick={() => { setMsg(null); setEditing(carrierForm(c)) }}>Edit carrier</Button>
                 <Button variant="ghost" disabled={updateCarrier.isPending}
-                  onClick={() => updateCarrier.mutate({ isActive: !c.isActive }, { onSuccess: (x) => ok(x.isActive ? `${x.name} switched on. It gets bids again.` : `${x.name} switched off. It gets no new bids.`), onError: fail })}>
+                  onClick={() => updateCarrier.mutate({ isActive: !c.isActive }, { onSuccess: (x) => ok(x.isActive ? `${x.name} switched on. It gets offers again.` : `${x.name} switched off. It gets no new offers.`), onError: fail })}>
                   {c.isActive ? 'Switch carrier off' : 'Switch carrier on'}
                 </Button>
               </div>
@@ -87,10 +89,10 @@ export default function CarrierPage() {
               <Input type="email" aria-label="Backup email" placeholder="Backup email" value={editing.backupEmail} onChange={(e) => setEditing({ ...editing, backupEmail: e.target.value })} />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <CheckList label="Vehicle types" options={types.data ?? []} value={editing.vehicleTypeCodes} onChange={(vehicleTypeCodes) => setEditing({ ...editing, vehicleTypeCodes })} />
+              <CheckList label="Vehicle types" options={choosableTypes(types.data, editing.vehicleTypeCodes)} value={editing.vehicleTypeCodes} onChange={(vehicleTypeCodes) => setEditing({ ...editing, vehicleTypeCodes })} />
               <CheckList label="Branches" options={branches.data ?? []} value={editing.branchCodes} onChange={(branchCodes) => setEditing({ ...editing, branchCodes })} />
             </div>
-            <p className="text-xs text-muted-foreground">The carrier only gets bids for the vehicle types it lists and for requests picked up at the branches it lists. Leave a list empty for no limit.</p>
+            <p className="text-xs text-muted-foreground">The carrier only gets offers for the vehicle types it lists and for requests picked up at the branches it lists. Leave a list empty for no limit.</p>
             <div className="flex flex-wrap gap-2">
               <Button disabled={!editing.name.trim() || updateCarrier.isPending}
                 onClick={() => updateCarrier.mutate({ ...editing, contactName: editing.contactName || null, contactPhone: editing.contactPhone || null, contactEmail: editing.contactEmail || null, backupEmail: editing.backupEmail || null },
@@ -105,10 +107,10 @@ export default function CarrierPage() {
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Vehicles</h2>
           <ul className="grid gap-2 text-sm">
-            {c.vehicles.length === 0 && <li className="text-muted-foreground">No vehicles. Without one, this carrier gets no bids.</li>}
+            {c.vehicles.length === 0 && <li className="text-muted-foreground">No vehicles. Without one, this carrier gets no offers.</li>}
             {c.vehicles.map((v) => editVeh?.code === v.code ? (
               <li key={v.code} className="grid gap-2 rounded-md border p-2">
-                <VehicleFields value={editVeh.form} onChange={(form) => setEditVeh({ code: v.code, form })} types={types.data ?? []} />
+                <VehicleFields value={editVeh.form} onChange={(form) => setEditVeh({ code: v.code, form })} types={choosableTypes(types.data, [v.vehicleTypeCode])} />
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" disabled={!editVeh.form.registrationNumber.trim() || !editVeh.form.vehicleTypeCode || updateVehicle.isPending}
                     onClick={() => updateVehicle.mutate({ code: v.code, ...vehiclePatch(editVeh.form) }, { onSuccess: () => { setEditVeh(null); ok('Vehicle saved.') }, onError: fail })}>Save vehicle</Button>
@@ -135,7 +137,7 @@ export default function CarrierPage() {
           </ul>
           {canAddVehicle && (
             <div className="grid gap-2 border-t pt-3">
-              <VehicleFields value={veh} onChange={setVeh} types={types.data ?? []} />
+              <VehicleFields value={veh} onChange={setVeh} types={choosableTypes(types.data)} />
               <Button variant="outline" disabled={!veh.registrationNumber.trim() || !veh.vehicleTypeCode || addVehicle.isPending}
                 onClick={() => addVehicle.mutate(vehicleInput(veh), { onSuccess: () => { setVeh(emptyVehicle); ok('Vehicle added.') }, onError: fail })}>Add vehicle</Button>
             </div>
@@ -154,7 +156,7 @@ export default function CarrierPage() {
         </CardContent></Card>
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Vendor accounts</h2>
-          <p className="text-xs text-muted-foreground">People who sign in to answer this carrier’s bids. Create them on the Users page with the Vendor role and this carrier.</p>
+          <p className="text-xs text-muted-foreground">People who sign in to answer this carrier’s offers. Create them on the Users page with the Vendor role and this carrier.</p>
           <ul className="grid gap-2 text-sm">
             {c.users.length === 0 && <li className="text-muted-foreground">No vendor account linked yet.</li>}
             {c.users.map((u) => (

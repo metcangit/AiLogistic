@@ -204,6 +204,10 @@ func (r *Repository) updateCarrier(ctx context.Context, code string, cols []colu
 	return updateByCode(ctx, r, "carriers", carrierColumns, code, cols, actor, scanCarrier)
 }
 
+func (r *Repository) updateVehicleType(ctx context.Context, code string, cols []column, actor string) (VehicleType, error) {
+	return updateByCode(ctx, r, "vehicle_types", vehicleTypeColumns, code, cols, actor, scanVehicleType)
+}
+
 func (r *Repository) updateVehicle(ctx context.Context, code string, cols []column, actor string) (Vehicle, error) {
 	return updateByCode(ctx, r, "vehicles", vehicleColumns, code, cols, actor, scanVehicle)
 }

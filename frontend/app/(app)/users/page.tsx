@@ -12,10 +12,15 @@ import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EmptyRow, Table } from '@/components/list-toolbar'
+import { EDIT_HEAD, EditCell, EmptyRow, Table } from '@/components/list-toolbar'
+import { ImportButton } from '@/components/import-button'
+import { userImport } from '@/lib/import-specs'
+import { useCarriers } from '@/hooks/use-fleet'
 
 function UserList() {
   const router = useRouter()
+  const { user: me } = useAuth()
+  const canUpdate = can(me?.role, 'users:update')
   const page = Math.max(1, Number(useSearchParams().get('page')) || 1)
   const users = useUserPage((page - 1) * PAGE_SIZE)
   const branches = useBranches()
@@ -30,9 +35,9 @@ function UserList() {
 
   return (
     <>
-      <Table head={['User', ['Email', 'hidden md:table-cell'], 'Role', ['Home branch', 'hidden sm:table-cell'], 'Status']}>
+      <Table head={['User', ['Email', 'hidden md:table-cell'], 'Role', ['Home branch', 'hidden sm:table-cell'], 'Status', ...(canUpdate ? [EDIT_HEAD] : [])]}>
         {users.data.users.length === 0 ? (
-          <EmptyRow cols={5}>{total === 0 ? 'No users yet.' : 'This page is empty.'}</EmptyRow>
+          <EmptyRow cols={canUpdate ? 6 : 5}>{total === 0 ? 'No users yet.' : 'This page is empty.'}</EmptyRow>
         ) : (
           users.data.users.map((u) => (
             <tr key={u.code} className="hover:bg-muted/40">
@@ -47,6 +52,8 @@ function UserList() {
               <td className="px-4 py-3">{ROLE_LABEL[u.role] ?? u.role}{u.userType === 'FIELD_EXECUTIVE' && <div className="text-xs text-muted-foreground">Field executive</div>}</td>
               <td className="hidden px-4 py-3 sm:table-cell">{u.branchCode ? (branchName.get(u.branchCode) ?? u.branchCode) : '—'}</td>
               <td className="px-4 py-3"><StatusBadge active={u.isActive} /></td>
+              {/* Only admins can change admins. */}
+              {canUpdate && (u.role !== 'admin' || me?.role === 'admin' ? <EditCell href={`/users/${u.code}`} name={u.fullName || u.username} /> : <td className="hidden sm:table-cell" />)}
             </tr>
           ))
         )}
@@ -68,17 +75,22 @@ function UserList() {
 
 export default function UsersPage() {
   const { user } = useAuth()
+  const branches = useBranches()
+  const carriers = useCarriers(can(user?.role, 'carriers:read'))
   return (
     <>
       <PageHeader
         title="Users"
         description="People who can sign in, their role, type and branches."
         actions={
-          can(user?.role, 'users:create') && (
-            <Button asChild>
-              <Link href="/users/new"><Plus /> Add user</Link>
-            </Button>
-          )
+          <>
+            {can(user?.role, 'users:create') && <ImportButton spec={userImport(user?.role, branches.data, carriers.data)} />}
+            {can(user?.role, 'users:create') && (
+              <Button asChild>
+                <Link href="/users/new"><Plus /> Add user</Link>
+              </Button>
+            )}
+          </>
         }
       />
       {can(user?.role, 'users:read') ? (

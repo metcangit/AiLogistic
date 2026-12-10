@@ -7,14 +7,17 @@ import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { formatDate } from '@/lib/utils'
 import { useBranches, useCities } from '@/hooks/use-locations'
+import { ImportButton } from '@/components/import-button'
+import { cityImport } from '@/lib/import-specs'
 import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
+import { EDIT_HEAD, EditCell, EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
 
 export default function CitiesPage() {
   const { user } = useAuth()
+  const canUpdate = can(user?.role, 'locations:update')
   const cities = useCities()
   const branches = useBranches()
   const [query, setQuery] = useState('')
@@ -39,13 +42,16 @@ export default function CitiesPage() {
         title="Cities"
         description={cities.data ? `${cities.data.length} ${cities.data.length === 1 ? 'city' : 'cities'} on record` : undefined}
         actions={
-          can(user?.role, 'locations:create') && (
-            <Button asChild>
-              <Link href="/cities/new">
-                <Plus /> Add city
-              </Link>
-            </Button>
-          )
+          <>
+            {can(user?.role, 'locations:create') && <ImportButton spec={cityImport()} />}
+            {can(user?.role, 'locations:create') && (
+              <Button asChild>
+                <Link href="/cities/new">
+                  <Plus /> Add city
+                </Link>
+              </Button>
+            )}
+          </>
         }
       />
       {cities.isPending ? (
@@ -55,9 +61,9 @@ export default function CitiesPage() {
       ) : (
         <>
           <ListToolbar query={query} onQuery={setQuery} status={status} onStatus={setStatus} placeholder="Search by name, state or code" />
-          <Table head={['City', ['Country', 'hidden sm:table-cell'], 'Branches', 'Status', ['Last changed', 'hidden md:table-cell']]}>
+          <Table head={['City', ['Country', 'hidden sm:table-cell'], 'Branches', 'Status', ['Last changed', 'hidden md:table-cell'], ...(canUpdate ? [EDIT_HEAD] : [])]}>
             {rows.length === 0 ? (
-              <EmptyRow cols={5}>
+              <EmptyRow cols={canUpdate ? 6 : 5}>
                 {cities.data.length === 0 ? 'No cities yet. Add the first city to start creating branches.' : 'No cities match this search.'}
               </EmptyRow>
             ) : (
@@ -73,6 +79,7 @@ export default function CitiesPage() {
                   <td className="px-4 py-3 tabular-nums">{branches.data ? (branchCount.get(c.code) ?? 0) : '…'}</td>
                   <td className="px-4 py-3"><StatusBadge active={c.isActive} /></td>
                   <td className="hidden px-4 py-3 text-muted-foreground md:table-cell">{formatDate(c.updatedAt)}</td>
+                  {canUpdate && <EditCell href={`/cities/${c.code}`} name={c.name || c.code} />}
                 </tr>
               ))
             )}

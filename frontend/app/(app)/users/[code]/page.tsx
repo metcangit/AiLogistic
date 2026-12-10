@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { useEditParam } from '@/lib/use-edit-param'
 import { useState } from 'react'
 import { Loader2, Pencil } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
@@ -32,6 +33,8 @@ export default function UserPage() {
   const carriers = useCarriers(can(me?.role, 'carriers:read'))
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
+  const t = target.data
+  useEditParam(!!me && !!t && can(me.role, 'users:update') && (t.role !== 'admin' || me.role === 'admin'), () => setEditing(true))
 
   if (target.isPending) return <LoadingRows rows={4} />
   if (target.isError) {

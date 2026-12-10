@@ -1,5 +1,6 @@
 'use client'
 
+import { offerCode, offerWords } from '@/lib/wording'
 import { Fragment, useState } from 'react'
 import { History } from 'lucide-react'
 import { inr, timeLeft, when, type BookingRequest, type HistoryItem } from '@/lib/bookings'
@@ -11,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { Note, problem, StatusPill } from './parts'
 
 const approvedText = (vendor: string | null | undefined, n: number) =>
-  `${vendor} approved. ${n === 0 ? 'No other bids to reject.' : n === 1 ? '1 other bid rejected.' : `${n} other bids rejected.`}`
+  `${vendor} approved. ${n === 0 ? 'No other offers to reject.' : n === 1 ? '1 other offer rejected.' : `${n} other offers rejected.`}`
 
 /** The bids of one request, with Approve where allowed. Used by the expanded row and the side panel. */
 export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { tone: 'good' | 'error'; text: string }) => void }) {
@@ -25,7 +26,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
 
   return (
     <>
-      {canApprove && <Note>Approve one accepted bid. All other open bids are rejected automatically.</Note>}
+      {canApprove && <Note>Approve one accepted offer. All other open offers are rejected automatically.</Note>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-xs text-muted-foreground">
@@ -47,7 +48,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
                 </td>
                 <td className="py-2.5 pr-2">
                   <div className="font-medium">{b.vendorName}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground">{b.code}</div>
+                  <div className="font-mono text-[11px] text-muted-foreground">{offerCode(b.code)}</div>
                   {b.priority != null && <div className="text-[11px] text-muted-foreground">Priority {b.priority}{b.statusCode === 'BB_PENDING' && b.expiryDatetime ? ` · ${timeLeft(b.expiryDatetime)}` : ''}</div>}
                   {/* On phones status and update count move into the vendor and rate cells so Approve stays visible. */}
                   <div className="mt-1 sm:hidden"><StatusPill code={b.statusCode} /></div>
@@ -73,7 +74,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
                   {b.isApproved && b.approvedBy && <span className="text-xs text-muted-foreground">by {b.approvedBy}</span>}
                   {b.vehicleCode && <div className="text-xs text-muted-foreground">{b.vehicleNumber ?? b.vehicleCode} · {b.driverName ?? b.driverCode}{b.helperDriverName ? ` + ${b.helperDriverName}` : ''}</div>}
                   <Button size="sm" variant="ghost" className="mt-1 text-muted-foreground" aria-expanded={logOf === b.code}
-                    aria-label={`History of ${b.code}`} onClick={() => setLogOf(logOf === b.code ? null : b.code)}>
+                    aria-label={`History of ${offerCode(b.code)}`} onClick={() => setLogOf(logOf === b.code ? null : b.code)}>
                     <History />History
                   </Button>
                 </td>
@@ -91,20 +92,20 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
           </tbody>
         </table>
       </div>
-      {canApprove && !bids.some((b) => b.statusCode === 'BB_ACCEPTED') && <Note>No accepted bids yet.</Note>}
+      {canApprove && !bids.some((b) => b.statusCode === 'BB_ACCEPTED') && <Note>No accepted offers yet.</Note>}
     </>
   )
 }
 
 /** One bid's steps, newest first. */
 function BidLog({ items }: { items: HistoryItem[] }) {
-  if (items.length === 0) return <p className="text-xs text-muted-foreground">No history recorded for this bid.</p>
+  if (items.length === 0) return <p className="text-xs text-muted-foreground">No history recorded for this offer.</p>
   return (
     <ol className="grid gap-2">
       {items.map((h, i) => (
         <li key={i} className="relative pl-4">
           <span className="absolute left-0 top-1.5 size-2 rounded-full bg-primary" aria-hidden />
-          <div className="text-sm">{h.text}</div>
+          <div className="text-sm">{offerWords(h.text)}</div>
           {h.remarks && <div className="text-xs text-muted-foreground">“{h.remarks}”</div>}
           <div className="text-[11px] text-muted-foreground">{when(h.at)} · {h.actor}</div>
         </li>

@@ -40,6 +40,16 @@ func (h *Handler) createVehicleType(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, out, err)
 }
 
+func (h *Handler) updateVehicleType(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[VehicleTypePatch](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.UpdateVehicleType(r.Context(), chi.URLParam(r, "code"), in)
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
 func (h *Handler) listAllVehicles(w http.ResponseWriter, r *http.Request) {
 	list, err := h.service.ListAllVehicles(r.Context())
 	h.respond(w, r, http.StatusOK, list, err)

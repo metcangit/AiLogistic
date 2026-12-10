@@ -1,5 +1,6 @@
 'use client'
 
+import { offerWords } from '@/lib/wording'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { ApiError } from '@/lib/api'
@@ -97,8 +98,8 @@ export const Note = ({ tone = 'mute', children }: { tone?: 'mute' | 'good' | 'er
 /** API refusals carry a stable code; the message is written for people. */
 export function problem(e: unknown) {
   if (e instanceof ApiError) {
-    if (e.code === 'STALE_VERSION' || e.code === 'INVALID_TRANSITION') return `${e.message} The panel now shows the latest state.`
-    return e.message
+    if (e.code === 'STALE_VERSION' || e.code === 'INVALID_TRANSITION') return `${offerWords(e.message)} The panel now shows the latest state.`
+    return offerWords(e.message)
   }
   return 'Can’t reach the server. Check that the API is running.'
 }

@@ -33,3 +33,11 @@ export function vehiclePatch(v: typeof emptyVehicle): VehiclePatch {
     trailerNumbers: v.trailers.split(',').map((t) => t.trim()).filter(Boolean),
   }
 }
+
+/** Vehicle types that can still be chosen: the active ones, plus any switched-off type already in use here so it
+ * stays visible (marked) and can be removed. */
+export function choosableTypes<T extends { code: string; name: string | null; isActive: boolean | null }>(types: T[] | undefined, keep: (string | null | undefined)[] = []): T[] {
+  return (types ?? [])
+    .filter((t) => t.isActive !== false || keep.includes(t.code))
+    .map((t) => (t.isActive === false ? { ...t, name: `${t.name ?? t.code} (switched off)` } : t))
+}

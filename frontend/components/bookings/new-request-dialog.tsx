@@ -106,7 +106,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
           <Field id="nr-dest" label="Destination branch" error={errors.destinationBranchCode?.message}>
             <select className={selectClass} {...form.register('destinationBranchCode')}>{opts(activeBranches, 'Choose a branch')}</select>
           </Field>
-          <Field id="nr-type" label="Vehicle type" hint="Bids go to the first priority carriers for this lane and type." error={errors.vehicleTypeCode?.message}>
+          <Field id="nr-type" label="Vehicle type" hint="Offers go to the first priority carriers for this lane and type." error={errors.vehicleTypeCode?.message}>
             <select className={selectClass} {...form.register('vehicleTypeCode')}>{opts(activeTypes, 'Choose a vehicle type')}</select>
           </Field>
           <Field id="nr-rate" label="Base rate (INR)" error={errors.baseRate?.message}>
@@ -125,8 +125,8 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
         </div>
         {cfg && (
           <Note>
-            Bid mode comes from configuration: {MODE_LABEL[cfg.bidMode]}
-            {cfg.bidMode === 'ACCEPT_WITH_RATE' && <>, up to {cfg.maxBidResponses} rate updates per bid</>}. It is not set per request.
+            Response mode comes from configuration: {MODE_LABEL[cfg.bidMode]}
+            {cfg.bidMode === 'ACCEPT_WITH_RATE' && <>, up to {cfg.maxBidResponses} rate updates per offer</>}. It is not set per request.
           </Note>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -139,18 +139,18 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
           <Field id="nr-expiry" label="Request open for (minutes)" error={errors.expiryInMin?.message}>
             <Input type="number" min="1" inputMode="numeric" {...form.register('expiryInMin')} />
           </Field>
-          <Field id="nr-bid-expiry" label="Each bid open for (minutes)" hint="Then the next priority is asked." error={errors.bidExpiryInMin?.message}>
+          <Field id="nr-bid-expiry" label="Each offer open for (minutes)" hint="Then the next priority is asked." error={errors.bidExpiryInMin?.message}>
             <Input type="number" min="1" inputMode="numeric" {...form.register('bidExpiryInMin')} />
           </Field>
         </div>
         {groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
           <Note tone="error">
-            This lane has {groups} priority groups. With {bidMin}-minute bids, only the first {reachable} can be asked before the request closes after {requestMin} minutes.
+            This lane has {groups} priority groups. With {bidMin}-minute offers, only the first {reachable} can be asked before the request closes after {requestMin} minutes.
             Keep the request open for at least {groups * bidMin} minutes, or shorten each bid.
           </Note>
         )}
         <div className="flex gap-2 pt-1">
-          <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and send bids</Button>
+          <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and send offers</Button>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         </div>
       </form>

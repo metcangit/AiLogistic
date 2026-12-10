@@ -1,6 +1,8 @@
 'use client'
 
-import { Search } from 'lucide-react'
+import Link from 'next/link'
+import { Pencil, Search } from 'lucide-react'
+import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { cn } from '@/lib/utils'
 
@@ -89,3 +91,18 @@ export function EmptyRow({ cols, children }: { cols: number; children: React.Rea
     </tr>
   )
 }
+
+/** The last column of a list: opens the row's page with its edit form already open. */
+export function EditCell({ href, name }: { href: string; name: string }) {
+  return (
+    // Hidden on phones, where the name already opens the page and its Edit button.
+    <td className="hidden whitespace-nowrap px-4 py-2 text-right sm:table-cell">
+      <Button asChild size="sm" variant="ghost">
+        <Link href={`${href}?edit=1`} aria-label={`Edit ${name}`}><Pencil /> Edit</Link>
+      </Button>
+    </td>
+  )
+}
+
+/** Heading for the Edit column (no visible label). */
+export const EDIT_HEAD: [string, string] = ['', 'hidden w-px sm:table-cell']

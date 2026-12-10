@@ -44,6 +44,7 @@ function useFleetWrite<V, R>(fn: (v: V) => Promise<R>) {
 
 export const useCreateCarrier = () => useFleetWrite((v: { name: string; contactName?: string; contactPhone?: string; contactEmail?: string; backupEmail?: string; vehicleTypeCodes?: string[]; branchCodes?: string[] }) => post<Carrier>('/carriers', v))
 export const useCreateVehicleType = () => useFleetWrite((v: { name: string; description?: string }) => post('/vehicle-types', v))
+export const useUpdateVehicleType = () => useFleetWrite(({ code, ...v }: { code: string; name?: string; description?: string | null; isActive?: boolean }) => patch(`/vehicle-types/${code}`, v))
 export const useAddVehicle = (carrier: string) => useFleetWrite((v: VehicleBody) => post(`/carriers/${carrier}/vehicles`, v))
 export const useLinkVendor = (carrier: string) => useFleetWrite((userCode: string) => put<void>(`/carriers/${carrier}/users/${userCode}`, {}))
 export const useCreateVehicle = () => useFleetWrite(({ carrierCode, ...v }: VehicleBody & { carrierCode: string }) => post(`/carriers/${carrierCode}/vehicles`, v))

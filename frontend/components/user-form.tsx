@@ -178,7 +178,7 @@ export function UserForm({
         </Field>
         {/* Mounted once the carriers are loaded, so a preset carrier shows as selected. */}
         {hasCarrier && !carriers.isPending && (
-          <Field id="user-carrier" label={vendor ? 'Carrier' : 'Carrier (optional)'} hint={vendor ? 'The vendor answers booking bids for this carrier.' : 'The carrier this person drives for.'} error={errors.carrierCode?.message}>
+          <Field id="user-carrier" label={vendor ? 'Carrier' : 'Carrier (optional)'} hint={vendor ? 'The vendor answers booking offers for this carrier.' : 'The carrier this person drives for.'} error={errors.carrierCode?.message}>
             <select className={selectClass} {...form.register('carrierCode')}>
               <option value="">{vendor ? 'Choose a carrier' : 'No carrier'}</option>
               {(carriers.data ?? []).filter((c) => c.isActive !== false || c.code === user?.carrierCode).map((c) => (

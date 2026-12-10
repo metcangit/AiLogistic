@@ -11,7 +11,7 @@ import { Note, problem, StatusPill } from './parts'
 const deadline = (r: BookingRequest) =>
   isBidding(r.statusCode) ? timeLeft(r.expiryDatetime)
     : r.statusCode === 'BR_VEHICLE_INFO_PENDING' && r.vehicleInfoDueAt ? `Vehicle info due ${when(r.vehicleInfoDueAt)}`
-    : CLOSED_REQUEST.includes(r.statusCode ?? '') || r.statusCode === 'BR_CONFIRMED' ? `Bidding closed ${when(r.expiryDatetime)}`
+    : CLOSED_REQUEST.includes(r.statusCode ?? '') || r.statusCode === 'BR_CONFIRMED' ? `Offers closed ${when(r.expiryDatetime)}`
     : ''
 
 const rowClass = 'grid flex-1 items-center gap-x-4 gap-y-1 py-3 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
@@ -32,7 +32,7 @@ export function RequestList({ requests, onOpen }: { requests: BookingRequest[]; 
         return (
           <li key={r.code}>
             <div className="flex items-stretch hover:bg-muted/40">
-              <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} bids of ${r.code}`} onClick={() => toggle(r.code)}
+              <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} offers of ${r.code}`} onClick={() => toggle(r.code)}
                 className="grid w-12 shrink-0 place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <span className="grid size-6 place-items-center rounded-md border bg-card">{isOpen ? <Minus className="size-3.5" /> : <Plus className="size-3.5" />}</span>
               </button>
@@ -63,7 +63,7 @@ function ExpandedBids({ code, onOpen }: { code: string; onOpen: () => void }) {
   return (
     <div className="border-t bg-muted/30 py-3 pl-12 pr-4">
       {notice && <Note tone={notice.tone}>{notice.text}</Note>}
-      {r ? <BidTable r={r} onNotice={setNotice} /> : error ? <Note tone="error">{problem(error)}</Note> : <p className="text-sm text-muted-foreground">Loading bids…</p>}
+      {r ? <BidTable r={r} onNotice={setNotice} /> : error ? <Note tone="error">{problem(error)}</Note> : <p className="text-sm text-muted-foreground">Loading offers…</p>}
       <Button size="sm" variant="outline" className="mt-2" onClick={onOpen}>Open full details</Button>
     </div>
   )

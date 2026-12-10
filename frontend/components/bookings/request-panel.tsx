@@ -1,5 +1,6 @@
 'use client'
 
+import { offerWords } from '@/lib/wording'
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
@@ -16,8 +17,8 @@ import { Facts, Note, problem, SectionLabel, SidePanel, StatusPill } from './par
 // changed, so the message says "updated", not "closed".
 const expiryText = (n: number) =>
   n === 0 ? 'Expiry job ran. Nothing was due.'
-    : n === 1 ? 'Expiry job updated 1 request: expired bids moved it to the next priority, or it closed.'
-    : `Expiry job updated ${n} requests: expired bids moved them to the next priority, or they closed.`
+    : n === 1 ? 'Expiry job updated 1 request: expired offers moved it to the next priority, or it closed.'
+    : `Expiry job updated ${n} requests: expired offers moved them to the next priority, or they closed.`
 
 export function RequestPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const { user } = useAuth()
@@ -50,14 +51,14 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
         ['Appointment', when(r.appointmentTime)],
         ['Delivery', when(r.deliveryTime)],
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
-        ['Bid mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${r.maxBidResponses} rate updates` : ''}` : '-'],
+        ['Response mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${r.maxBidResponses} rate updates` : ''}` : '-'],
         ['Customer', r.customerName],
-        [bidding ? 'Bidding closes' : 'Bidding closed', `${when(r.expiryDatetime)}${bidding ? ` · ${timeLeft(r.expiryDatetime)}` : ''}`],
+        [bidding ? 'Offers close' : 'Offers closed', `${when(r.expiryDatetime)}${bidding ? ` · ${timeLeft(r.expiryDatetime)}` : ''}`],
         ...(bidding && r.currentPriority != null ? [['Asking priority', String(r.currentPriority)] as [string, string]] : []),
         ...(r.vehicleInfoDueAt && r.statusCode === 'BR_VEHICLE_INFO_PENDING' ? [['Vehicle info due', when(r.vehicleInfoDueAt)] as [string, string]] : []),
       ]} />
 
-      <SectionLabel>Bids</SectionLabel>
+      <SectionLabel>Offers</SectionLabel>
       <BidTable r={r} onNotice={setNotice} />
 
       {(canCancel || canRebroadcast || canRunExpiry) && (
@@ -67,7 +68,7 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
               onClick={() => rebroadcast.mutate(r.code, {
                 onSuccess: ({ addedBidCount }) => done(addedBidCount === 0
                   ? 'No new eligible carriers at this priority.'
-                  : `Sent ${addedBidCount} new bid${addedBidCount === 1 ? '' : 's'}.`),
+                  : `Sent ${addedBidCount} new offer${addedBidCount === 1 ? '' : 's'}.`),
                 onError: failed,
               })}>
               {rebroadcast.isPending && <Loader2 className="animate-spin" />}
@@ -100,7 +101,7 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
         {r.history?.map((h, i) => (
           <li key={i} className="relative pl-5">
             <span className="absolute left-0 top-1.5 size-2.5 rounded-full bg-primary" aria-hidden />
-            <div className="text-sm">{h.text}</div>
+            <div className="text-sm">{offerWords(h.text)}</div>
             {h.remarks && <div className="text-xs text-muted-foreground">“{h.remarks}”</div>}
             <div className="text-[11px] text-muted-foreground">{when(h.at)} · {h.actor}</div>
           </li>

@@ -17,7 +17,9 @@ export function Field({
 }) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined
   return (
-    <div className="grid gap-1.5">
+    // content-start: when a row neighbour is taller (it has a hint), keep label and control at the top instead of
+    // spreading the extra height between them, so controls in the same row line up.
+    <div className="grid content-start gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       {React.cloneElement(children, { id, 'aria-invalid': !!error || undefined, 'aria-describedby': describedBy })}
       {error ? (

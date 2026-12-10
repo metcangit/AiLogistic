@@ -181,6 +181,37 @@ func (s *Service) CreateVehicleType(ctx context.Context, in VehicleTypeInput) (V
 	return out, wrapConflict("create vehicle type", err, "a vehicle type with this name already exists")
 }
 
+// UpdateVehicleType renames a vehicle type, changes its description or switches it on or off. A type that is
+// switched off can no longer be chosen for new requests, vehicles or carriers; existing records keep it.
+func (s *Service) UpdateVehicleType(ctx context.Context, code string, in VehicleTypePatch) (VehicleType, error) {
+	if !codes.Validate(codes.VTY, code) {
+		return VehicleType{}, invalid("code must be a vehicle type code")
+	}
+	var cols []column
+	if in.Name != nil {
+		name, err := requiredText("name", *in.Name, 100)
+		if err != nil {
+			return VehicleType{}, err
+		}
+		cols = append(cols, column{"name", name})
+	}
+	if in.Description.Set {
+		v := trimmed(in.Description.Value)
+		if v != nil && strings.ContainsRune(*v, 0) {
+			return VehicleType{}, invalid("description must be text")
+		}
+		cols = append(cols, column{"description", v})
+	}
+	if in.IsActive != nil {
+		cols = append(cols, column{"is_active", *in.IsActive})
+	}
+	if len(cols) == 0 {
+		return VehicleType{}, invalid("provide at least one field to change")
+	}
+	out, err := s.repo.updateVehicleType(ctx, code, cols, basemodel.Actor(ctx))
+	return out, wrapConflict("update vehicle type", err, "a vehicle type with this name already exists")
+}
+
 func (s *Service) CreateCarrier(ctx context.Context, in CarrierInput) (Carrier, error) {
 	name, err := requiredText("name", in.Name, 150)
 	if err != nil {

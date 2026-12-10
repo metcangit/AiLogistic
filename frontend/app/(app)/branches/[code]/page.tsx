@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { useEditParam } from '@/lib/use-edit-param'
 import { useState } from 'react'
 import { Pencil } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
@@ -25,6 +26,7 @@ export default function BranchPage() {
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   const canEdit = can(user?.role, 'locations:update')
+  useEditParam(canEdit && !!branch.data, () => setEditing(true))
 
   if (branch.isPending) return <LoadingRows rows={4} />
   if (branch.isError) {

@@ -73,6 +73,13 @@ type VehicleTypeInput struct {
 	Description *string `json:"description"`
 }
 
+// VehicleTypePatch changes a vehicle type; fields left out stay as they are. A description set to null or "" is cleared.
+type VehicleTypePatch struct {
+	Name        *string          `json:"name"`
+	Description optional[string] `json:"description"`
+	IsActive    *bool            `json:"isActive"`
+}
+
 type CarrierInput struct {
 	Name             string   `json:"name"`
 	ContactName      *string  `json:"contactName"`

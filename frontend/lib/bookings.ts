@@ -23,7 +23,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 }
 export interface BidConfig { bidMode: BidMode; maxBidResponses: number; requestExpiryMin: number; bidExpiryMin: number; approvalModes: ApprovalMode[]; vehicleInfoHours: number }
 export interface Customer { code: string; name: string }
-export interface VehicleType { code: string; name: string | null; isActive: boolean | null }
+export interface VehicleType { code: string; name: string | null; description?: string | null; isActive: boolean | null }
 
 export interface HistoryItem {
   bookingRequestCode: string | null

@@ -1,5 +1,6 @@
 'use client'
 
+import { offerCode } from '@/lib/wording'
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { inr, isBidding, MODE_LABEL, timeLeft, toRate, when } from '@/lib/bookings'
@@ -27,7 +28,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const [notice, setNotice] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
 
   if (!b || !r) {
-    return <SidePanel title={code} onClose={onClose}>{error ? <Note tone="error">{problem(error)}</Note> : <p className="text-sm text-muted-foreground">Loading…</p>}</SidePanel>
+    return <SidePanel title={offerCode(code)} onClose={onClose}>{error ? <Note tone="error">{problem(error)}</Note> : <p className="text-sm text-muted-foreground">Loading…</p>}</SidePanel>
   }
   const rateMode = r.bidMode === 'ACCEPT_WITH_RATE'
   const max = r.maxBidResponses ?? 1
@@ -41,7 +42,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const failed = (e: unknown) => setNotice({ tone: 'error', text: problem(e) })
 
   return (
-    <SidePanel title={b.code} meta={<><StatusPill code={b.statusCode} /><span className="font-mono text-xs text-muted-foreground">{r.code}</span></>} onClose={onClose}>
+    <SidePanel title={offerCode(b.code)} meta={<><StatusPill code={b.statusCode} /><span className="font-mono text-xs text-muted-foreground">{r.code}</span></>} onClose={onClose}>
       {notice && <Note tone={notice.tone}>{notice.text}</Note>}
       <Facts items={[
         ['Route', `${r.originBranchName} → ${r.destinationBranchName}`],
@@ -49,7 +50,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         ['Appointment', when(r.appointmentTime)],
         ['Delivery', when(r.deliveryTime)],
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
-        ['Bid mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${max} rate updates` : ''}` : '-'],
+        ['Response mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${max} rate updates` : ''}` : '-'],
         ...(open ? [['Respond by', `${when(respondBy)} · ${timeLeft(respondBy)}`] as [string, string]] : []),
         ...(b.rate != null ? [['Your rate', <span key="r" className="font-mono">{inr(b.rate)}{b.rank != null && <span className="font-sans text-muted-foreground"> · rank {b.rank}</span>}</span>] as [string, ReactNode]] : []),
       ]} />
@@ -83,7 +84,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
               <div className="flex flex-wrap gap-2">
                 <Button variant="destructive" disabled={decline.isPending}
                   onClick={() => decline.mutate({ code: b.code, remarks: reason.trim() || undefined, version: b.version }, {
-                    onSuccess: () => { setDeclining(false); setReason(''); done('Bid declined. The dispatcher sees it in the history.') },
+                    onSuccess: () => { setDeclining(false); setReason(''); done('Offer declined. The dispatcher sees it in the history.') },
                     onError: failed,
                   })}>
                   {decline.isPending && <Loader2 className="animate-spin" />}Decline this request
@@ -97,7 +98,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
 
       {b.statusCode === 'BB_ACCEPTED' && open && rateMode && (left > 0 ? (
         <div className="grid gap-3">
-          <Note>Accepted at {inr(b.rate)}. You can change your rate {left} more time{left === 1 ? '' : 's'} until the dispatcher approves a bid.</Note>
+          <Note>Accepted at {inr(b.rate)}. You can change your rate {left} more time{left === 1 ? '' : 's'} until the dispatcher approves an offer.</Note>
           <Field id="bid-new-rate" label="New rate (INR)">
             <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
           </Field>
@@ -109,11 +110,11 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         </div>
       ) : <Note>Accepted at {inr(b.rate)}. You have used all {max} rate updates. Waiting for the dispatcher.</Note>)}
       {b.statusCode === 'BB_ACCEPTED' && open && !rateMode && <Note>Accepted. Waiting for the dispatcher to approve.</Note>}
-      {b.statusCode === 'BB_ACCEPTED' && !open && <Note>Bidding has closed. Waiting for the dispatcher to approve a bid.</Note>}
+      {b.statusCode === 'BB_ACCEPTED' && !open && <Note>Offers have closed. Waiting for the dispatcher to approve one.</Note>}
 
       {approved && (
         <div className="grid gap-3">
-          <Note tone="good">Your bid was approved. Add the vehicle and driver to confirm the booking{r.vehicleInfoDueAt ? ` by ${when(r.vehicleInfoDueAt)}` : ''}.</Note>
+          <Note tone="good">Your offer was approved. Add the vehicle and driver to confirm the booking{r.vehicleInfoDueAt ? ` by ${when(r.vehicleInfoDueAt)}` : ''}.</Note>
           <Field id="bid-vehicle" label="Vehicle" hint={`Active ${r.vehicleTypeName} vehicles of your fleet`}>
             <select className={selectClass} value={f.vehicleCode} onChange={(e) => setF({ ...f, vehicleCode: e.target.value })}>
               <option value="">Choose a vehicle</option>
@@ -147,8 +148,8 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       {b.statusCode === 'BB_CONFIRMED' && (
         <Note tone="good">Booking confirmed with {b.vehicleNumber ?? b.vehicleCode}, driver {b.driverName ?? b.driverCode}{b.helperDriverName ? `, helper ${b.helperDriverName}` : ''}.</Note>
       )}
-      {['BB_REJECTED', 'BB_EXPIRED', 'BB_CANCELLED'].includes(b.statusCode ?? '') && !notice && <Note>This bid is closed. No further action is possible.</Note>}
-      {b.statusCode === 'BB_PENDING' && !open && <Note>Bidding on this request has closed.</Note>}
+      {['BB_REJECTED', 'BB_EXPIRED', 'BB_CANCELLED'].includes(b.statusCode ?? '') && !notice && <Note>This offer is closed. No further action is possible.</Note>}
+      {b.statusCode === 'BB_PENDING' && !open && <Note>Offers on this request have closed.</Note>}
 
       {rateMode && (resp.data?.length ?? 0) > 0 && (
         <>

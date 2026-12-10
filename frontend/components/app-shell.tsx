@@ -3,16 +3,16 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Database, LogOut, Menu, X, Truck, Gavel, CalendarRange } from 'lucide-react'
+import { Database, LogOut, Menu, X, Truck, Inbox, CalendarRange, Settings } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { Logo } from './logo'
-import { isMasterPath, MasterTabs, mastersFor } from './masters'
+import { SectionTabs, sectionOf, tabsFor } from './masters'
 
 const NAV = [
   { href: '/bookings', label: 'Bookings', icon: Truck, permission: 'bookings:read' },
-  { href: '/my-bids', label: 'My bids', icon: Gavel, permission: 'bids:read_own', unless: 'bookings:read' },
+  { href: '/my-bids', label: 'My offers', icon: Inbox, permission: 'bids:read_own', unless: 'bookings:read' },
   { href: '/vehicle-capacity', label: 'Vehicle capacity', icon: CalendarRange, permission: 'capacities:read' },
 ]
 
@@ -40,8 +40,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Staff work from Bookings; the vendor inbox is only for vendor accounts.
   const items = NAV.filter((n) => can(user.role, n.permission) && !('unless' in n && can(user.role, n.unless as string)))
-  const inMasters = isMasterPath(pathname)
-  if (mastersFor(user.role).length > 0) items.push({ href: '/masters', label: 'Masters', icon: Database, permission: '' })
+  const section = sectionOf(pathname)
+  if (tabsFor('/masters', user.role).length > 0) items.push({ href: '/masters', label: 'Masters', icon: Database, permission: '' })
+  if (tabsFor('/settings', user.role).length > 0) items.push({ href: '/settings', label: 'Settings', icon: Settings, permission: '' })
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-6 bg-sidebar p-4 text-sidebar-foreground">
@@ -66,7 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       <ul className="grid gap-1">
         {items.map(({ href, label, icon: Icon }) => {
-          const active = href === '/masters' ? inMasters : pathname === href || pathname.startsWith(`${href}/`)
+          const active = section ? section.href === href : pathname === href || pathname.startsWith(`${href}/`)
           return (
             <li key={href}>
               <Link
@@ -134,7 +135,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <main className="mx-auto w-full min-w-0 max-w-6xl p-4 sm:p-6 lg:p-8">
-        {inMasters && <MasterTabs role={user.role} />}
+        {section && <SectionTabs section={section} role={user.role} />}
         {children}
       </main>
     </div>
@@ -169,11 +170,12 @@ export function PageHeader({
         </Link>
       )}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid gap-1">
+        {/* The text block shrinks so the actions stay top right even under a long description; they wrap below only on narrow screens. */}
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
-        {actions && <div className="flex gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full shrink-0 flex-wrap gap-2">{actions}</div>}
       </div>
     </div>
   )

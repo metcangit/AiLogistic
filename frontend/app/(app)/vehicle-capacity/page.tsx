@@ -7,6 +7,8 @@ import { can } from '@/lib/permissions'
 import { useVehicleTypes } from '@/hooks/use-bookings'
 import { useCarriers } from '@/hooks/use-fleet'
 import { useAddCapacity, useCapacities, useRemoveCapacity, useUpdateCapacity, type Capacity } from '@/hooks/use-capacities'
+import { ImportButton } from '@/components/import-button'
+import { capacityImport } from '@/lib/import-specs'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -83,7 +85,10 @@ export default function VehicleCapacityPage() {
       <PageHeader
         title="Vehicle capacity"
         description={ownCarrierOnly ? 'How many vehicles you can give, by type and dates.' : 'How many vehicles each carrier can give, by type and dates.'}
-        actions={can(role, 'capacities:create') && <Button onClick={() => open()}><Plus /> Add capacity</Button>}
+        actions={<>
+          {can(role, 'capacities:create') && <ImportButton spec={capacityImport(types.data, carriers.data, pickCarrier)} />}
+          {can(role, 'capacities:create') && <Button onClick={() => open()}><Plus /> Add capacity</Button>}
+        </>}
       />
       {msg && <Note tone={msg.tone}>{msg.text}</Note>}
       {editing !== null && (

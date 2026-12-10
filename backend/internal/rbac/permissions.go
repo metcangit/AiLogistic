@@ -45,6 +45,7 @@ const (
 	VehiclesCreate     = "vehicles:create"
 	VehiclesUpdate     = "vehicles:update"
 	VehicleTypesCreate = "vehicle_types:create"
+	VehicleTypesUpdate = "vehicle_types:update"
 
 	// Vehicle capacity: every role can read it; vendors and office staff maintain it.
 	// Vendors and field executives only reach their own carrier's rows (enforced in the service).

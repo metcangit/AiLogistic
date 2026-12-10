@@ -1980,6 +1980,80 @@
         }
       }
     },
+    "/api/v1/vehicle-types/{code}": {
+      "patch": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Edit a vehicle type",
+        "operationId": "updateVehicleType",
+        "description": "Requires vehicle_types:update.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "$ref": "#/components/parameters/VehicleTypeCode"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleTypePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/VehicleType"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/api/v1/carriers": {
       "get": {
         "tags": [
@@ -4745,6 +4819,17 @@
           "pattern": "^VEH-[0-9]{6,}$",
           "example": "VEH-000001"
         }
+      },
+      "VehicleTypeCode": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "Vehicle type code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^VTY-[0-9]{6,}$",
+          "example": "VTY-000001"
+        }
       }
     },
     "responses": {
@@ -7488,6 +7573,26 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "VehicleTypePatch": {
+        "type": "object",
+        "description": "Fields left out stay as they are.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "null or an empty string clears it."
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "A switched-off type can no longer be chosen for new requests, vehicles or carriers."
           }
         }
       }

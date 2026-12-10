@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { useRequests, useSummary } from '@/hooks/use-bookings'
+import { useBidConfig, useCustomers, useRequests, useSummary, useVehicleTypes } from '@/hooks/use-bookings'
+import { useBranches } from '@/hooks/use-locations'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { LoadingRows, QueryError } from '@/components/query-state'
@@ -14,10 +15,12 @@ import { PAGE_SIZE, Pager, RequestList } from '@/components/bookings/request-lis
 import { Input } from '@/components/ui/input'
 import { RequestPanel } from '@/components/bookings/request-panel'
 import { NewRequestDialog } from '@/components/bookings/new-request-dialog'
+import { ImportButton } from '@/components/import-button'
+import { requestImport } from '@/lib/import-specs'
 
 const TABS = [
   { id: 'ALL', label: 'All requests' },
-  { id: 'BR_PENDING_BID', label: 'Pending bid' },
+  { id: 'BR_PENDING_BID', label: 'Pending' },
   { id: 'BR_PENDING_APPROVAL', label: 'Pending approval' },
   { id: 'BR_VEHICLE_INFO_PENDING', label: 'Vehicle info pending' },
   { id: 'BR_CONFIRMED', label: 'Confirmed' },
@@ -42,6 +45,10 @@ function Board() {
   const [search, setSearch] = useState('')
   const q = useDeferredValue(search.trim())
   const summary = useSummary()
+  const branches = useBranches()
+  const types = useVehicleTypes()
+  const customers = useCustomers()
+  const bidConfig = useBidConfig()
   const list = useRequests({ tab, closed, q, page, pageSize: PAGE_SIZE })
   const [flash, setFlash] = useState<string | null>(null)
   const requests = list.data?.data ?? []
@@ -57,10 +64,13 @@ function Board() {
     <>
       <PageHeader
         title="Bookings"
-        description="Booking requests sent to vendors, their bids and approvals."
-        actions={can(user?.role, 'bookings:create') && (
-          <Button onClick={() => go({ new: '1', request: null })}><Plus /> New booking request</Button>
-        )}
+        description="Booking requests sent to vendors, their offers and approvals."
+        actions={<>
+          {can(user?.role, 'bookings:create') && <ImportButton spec={requestImport(branches.data, types.data, customers.data, bidConfig.data)} />}
+          {can(user?.role, 'bookings:create') && (
+            <Button onClick={() => go({ new: '1', request: null })}><Plus /> New booking request</Button>
+          )}
+        </>}
       />
       {flash && <Note tone="good">{flash}</Note>}
       <PillTabs value={tab} onChange={(id) => go({ tab: id === 'ALL' ? null : id, closed: null, page: null, request: null })}

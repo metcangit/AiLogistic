@@ -153,3 +153,67 @@ func TestEditCarrierAndVehicle(t *testing.T) {
 		}
 	}
 }
+
+// TestEditVehicleType runs against PostgreSQL (FLEET_TEST_DATABASE_URL, or BOOKINGS_TEST_DATABASE_URL).
+func TestEditVehicleType(t *testing.T) {
+	url := os.Getenv("FLEET_TEST_DATABASE_URL")
+	if url == "" {
+		url = os.Getenv("BOOKINGS_TEST_DATABASE_URL")
+	}
+	if url == "" {
+		t.Skip("set FLEET_TEST_DATABASE_URL to run the fleet integration tests")
+	}
+	ctx := basemodel.WithActor(context.Background(), "tester")
+	pool, err := database.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	svc := NewService(NewRepository(pool))
+	tag := fmt.Sprint(time.Now().UnixNano())
+	desc := "old"
+	a, err := svc.CreateVehicleType(ctx, VehicleTypeInput{Name: "Type A " + tag, Description: &desc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.CreateVehicleType(ctx, VehicleTypeInput{Name: "Type B " + tag})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM vehicle_types WHERE code = ANY($1)", []string{a.Code, b.Code})
+	})
+	patch := func(code, body string) (VehicleType, error) {
+		var in VehicleTypePatch
+		if err := json.Unmarshal([]byte(body), &in); err != nil {
+			t.Fatal(err)
+		}
+		return svc.UpdateVehicleType(ctx, code, in)
+	}
+
+	got, err := patch(a.Code, fmt.Sprintf(`{"name": "  Type A2 %s ", "description": null, "isActive": false}`, tag))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deref(got.Name) != "Type A2 "+tag || got.Description != nil || got.IsActive == nil || *got.IsActive || deref(got.UpdatedBy) != "tester" {
+		t.Fatalf("vehicle type not updated as asked: %+v", got)
+	}
+	if active, err := svc.ActiveVehicleType(ctx, a.Code); err != nil || active {
+		t.Fatalf("switched-off type still active: %v %v", active, err)
+	}
+	// Left-out fields stay; a duplicate name is a conflict; empty patch, blank name and unknown code are refused.
+	if got, err = patch(a.Code, `{"isActive": true}`); err != nil || deref(got.Name) != "Type A2 "+tag {
+		t.Fatalf("partial patch: %+v %v", got, err)
+	}
+	if _, err := patch(b.Code, fmt.Sprintf(`{"name": "Type A2 %s"}`, tag)); !errors.Is(err, apperrors.ErrConflict) {
+		t.Fatalf("duplicate name: want conflict, got %v", err)
+	}
+	for _, body := range []string{`{}`, `{"name": "  "}`} {
+		if _, err := patch(b.Code, body); err == nil || errors.Is(err, apperrors.ErrConflict) {
+			t.Fatalf("%s: want a validation error, got %v", body, err)
+		}
+	}
+	if _, err := patch("VTY-999999", `{"isActive": false}`); !errors.Is(err, apperrors.ErrNotFound) {
+		t.Fatalf("unknown code: want not found, got %v", err)
+	}
+}

@@ -41,12 +41,12 @@ function Inbox() {
   return (
     <>
       <PageHeader
-        title="My bids"
+        title="My offers"
         description={carrier.data ? <>Requests sent to <b className="text-foreground">{carrier.data.name}</b>. You only see your own rates.</> : 'Requests sent to your fleet. You only see your own rates.'}
       />
       <PillTabs value={t.id} onChange={(id) => go({ tab: id, bid: null, page: null })}
         tabs={TABS.map((x) => ({ id: x.id, label: x.label, count: bids.data?.filter((b) => x.match(b.statusCode)).length }))} />
-      {bids.isPending ? <LoadingRows /> : bids.isError ? <QueryError error={bids.error} what="view bids" /> : rows!.length === 0 ? (
+      {bids.isPending ? <LoadingRows /> : bids.isError ? <QueryError error={bids.error} what="view offers" /> : rows!.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
           {t.id === 'NEW' ? 'No new requests for your fleet right now. New ones appear here automatically.' : 'Nothing in this list.'}
         </div>
@@ -63,6 +63,6 @@ function Inbox() {
 
 export default function MyBidsPage() {
   const { user } = useAuth()
-  if (!can(user?.role, 'bids:read_own')) return <><PageHeader title="My bids" /><NoAccess what="answer bids" /></>
+  if (!can(user?.role, 'bids:read_own')) return <><PageHeader title="My offers" /><NoAccess what="answer offers" /></>
   return <Suspense><Inbox /></Suspense>
 }

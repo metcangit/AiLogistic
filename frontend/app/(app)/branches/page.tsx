@@ -6,14 +6,17 @@ import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { useBranches, useCities } from '@/hooks/use-locations'
+import { ImportButton } from '@/components/import-button'
+import { branchImport } from '@/lib/import-specs'
 import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
+import { EDIT_HEAD, EditCell, EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
 
 export default function BranchesPage() {
   const { user } = useAuth()
+  const canUpdate = can(user?.role, 'locations:update')
   const branches = useBranches()
   const cities = useCities()
   const [query, setQuery] = useState('')
@@ -40,13 +43,16 @@ export default function BranchesPage() {
         title="Branches"
         description={branches.data ? `${branches.data.length} ${branches.data.length === 1 ? 'branch' : 'branches'} on record` : undefined}
         actions={
-          can(user?.role, 'locations:create') && (
-            <Button asChild>
-              <Link href="/branches/new">
-                <Plus /> Add branch
-              </Link>
-            </Button>
-          )
+          <>
+            {can(user?.role, 'locations:create') && <ImportButton spec={branchImport(cities.data)} />}
+            {can(user?.role, 'locations:create') && (
+              <Button asChild>
+                <Link href="/branches/new">
+                  <Plus /> Add branch
+                </Link>
+              </Button>
+            )}
+          </>
         }
       />
       {branches.isPending ? (
@@ -56,9 +62,9 @@ export default function BranchesPage() {
       ) : (
         <>
           <ListToolbar query={query} onQuery={setQuery} status={status} onStatus={setStatus} placeholder="Search by name, city or contact" />
-          <Table head={['Branch', 'City', ['Contact', 'hidden sm:table-cell'], ['Timezone', 'hidden lg:table-cell'], 'Status']}>
+          <Table head={['Branch', 'City', ['Contact', 'hidden sm:table-cell'], ['Timezone', 'hidden lg:table-cell'], 'Status', ...(canUpdate ? [EDIT_HEAD] : [])]}>
             {rows.length === 0 ? (
-              <EmptyRow cols={5}>
+              <EmptyRow cols={canUpdate ? 6 : 5}>
                 {branches.data.length === 0 ? 'No branches yet.' : 'No branches match this search.'}
               </EmptyRow>
             ) : (
@@ -85,6 +91,7 @@ export default function BranchesPage() {
                   </td>
                   <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{b.timezone}</td>
                   <td className="px-4 py-3"><StatusBadge active={b.isActive} /></td>
+                  {canUpdate && <EditCell href={`/branches/${b.code}`} name={b.name || b.code} />}
                 </tr>
               ))
             )}
