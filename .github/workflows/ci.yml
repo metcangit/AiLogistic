@@ -1,5 +1,6 @@
-# Runs on every push to main and on every pull request: backend tests against PostgreSQL, and the
-# frontend type-check and production build. A red check means the commit should not be demoed or merged.
+# Runs on every push to main and on every pull request: backend tests against PostgreSQL, the
+# frontend type-check and production build, and the browser tests in e2e/. A red check means the commit
+# should not be demoed or merged.
 name: CI
 
 on:
@@ -99,3 +100,82 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+  e2e:
+    name: Browser tests (demo flow, editing, import, layout)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: logistics
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: logistics_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U logistics -d logistics_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgres://logistics:ci_only@localhost:5432/logistics_e2e?sslmode=disable
+      E2E_BIN: ${{ github.workspace }}/.e2e-bin
+      E2E_BASE_URL: http://localhost:3000
+      API_URL: http://localhost:8081
+      # The tests type and check times in India time, as the demo users do.
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+
+      - name: Build the API and the seeders
+        working-directory: backend
+        run: |
+          go build -o "$E2E_BIN/api" ./cmd/api
+          go build -o "$E2E_BIN/seed-admin" ./cmd/seed-admin
+          go build -o "$E2E_BIN/seed-demo" ./cmd/seed-demo
+
+      - name: Build and start the dashboard
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          nohup npm run start -- --port 3000 > "$RUNNER_TEMP/dashboard.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000/login && exit 0; sleep 1; done
+          echo "Dashboard did not start"; cat "$RUNNER_TEMP/dashboard.log"; exit 1
+
+      - name: Install Playwright
+        run: |
+          python -m pip install -r e2e/requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run the suites (each on fresh demo data)
+        env:
+          E2E_API_LOG: ${{ runner.temp }}/api.log
+        run: python e2e/run.py
+
+      - name: Keep screenshots and logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure
+          path: |
+            e2e/screenshots/
+            ${{ runner.temp }}/api.log
+            ${{ runner.temp }}/dashboard.log
+          retention-days: 7
