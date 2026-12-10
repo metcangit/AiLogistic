@@ -1,6 +1,8 @@
 'use client'
 
-import { inr, timeLeft, type BookingRequest } from '@/lib/bookings'
+import { Fragment, useState } from 'react'
+import { History } from 'lucide-react'
+import { inr, timeLeft, when, type BookingRequest, type HistoryItem } from '@/lib/bookings'
 import { useApprove } from '@/hooks/use-bookings'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
@@ -15,6 +17,7 @@ const approvedText = (vendor: string | null | undefined, n: number) =>
 export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { tone: 'good' | 'error'; text: string }) => void }) {
   const { user } = useAuth()
   const approve = useApprove()
+  const [logOf, setLogOf] = useState<string | null>(null) // the bid whose history is open
   const rateMode = r.bidMode === 'ACCEPT_WITH_RATE'
   const canApprove = r.statusCode === 'BR_PENDING_APPROVAL' && can(user?.role, 'bookings:approve')
   // Lowest priority number first; within a priority, best rank first.
@@ -37,7 +40,8 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
           </thead>
           <tbody>
             {bids.map((b) => (
-              <tr key={b.code} className={cn('border-b last:border-0', b.isApproved && 'bg-success/8')}>
+              <Fragment key={b.code}>
+              <tr className={cn('border-b last:border-0', b.isApproved && 'bg-success/8')}>
                 <td className="py-2.5 pr-2">
                   {b.rank != null ? <span className={cn('inline-grid size-6 place-items-center rounded-full text-xs font-semibold', b.rank === 1 ? 'bg-success text-white' : 'tone-info')}>{b.rank}</span> : <span className="text-muted-foreground">-</span>}
                 </td>
@@ -68,13 +72,42 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
                   )}
                   {b.isApproved && b.approvedBy && <span className="text-xs text-muted-foreground">by {b.approvedBy}</span>}
                   {b.vehicleCode && <div className="text-xs text-muted-foreground">{b.vehicleNumber ?? b.vehicleCode} · {b.driverName ?? b.driverCode}{b.helperDriverName ? ` + ${b.helperDriverName}` : ''}</div>}
+                  <Button size="sm" variant="ghost" className="mt-1 text-muted-foreground" aria-expanded={logOf === b.code}
+                    aria-label={`History of ${b.code}`} onClick={() => setLogOf(logOf === b.code ? null : b.code)}>
+                    <History />History
+                  </Button>
                 </td>
               </tr>
+              {logOf === b.code && (
+                <tr className="border-b bg-muted/40 last:border-0">
+                  <td />
+                  <td colSpan={rateMode ? 5 : 3} className="py-2.5 pr-2">
+                    <BidLog items={(r.history ?? []).filter((h) => h.bookingBidCode === b.code)} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
       {canApprove && !bids.some((b) => b.statusCode === 'BB_ACCEPTED') && <Note>No accepted bids yet.</Note>}
     </>
+  )
+}
+
+/** One bid's steps, newest first. */
+function BidLog({ items }: { items: HistoryItem[] }) {
+  if (items.length === 0) return <p className="text-xs text-muted-foreground">No history recorded for this bid.</p>
+  return (
+    <ol className="grid gap-2">
+      {items.map((h, i) => (
+        <li key={i} className="relative pl-4">
+          <span className="absolute left-0 top-1.5 size-2 rounded-full bg-primary" aria-hidden />
+          <div className="text-sm">{h.text}</div>
+          <div className="text-[11px] text-muted-foreground">{when(h.at)} · {h.actor}</div>
+        </li>
+      ))}
+    </ol>
   )
 }

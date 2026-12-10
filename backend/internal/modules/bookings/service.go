@@ -180,10 +180,10 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 		if err != nil {
 			return err
 		}
-		if err := s.sendBids(ctx, code, group, in.BidExpiryInMin, expires, actor); err != nil {
+		if err := s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf("Request created; priority %d: bids sent to %d vendor%s", group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
 			return err
 		}
-		return s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf("Request created; priority %d: bids sent to %d vendor%s", group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor)
+		return s.sendBids(ctx, code, group, in.BidExpiryInMin, expires, actor)
 	})
 	if err != nil {
 		return BookingRequest{}, err
@@ -263,6 +263,9 @@ func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequ
 			if canMoveBid(deref(b.StatusCode), BBCancelled) {
 				b.StatusCode = ptr(BBCancelled)
 				if err := s.repo.saveBid(ctx, b, actor); err != nil {
+					return err
+				}
+				if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBCancelled, "Bid to %s cancelled with the request", actor); err != nil {
 					return err
 				}
 			}
@@ -643,11 +646,20 @@ func (s *Service) sendBids(ctx context.Context, requestCode string, group bidpri
 		expires = requestExpires
 	}
 	for _, v := range group.CarrierCodes {
-		if _, err := s.repo.insertBid(ctx, requestCode, v, group.Priority, bidMin, expires, actor); err != nil {
+		code, err := s.repo.insertBid(ctx, requestCode, v, group.Priority, bidMin, expires, actor)
+		if err != nil {
+			return err
+		}
+		if err := s.addBidHistory(ctx, requestCode, code, v, BBPending, fmt.Sprintf("Bid sent to %%s (priority %d)", group.Priority), actor); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// addBidHistory logs one step of a bid; text holds a %s for the carrier's name.
+func (s *Service) addBidHistory(ctx context.Context, requestCode, bidCode, carrierCode, status, text, actor string) error {
+	return s.repo.addHistory(ctx, requestCode, &bidCode, status, fmt.Sprintf(text, s.repo.carrierName(ctx, carrierCode)), "", actor)
 }
 
 // Expire is the auto-expiry job (the API runs it on a timer, BID_EXPIRY_EVERY). In two passes:
@@ -717,6 +729,9 @@ func (s *Service) expireDueBids(ctx context.Context, q request) error {
 			if err := s.repo.saveBid(ctx, b, actor); err != nil {
 				return err
 			}
+			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, "Bid to %s expired without a response", actor); err != nil {
+				return err
+			}
 			expired++
 		}
 	}
@@ -773,14 +788,14 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 	if q.ExpiryDatetime != nil && expires.After(*q.ExpiryDatetime) {
 		expires = *q.ExpiryDatetime
 	}
-	if err := s.sendBids(ctx, q.Code, group, bidMin, expires, actor); err != nil {
-		return err
-	}
 	if err := s.repo.setCurrentPriority(ctx, q.Code, group.Priority, actor); err != nil {
 		return err
 	}
-	return s.repo.addHistory(ctx, q.Code, nil, BRPendingBID,
-		fmt.Sprintf("Priority %d did not answer; priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor)
+	if err := s.repo.addHistory(ctx, q.Code, nil, BRPendingBID,
+		fmt.Sprintf("Priority %d did not answer; priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+		return err
+	}
+	return s.sendBids(ctx, q.Code, group, bidMin, expires, actor)
 }
 
 // closeRequest ends bidding on a request past its own deadline.
@@ -796,6 +811,9 @@ func (s *Service) closeRequest(ctx context.Context, q request) error {
 		case BBPending:
 			b.StatusCode = ptr(BBExpired)
 			if err := s.repo.saveBid(ctx, b, actor); err != nil {
+				return err
+			}
+			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, "Bid to %s expired when bidding closed", actor); err != nil {
 				return err
 			}
 		case BBAccepted:

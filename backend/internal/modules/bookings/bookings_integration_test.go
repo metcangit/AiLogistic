@@ -293,6 +293,18 @@ func TestTwoVendorsAcceptAtOnce(t *testing.T) {
 	if moves != 3 {
 		t.Fatalf("want 3 accept history rows, got %d", moves)
 	}
+	// Each bid has its own log, starting with when it was sent.
+	for _, b := range r.Bids {
+		sent := 0
+		for _, h := range r.History {
+			if deref(h.BookingBidCode) == b.Code && strings.HasPrefix(deref(h.Text), "Bid sent to ") {
+				sent++
+			}
+		}
+		if sent != 1 {
+			t.Fatalf("bid %s: want 1 'sent' history row, got %d", b.Code, sent)
+		}
+	}
 }
 
 func TestApproveRacingAccept(t *testing.T) {
