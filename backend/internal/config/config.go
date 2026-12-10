@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 	"unicode/utf8"
 )
 
@@ -22,6 +23,8 @@ type Config struct {
 	Bid          BidConfig
 	// InternalSecret protects /internal/* for schedulers. Empty leaves those routes to signed-in staff only.
 	InternalSecret string
+	// BusinessLocation decides which calendar day "today" is for date-only rules (BUSINESS_TIMEZONE).
+	BusinessLocation *time.Location
 }
 
 // BidConfig is the booking bid configuration the contract says comes from settings, not from each request.
@@ -86,6 +89,13 @@ func Load() (Config, error) {
 			return Config{}, errors.New("CORS_ORIGINS must contain explicit HTTP(S) origins without paths, queries, or fragments")
 		}
 		cfg.CORSOrigins = append(cfg.CORSOrigins, origin)
+	}
+	zone := os.Getenv("BUSINESS_TIMEZONE")
+	if zone == "" {
+		zone = "Asia/Kolkata"
+	}
+	if cfg.BusinessLocation, err = time.LoadLocation(zone); err != nil {
+		return Config{}, errors.New("BUSINESS_TIMEZONE must be an IANA time zone name")
 	}
 	if cfg.Bid, err = loadBidConfig(); err != nil {
 		return Config{}, err

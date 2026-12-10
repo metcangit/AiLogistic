@@ -21,6 +21,7 @@ import (
 	"logistics/internal/modules/statuses"
 	"logistics/internal/modules/userbranches"
 	"logistics/internal/modules/users"
+	"logistics/internal/modules/vehiclecapacities"
 	"logistics/internal/ratelimit"
 	"logistics/internal/server"
 	"logistics/internal/shared/logging"
@@ -80,9 +81,11 @@ func run() int {
 	priorityHandler := bidpriorities.NewHandler(priorityService, logger, protected)
 	fleetHandler := fleet.NewHandler(fleetService, logger, protected)
 	bookingHandler := bookings.NewHandler(bookingService, logger, protected, cfg.InternalSecret)
+	capacityHandler := vehiclecapacities.NewHandler(
+		vehiclecapacities.NewService(vehiclecapacities.NewRepository(pool), cfg.BusinessLocation), logger, protected)
 	go runExpiry(ctx, bookingService, cfg.Bid.ExpiryEvery, logger)
 
-	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler, priorityHandler, addressesHandler, statusesHandler), logger); err != nil {
+	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler, priorityHandler, addressesHandler, statusesHandler, capacityHandler), logger); err != nil {
 		logger.Error("HTTP server failed", "error", err)
 		return 1
 	}

@@ -46,6 +46,13 @@ const (
 	VehiclesUpdate     = "vehicles:update"
 	VehicleTypesCreate = "vehicle_types:create"
 
+	// Vehicle capacity: every role can read it; vendors and office staff maintain it.
+	// Vendors and field executives only reach their own carrier's rows (enforced in the service).
+	CapacitiesRead   = "capacities:read"
+	CapacitiesCreate = "capacities:create"
+	CapacitiesUpdate = "capacities:update"
+	CapacitiesDelete = "capacities:delete"
+
 	// Bid priorities: which carriers are asked first for a lane, and the allocation criteria configuration.
 	BidPrioritiesRead   = "bid_priorities:read"
 	BidPrioritiesManage = "bid_priorities:manage"
@@ -73,11 +80,11 @@ var grantsByRole = map[string][]string{
 		AddressesRead, AddressesCreate, AddressesUpdate, CarriersAll, VehiclesAll, VehicleTypesAll, CapacitiesAll,
 		StatusesRead, BookingsAll, BidsAll, ChangesAll, HistoryRead, BidPrioritiesRead, BidPrioritiesManage},
 	RoleDispatcher: {"shipments:create", "shipments:read", "shipments:update", "orders:read", LocationsRead, UserBranchesReadOwn,
-		AddressesRead, CarriersRead, "vehicles:read", "vehicle_types:read", "capacities:read",
+		AddressesRead, CarriersRead, "vehicles:read", "vehicle_types:read", CapacitiesAll,
 		StatusesRead, BookingsAll, "bids:read", "changes:read", HistoryRead, BidPrioritiesRead},
-	RoleDriver:   {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn, BookingsReadOwn},
-	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn},
-	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier, UserBranchesReadOwn},
+	RoleDriver:   {"shipments:read", "shipments:update_status", LocationsRead, UserBranchesReadOwn, BookingsReadOwn, CapacitiesRead},
+	RoleCustomer: {"shipments:read", "orders:create", "orders:read", LocationsRead, UserBranchesReadOwn, BookingsCreateOwn, BookingsReadOwn, CapacitiesRead},
+	RoleVendor:   {BidsCreateOwn, BidsReadOwn, BidsRespondOwn, BookingsReadOpen, VehiclesReadOwnCarrier, UserBranchesReadOwn, CapacitiesAll},
 }
 
 // CanAssignRole compares roles from lowest to highest privilege.

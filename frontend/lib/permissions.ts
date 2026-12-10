@@ -13,12 +13,12 @@ const GRANTS: Record<Role, string[]> = {
   ],
   dispatcher: [
     'shipments:create', 'shipments:read', 'shipments:update', 'orders:read', 'locations:read', 'userbranches:read_own',
-    'addresses:read', 'carriers:read', 'vehicles:read', 'vehicle_types:read', 'capacities:read',
+    'addresses:read', 'carriers:read', 'vehicles:read', 'vehicle_types:read', 'capacities:*',
     'statuses:read', 'bookings:*', 'bids:read', 'changes:read', 'history:read', 'bid_priorities:read',
   ],
-  driver: ['shipments:read', 'shipments:update_status', 'locations:read', 'userbranches:read_own', 'bookings:read_own'],
-  customer: ['shipments:read', 'orders:create', 'orders:read', 'locations:read', 'userbranches:read_own', 'bookings:create_own', 'bookings:read_own'],
-  vendor: ['bids:create_own', 'bids:read_own', 'bids:respond_own', 'bookings:read_open', 'vehicles:read_own_carrier', 'userbranches:read_own'],
+  driver: ['shipments:read', 'shipments:update_status', 'locations:read', 'userbranches:read_own', 'bookings:read_own', 'capacities:read'],
+  customer: ['shipments:read', 'orders:create', 'orders:read', 'locations:read', 'userbranches:read_own', 'bookings:create_own', 'bookings:read_own', 'capacities:read'],
+  vendor: ['bids:create_own', 'bids:read_own', 'bids:respond_own', 'bookings:read_open', 'vehicles:read_own_carrier', 'userbranches:read_own', 'capacities:*'],
 }
 
 export function can(role: Role | undefined, permission: string) {
