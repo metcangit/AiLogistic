@@ -64,6 +64,9 @@ export const useApprove = () => useWrite((v: { code: string; remarks?: string })
 export const useAccept = () =>
   useWrite((v: { code: string; rate?: string; version?: number | null }) =>
     patch<BidActionResult>(`/booking-bids/${v.code}/status`, { status: 'ACCEPTED', ...(v.rate != null ? { rate: v.rate } : {}), ...(v.version != null ? { version: v.version } : {}) }))
+export const useDecline = () =>
+  useWrite((v: { code: string; remarks?: string; version?: number | null }) =>
+    patch<BidActionResult>(`/booking-bids/${v.code}/status`, { status: 'REJECTED', ...(v.remarks ? { remarks: v.remarks } : {}), ...(v.version != null ? { version: v.version } : {}) }))
 export const useUpdateRate = () => useWrite((v: { code: string; rate: string }) => patch<BidActionResult>(`/booking-bids/${v.code}/rate`, { rate: v.rate }))
 export const useVehicleDetails = () =>
   useWrite((v: { code: string; vehicleCode: string; driverCode: string; helperDriverCode?: string }) =>

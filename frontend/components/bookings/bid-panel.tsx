@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { inr, isBidding, MODE_LABEL, timeLeft, toRate, when } from '@/lib/bookings'
-import { useAccept, useBid, useMyFieldExecutives, useMyVehicles, useResponses, useUpdateRate, useVehicleDetails } from '@/hooks/use-bookings'
+import { useAccept, useBid, useDecline, useMyFieldExecutives, useMyVehicles, useResponses, useUpdateRate, useVehicleDetails } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -14,6 +14,9 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const r = b?.request
   const resp = useResponses(code)
   const accept = useAccept()
+  const decline = useDecline()
+  const [declining, setDeclining] = useState(false)
+  const [reason, setReason] = useState('')
   const rateUp = useUpdateRate()
   const veh = useVehicleDetails()
   const approved = b?.statusCode === 'BB_APPROVED'
@@ -70,7 +73,25 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
               })}>
               {accept.isPending && <Loader2 className="animate-spin" />}{rateMode ? 'Accept with this rate' : 'Accept booking'}
             </Button>
+            {!declining && <Button variant="outline" className="ml-2" onClick={() => setDeclining(true)}>Decline</Button>}
           </div>
+          {declining && (
+            <div className="grid gap-3 rounded-md border p-3">
+              <Field id="bid-decline-reason" label="Reason (optional)" hint="The dispatcher sees it in the history. The request goes to the next carriers.">
+                <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="destructive" disabled={decline.isPending}
+                  onClick={() => decline.mutate({ code: b.code, remarks: reason.trim() || undefined, version: b.version }, {
+                    onSuccess: () => { setDeclining(false); setReason(''); done('Bid declined. The dispatcher sees it in the history.') },
+                    onError: failed,
+                  })}>
+                  {decline.isPending && <Loader2 className="animate-spin" />}Decline this request
+                </Button>
+                <Button variant="ghost" onClick={() => { setDeclining(false); setReason('') }}>Keep it open</Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -126,7 +147,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       {b.statusCode === 'BB_CONFIRMED' && (
         <Note tone="good">Booking confirmed with {b.vehicleNumber ?? b.vehicleCode}, driver {b.driverName ?? b.driverCode}{b.helperDriverName ? `, helper ${b.helperDriverName}` : ''}.</Note>
       )}
-      {['BB_REJECTED', 'BB_EXPIRED', 'BB_CANCELLED'].includes(b.statusCode ?? '') && <Note>This bid is closed. No further action is possible.</Note>}
+      {['BB_REJECTED', 'BB_EXPIRED', 'BB_CANCELLED'].includes(b.statusCode ?? '') && !notice && <Note>This bid is closed. No further action is possible.</Note>}
       {b.statusCode === 'BB_PENDING' && !open && <Note>Bidding on this request has closed.</Note>}
 
       {rateMode && (resp.data?.length ?? 0) > 0 && (

@@ -180,6 +180,22 @@ func (r *Repository) createVehicle(ctx context.Context, v Vehicle) (Vehicle, err
 		v.IsActive, v.CreatedBy, v.UpdatedBy, v.CreatedAt, v.UpdatedAt))
 }
 
+// addCarrierVehicleType adds a vehicle type to the carrier's list if it is missing, so a carrier that adds a
+// vehicle of a new type also gets bids for that type.
+func (r *Repository) addCarrierVehicleType(ctx context.Context, carrierCode, vehicleTypeCode, actor string) error {
+	rows, err := r.db(ctx).Query(ctx, `UPDATE carriers SET vehicle_type_codes = array_append(COALESCE(vehicle_type_codes, '{}'), $2::text),
+		updated_by = $3, updated_at = now()
+		WHERE code = $1 AND NOT ($2::text = ANY(COALESCE(vehicle_type_codes, '{}')))`, carrierCode, vehicleTypeCode, actor)
+	if err != nil {
+		return fmt.Errorf("add carrier vehicle type: %w", err)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("add carrier vehicle type: %w", err)
+	}
+	return nil
+}
+
 // listFieldExecutives returns the carrier's field executives (users with user_type FIELD_EXECUTIVE).
 func (r *Repository) listFieldExecutives(ctx context.Context, carrierCode string, activeOnly bool) ([]FieldExecutive, error) {
 	rows, err := r.db(ctx).Query(ctx, "SELECT "+executiveColumns+` FROM users

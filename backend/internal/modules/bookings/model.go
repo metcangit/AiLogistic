@@ -225,9 +225,10 @@ type RemarksInput struct {
 }
 
 type StatusInput struct {
-	Status  string      `json:"status"`
+	Status  string      `json:"status"` // ACCEPTED, or REJECTED to decline
 	Rate    *money.Rate `json:"rate"`
 	Version *int        `json:"version"`
+	Remarks string      `json:"remarks"` // optional reason when declining
 }
 
 type RateInput struct {

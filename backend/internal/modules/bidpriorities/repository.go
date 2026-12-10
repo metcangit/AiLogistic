@@ -14,9 +14,13 @@ const (
 	priorityColumns = "id::text, code, origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code, priority, is_active, created_by, updated_by, created_at, updated_at"
 	criteriaColumns = "id::text, code, criteria_type, name, description, sequence, is_active, created_by, updated_by, created_at, updated_at"
 
-	// eligibleCarrier keeps carriers that are active and own an active vehicle of the requested type ($vehicleType).
-	eligibleCarrier = `c.is_active IS TRUE AND EXISTS (
-		SELECT 1 FROM vehicles v WHERE v.carrier_code = c.code AND v.vehicle_type_code = %s AND v.is_active IS TRUE)`
+	// eligibleCarrier keeps carriers that are active, own an active vehicle of the requested type (%[1]s), and
+	// serve the request: the carrier's vehicle types must include the type and its branches the request's
+	// origin branch (%[2]s). An empty list means the carrier has no limit there.
+	eligibleCarrier = `c.is_active IS TRUE
+		AND (cardinality(COALESCE(c.vehicle_type_codes, '{}')) = 0 OR %[1]s = ANY(c.vehicle_type_codes))
+		AND (cardinality(COALESCE(c.branch_codes, '{}')) = 0 OR %[2]s = ANY(c.branch_codes))
+		AND EXISTS (SELECT 1 FROM vehicles v WHERE v.carrier_code = c.code AND v.vehicle_type_code = %[1]s AND v.is_active IS TRUE)`
 )
 
 type Repository struct{ pool *pgxpool.Pool }
@@ -115,7 +119,7 @@ func (r *Repository) nextLaneGroup(ctx context.Context, q Query) (Group, bool, e
 		SELECT bp.priority, array_agg(bp.carrier_code ORDER BY bp.carrier_code)
 		FROM bid_priorities bp JOIN carriers c ON c.code = bp.carrier_code
 		WHERE bp.is_active IS TRUE AND bp.origin_branch_code = $1 AND bp.destination_branch_code = $2 AND bp.vehicle_type_code = $3
-		AND bp.priority > $4 AND NOT (bp.carrier_code = ANY($5::text[])) AND `+fmt.Sprintf(eligibleCarrier, "$3")+`
+		AND bp.priority > $4 AND NOT (bp.carrier_code = ANY($5::text[])) AND `+fmt.Sprintf(eligibleCarrier, "$3", "$1")+`
 		GROUP BY bp.priority ORDER BY bp.priority LIMIT 1`,
 		q.OriginBranchCode, q.DestinationBranchCode, q.VehicleTypeCode, q.AfterPriority, nonNil(q.ExcludeCarriers)).Scan(&g.Priority, &g.CarrierCodes)
 	if err == pgx.ErrNoRows {
@@ -131,14 +135,14 @@ func (r *Repository) nextLaneGroup(ctx context.Context, q Query) (Group, bool, e
 func (r *Repository) allLaneCarriers(ctx context.Context, q Query) ([]string, error) {
 	return r.carriers(ctx, `SELECT DISTINCT bp.carrier_code FROM bid_priorities bp JOIN carriers c ON c.code = bp.carrier_code
 		WHERE bp.is_active IS TRUE AND bp.origin_branch_code = $1 AND bp.destination_branch_code = $2 AND bp.vehicle_type_code = $3
-		AND NOT (bp.carrier_code = ANY($4::text[])) AND `+fmt.Sprintf(eligibleCarrier, "$3")+` ORDER BY 1`,
+		AND NOT (bp.carrier_code = ANY($4::text[])) AND `+fmt.Sprintf(eligibleCarrier, "$3", "$1")+` ORDER BY 1`,
 		q.OriginBranchCode, q.DestinationBranchCode, q.VehicleTypeCode, nonNil(q.ExcludeCarriers))
 }
 
-// eligibleCarriers is every active carrier owning an active vehicle of the type, whatever the lane.
+// eligibleCarriers is every carrier that can serve the request (eligibleCarrier), when the lane has no priorities.
 func (r *Repository) eligibleCarriers(ctx context.Context, q Query) ([]string, error) {
-	return r.carriers(ctx, `SELECT c.code FROM carriers c WHERE NOT (c.code = ANY($2::text[])) AND `+fmt.Sprintf(eligibleCarrier, "$1")+` ORDER BY c.name, c.code`,
-		q.VehicleTypeCode, nonNil(q.ExcludeCarriers))
+	return r.carriers(ctx, `SELECT c.code FROM carriers c WHERE NOT (c.code = ANY($2::text[])) AND `+fmt.Sprintf(eligibleCarrier, "$1", "$3")+` ORDER BY c.name, c.code`,
+		q.VehicleTypeCode, nonNil(q.ExcludeCarriers), q.OriginBranchCode)
 }
 
 func (r *Repository) carriers(ctx context.Context, sql string, args ...any) ([]string, error) {

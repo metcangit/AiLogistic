@@ -603,6 +603,120 @@ func TestPriorityEscalation(t *testing.T) {
 	}
 }
 
+// TestDeclineEscalates: a vendor declines its pending bid. While someone at the same priority can still
+// answer nothing moves; once nobody can, the next priority is asked at once, without waiting for expiry.
+func TestDeclineEscalates(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx := context.Background()
+	for _, row := range []struct{ carrier, priority int }{{0, 1}, {1, 1}, {2, 2}} {
+		if _, err := f.pool.Exec(ctx, `INSERT INTO bid_priorities (origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code, priority, is_active)
+			VALUES ($1, $2, $3, $4, $5, true)`, f.origin, f.dest, f.truck, f.carriers[row.carrier], row.priority); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := f.create(ApprovalManual)
+	decline := func(vendor int, bid string) (BidActionResult, error) {
+		return f.svc.Accept(f.vendor(vendor), bid, StatusInput{Status: "REJECTED", Remarks: "No truck free that day"})
+	}
+
+	// A rate is refused, and a vendor cannot decline another carrier's bid.
+	if _, err := f.svc.Accept(f.vendor(0), f.bidFor(r, 0), StatusInput{Status: "REJECTED", Rate: rt("100")}); err == nil {
+		t.Fatal("declining with a rate must be refused")
+	}
+	if _, err := decline(1, f.bidFor(r, 0)); err == nil {
+		t.Fatal("a vendor must not decline another carrier's bid")
+	}
+
+	out, err := decline(0, f.bidFor(r, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deref(out.Bid.StatusCode) != BBRejected {
+		t.Fatalf("declined bid must be BB_REJECTED, got %s", deref(out.Bid.StatusCode))
+	}
+	if got := f.reload(r.Code); len(got.Bids) != 2 || intv(got.CurrentPriority) != 1 {
+		t.Fatal("the other priority 1 vendor can still answer, so nothing may escalate")
+	}
+	if _, err := decline(0, f.bidFor(r, 0)); err == nil {
+		t.Fatal("a declined bid cannot be declined again")
+	}
+
+	if _, err := decline(1, f.bidFor(f.reload(r.Code), 1)); err != nil {
+		t.Fatal(err)
+	}
+	got := f.reload(r.Code)
+	if len(got.Bids) != 3 || intv(got.CurrentPriority) != 2 || deref(got.StatusCode) != BRPendingBID {
+		t.Fatalf("both priority 1 vendors declined: want priority 2 asked at once, got %d bids at priority %d", len(got.Bids), intv(got.CurrentPriority))
+	}
+	found := false
+	for _, h := range got.History {
+		if h.Remarks != nil && *h.Remarks == "No truck free that day" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the decline reason must be in the history")
+	}
+
+	// The last vendor declines: no priority is left, so the request expires.
+	if _, err := decline(2, f.bidFor(got, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.reload(r.Code); deref(got.StatusCode) != BRExpired {
+		t.Fatalf("no priority left: want BR_EXPIRED, got %s", deref(got.StatusCode))
+	}
+
+	// With an accepted bid on the request, a decline only closes that bid.
+	r2 := f.create(ApprovalManual)
+	if _, err := f.accept(r2, 0, 40000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decline(1, f.bidFor(f.reload(r2.Code), 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.reload(r2.Code); deref(got.StatusCode) != BRPendingApproval || len(got.Bids) != 2 {
+		t.Fatalf("request with an accepted bid must stay pending approval with no new bids, got %s with %d bids", deref(got.StatusCode), len(got.Bids))
+	}
+}
+
+// TestCarrierTypesAndBranchesLimitBids: a carrier listing vehicle types or branches only gets bids for those;
+// an empty list is no limit.
+func TestCarrierTypesAndBranchesLimitBids(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		if _, err := f.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Carrier 0: no limits. Carrier 1: serves only the destination branch, not the origin.
+	// Carrier 2: lists only the reefer type, although it owns a truck too.
+	exec("UPDATE carriers SET vehicle_type_codes = '{}', branch_codes = '{}' WHERE code = $1", f.carriers[0])
+	exec("UPDATE carriers SET branch_codes = ARRAY[$2] WHERE code = $1", f.carriers[1], f.dest)
+	exec("UPDATE carriers SET vehicle_type_codes = ARRAY[$2] WHERE code = $1", f.carriers[2], f.reefer)
+	r := f.create(ApprovalManual)
+	got := map[string]bool{}
+	for _, b := range r.Bids {
+		got[deref(b.VendorCode)] = true
+	}
+	if !got[f.carriers[0]] || got[f.carriers[1]] || got[f.carriers[2]] || len(r.Bids) != 1 {
+		t.Fatalf("only the carrier without limits may get a bid, got %d bids", len(r.Bids))
+	}
+	// Listing the origin branch (and the truck type) makes carriers 1 and 2 eligible again.
+	exec("UPDATE carriers SET branch_codes = ARRAY[$2, $3] WHERE code = $1", f.carriers[1], f.dest, f.origin)
+	exec("UPDATE carriers SET vehicle_type_codes = ARRAY[$2, $3] WHERE code = $1", f.carriers[2], f.reefer, f.truck)
+	if r := f.create(ApprovalManual); len(r.Bids) != 3 {
+		t.Fatalf("all three carriers serve the request now, got %d bids", len(r.Bids))
+	}
+	// The same limits apply on a lane with priorities.
+	exec(`INSERT INTO bid_priorities (origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code, priority, is_active)
+		VALUES ($1, $2, $3, $4, 1, true), ($1, $2, $3, $5, 1, true)`, f.origin, f.dest, f.truck, f.carriers[0], f.carriers[1])
+	exec("UPDATE carriers SET branch_codes = ARRAY[$2] WHERE code = $1", f.carriers[1], f.dest)
+	if r := f.create(ApprovalManual); len(r.Bids) != 1 || deref(r.Bids[0].VendorCode) != f.carriers[0] {
+		t.Fatalf("priority 1 without the carrier that does not serve the origin: want 1 bid, got %d", len(r.Bids))
+	}
+}
+
 func rt(s string) *money.Rate { r := money.MustRate(s); return &r }
 
 func rtf(v float64) *money.Rate { return rt(strconv.FormatFloat(v, 'f', 2, 64)) }

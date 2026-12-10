@@ -105,6 +105,7 @@ function BidLog({ items }: { items: HistoryItem[] }) {
         <li key={i} className="relative pl-4">
           <span className="absolute left-0 top-1.5 size-2 rounded-full bg-primary" aria-hidden />
           <div className="text-sm">{h.text}</div>
+          {h.remarks && <div className="text-xs text-muted-foreground">“{h.remarks}”</div>}
           <div className="text-[11px] text-muted-foreground">{when(h.at)} · {h.actor}</div>
         </li>
       ))}

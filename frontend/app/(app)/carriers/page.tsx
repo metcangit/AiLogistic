@@ -88,6 +88,7 @@ export default function CarriersPage() {
               <Input type="email" placeholder="Backup email" aria-label="Backup email" value={form.backupEmail} onChange={(e) => setForm({ ...form, backupEmail: e.target.value })} />
               <CheckList label="Vehicle types" options={types.data ?? []} value={form.vehicleTypeCodes} onChange={(vehicleTypeCodes) => setForm({ ...form, vehicleTypeCodes })} />
               <CheckList label="Branches" options={branches.data ?? []} value={form.branchCodes} onChange={(branchCodes) => setForm({ ...form, branchCodes })} />
+              <p className="text-xs text-muted-foreground">The carrier only gets bids for the vehicle types it lists and for requests picked up at the branches it lists. Leave a list empty for no limit. Adding a vehicle adds its type.</p>
               <Button disabled={!form.name.trim() || create.isPending}
                 onClick={() => create.mutate(filled(form), { onSuccess: (c) => { setForm(emptyCarrier); setMsg({ tone: 'good', text: `${c.name} added. Open it to add vehicles, field executives and a vendor account.` }) }, onError: (e) => setMsg({ tone: 'error', text: problem(e) }) })}>Add carrier</Button>
             </CardContent></Card>

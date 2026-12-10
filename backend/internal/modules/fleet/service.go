@@ -251,7 +251,15 @@ func (s *Service) CreateVehicle(ctx context.Context, carrierCode string, in Vehi
 	v := Vehicle{RegistrationNumber: &reg, VehicleTypeCode: &in.VehicleTypeCode, CarrierCode: &carrierCode,
 		Length: in.Length, Breadth: in.Breadth, Capacity: in.Capacity, TrailerNumbers: trailers, IsActive: &active}
 	v.Base = basemodel.NewAudit(basemodel.Actor(ctx))
-	out, err := s.repo.createVehicle(ctx, v)
+	var out Vehicle
+	err = s.repo.inTx(ctx, func(ctx context.Context) error {
+		var err error
+		if out, err = s.repo.createVehicle(ctx, v); err != nil {
+			return err
+		}
+		// The carrier's vehicle types limit which bids it gets; a vehicle of a new type adds that type.
+		return s.repo.addCarrierVehicleType(ctx, carrierCode, in.VehicleTypeCode, basemodel.Actor(ctx))
+	})
 	return out, wrapConflict("create vehicle", err, "a vehicle with this registration number already exists")
 }
 

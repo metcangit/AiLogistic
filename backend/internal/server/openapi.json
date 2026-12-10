@@ -3310,9 +3310,9 @@
         "tags": [
           "Bids"
         ],
-        "summary": "Accept a bid",
+        "summary": "Accept or decline a bid",
         "operationId": "acceptBookingBid",
-        "description": "Requires bids:respond_own. With a rate in ACCEPT_WITH_RATE mode.",
+        "description": "Requires bids:respond_own. Accept (with a rate in ACCEPT_WITH_RATE mode) or decline a pending bid. When a decline leaves nobody at the request's current priority who can still accept, the next priority is asked at once; with none left the request expires.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -6400,8 +6400,10 @@
           "status": {
             "type": "string",
             "enum": [
-              "ACCEPTED"
-            ]
+              "ACCEPTED",
+              "REJECTED"
+            ],
+            "description": "ACCEPTED to accept; REJECTED to decline a pending bid."
           },
           "rate": {
             "allOf": [
@@ -6409,11 +6411,16 @@
                 "$ref": "#/components/schemas/Rate"
               }
             ],
-            "description": "Required in ACCEPT_WITH_RATE mode; not allowed in ACCEPT_ONLY."
+            "description": "Accepting: required in ACCEPT_WITH_RATE mode, not allowed in ACCEPT_ONLY. Declining: not allowed."
           },
           "version": {
             "type": "integer",
             "description": "Bid version the vendor saw; a mismatch is STALE_VERSION."
+          },
+          "remarks": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Optional reason when declining; kept in the history."
           }
         },
         "required": [

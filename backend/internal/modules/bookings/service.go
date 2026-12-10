@@ -370,9 +370,9 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 	switch in.Status {
 	case "ACCEPTED":
 	case "REJECTED":
-		return BidActionResult{}, validation("Declining a bid is not available yet.", map[string]any{"status": "only ACCEPTED is allowed today"})
+		return s.Decline(ctx, code, in)
 	default:
-		return BidActionResult{}, validation("status must be ACCEPTED", map[string]any{"status": "must be ACCEPTED"})
+		return BidActionResult{}, validation("status must be ACCEPTED or REJECTED", map[string]any{"status": "must be ACCEPTED or REJECTED"})
 	}
 	user, _ := middleware.AuthUserFromContext(ctx)
 	carrier, err := s.vendorCarrier(ctx, user)
@@ -445,6 +445,59 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 		return BidActionResult{}, err
 	}
 	return s.actionResult(ctx, code, result)
+}
+
+// Decline lets a vendor turn down a pending bid. The bid becomes BB_REJECTED. When that leaves nobody at the
+// request's current priority who can still accept, the next priority group gets bids straight away (the same
+// step the expiry job takes when bids time out); with no group left the request expires.
+func (s *Service) Decline(ctx context.Context, code string, in StatusInput) (BidActionResult, error) {
+	if in.Rate != nil {
+		return BidActionResult{}, refused(http.StatusUnprocessableEntity, "RATE_NOT_ALLOWED", "Declining takes no rate.")
+	}
+	remarks := strings.TrimSpace(in.Remarks)
+	if len([]rune(remarks)) > 500 {
+		return BidActionResult{}, validation("The reason is too long.", map[string]any{"remarks": "must be at most 500 characters"})
+	}
+	user, _ := middleware.AuthUserFromContext(ctx)
+	carrier, err := s.vendorCarrier(ctx, user)
+	if err != nil {
+		return BidActionResult{}, err
+	}
+	err = s.repo.inTx(ctx, func(ctx context.Context) error {
+		q, b, err := s.lockBidForVendor(ctx, code, carrier)
+		if err != nil {
+			return err
+		}
+		if err := s.biddingOpen(q); err != nil {
+			return err
+		}
+		if deref(b.StatusCode) != BBPending {
+			return invalidTransition(fmt.Sprintf("Bid %s is %s and cannot be declined.", b.Code, deref(b.StatusCode)), deref(b.StatusCode))
+		}
+		if b.ExpiryDatetime != nil && !b.ExpiryDatetime.After(s.now()) {
+			return refused(http.StatusConflict, "BID_EXPIRED", "The time to respond to this bid has passed.")
+		}
+		if in.Version != nil && b.Version != nil && *in.Version != *b.Version {
+			return refused(http.StatusConflict, "STALE_VERSION", "This bid changed since you opened it. Reload and try again.")
+		}
+		now := s.now()
+		b.StatusCode, b.RespondedAt = ptr(BBRejected), &now
+		if err := s.repo.saveBid(ctx, b, user.Username); err != nil {
+			return err
+		}
+		if err := s.repo.addHistory(ctx, q.Code, &b.Code, BBRejected, s.repo.carrierName(ctx, carrier)+" declined", remarks, user.Username); err != nil {
+			return err
+		}
+		// Only a request still waiting for its first accept moves on; one with an accepted bid waits for approval.
+		if deref(q.StatusCode) != BRPendingBID {
+			return nil
+		}
+		return s.escalate(ctx, q)
+	})
+	if err != nil {
+		return BidActionResult{}, err
+	}
+	return s.actionResult(ctx, code, BidActionResult{})
 }
 
 // UpdateRate changes the rate of an accepted bid and writes a response row.
@@ -792,7 +845,7 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 		return err
 	}
 	if err := s.repo.addHistory(ctx, q.Code, nil, BRPendingBID,
-		fmt.Sprintf("Priority %d did not answer; priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+		fmt.Sprintf("Nobody at priority %d accepted (declined or expired); priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
 		return err
 	}
 	return s.sendBids(ctx, q.Code, group, bidMin, expires, actor)
