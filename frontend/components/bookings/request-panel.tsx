@@ -11,10 +11,13 @@ import { Input } from '@/components/ui/input'
 import { BidTable } from './bid-table'
 import { Facts, Note, problem, SectionLabel, SidePanel, StatusPill } from './parts'
 
+// The job does two things: bids past their own time expire (and the request moves to the next priority,
+// or expires when none is left), and requests past their deadline close. Its answer lists every request it
+// changed, so the message says "updated", not "closed".
 const expiryText = (n: number) =>
-  n === 0 ? 'Expiry job ran. No request had passed its deadline.'
-    : n === 1 ? 'Expiry job closed 1 request whose deadline had passed.'
-    : `Expiry job closed ${n} requests whose deadline had passed.`
+  n === 0 ? 'Expiry job ran. Nothing was due.'
+    : n === 1 ? 'Expiry job updated 1 request: expired bids moved it to the next priority, or it closed.'
+    : `Expiry job updated ${n} requests: expired bids moved them to the next priority, or they closed.`
 
 export function RequestPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const { user } = useAuth()

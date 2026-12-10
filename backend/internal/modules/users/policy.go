@@ -65,20 +65,22 @@ func (s *Service) mutateUser(ctx context.Context, code string, changes UserChang
 		if changingRole && !rbac.CanAssignRole(actor.Role, *changes.Role) {
 			return apperrors.ErrForbidden
 		}
-		role, userType := target.Role, deref(target.UserType)
-		if changes.UserType != nil {
-			userType = *changes.UserType
-		}
+		role := target.Role
 		if changingRole {
 			role = *changes.Role
-			if changes.UserType == nil {
-				// A role change without an explicit type moves the type with it (driver -> FIELD_EXECUTIVE, ...).
-				userType, _ = resolveUserType(nil, role)
-				changes.UserType = &userType
+		}
+		// The type always follows the role: a role change moves it (driver -> FIELD_EXECUTIVE, ...), and an
+		// explicit type must be the role's type.
+		var userType string
+		if changingRole || changes.UserType != nil {
+			t, err := resolveUserType(changes.UserType, role)
+			if err != nil {
+				return err
 			}
-			if !canHaveCarrier(role, userType) && !changes.CarrierCode.Present {
-				changes.CarrierCode = CarrierCodePatch{Present: true}
-			}
+			userType = t
+			changes.UserType = &userType
+		} else {
+			userType = deref(target.UserType)
 		}
 		if (changingRole || changes.UserType != nil) && !canHaveCarrier(role, userType) && !changes.CarrierCode.Present {
 			changes.CarrierCode = CarrierCodePatch{Present: true}

@@ -126,7 +126,7 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 		if !slices.Contains(userTypes, *input.UserType) {
 			return User{}, invalid("userType", "must be OFFICE_STAFF, FIELD_EXECUTIVE, VENDOR or CUSTOMER")
 		}
-		changes.UserType = input.UserType
+		changes.UserType = input.UserType // checked against the role in mutateUser
 	}
 	if input.Username != nil {
 		if !IsValidUsername(*input.Username) {
@@ -166,23 +166,35 @@ func (s *Service) Update(ctx context.Context, code string, input UpdateUserInput
 	return s.mutateUser(ctx, code, changes)
 }
 
-// resolveUserType validates an explicit type, or derives it from the role (driver -> FIELD_EXECUTIVE).
-func resolveUserType(requested *string, role string) (string, error) {
-	if requested != nil {
-		if !slices.Contains(userTypes, *requested) {
-			return "", invalid("userType", "must be OFFICE_STAFF, FIELD_EXECUTIVE, VENDOR or CUSTOMER")
-		}
-		return *requested, nil
-	}
+// typeForRole is the only user type each role may have: drivers are field executives, vendors and
+// customers have their own type, and every other role (admin, manager, dispatcher) is office staff.
+func typeForRole(role string) string {
 	switch role {
 	case rbac.RoleDriver:
-		return TypeFieldExecutive, nil
+		return TypeFieldExecutive
 	case rbac.RoleVendor:
-		return TypeVendor, nil
+		return TypeVendor
 	case rbac.RoleCustomer:
-		return TypeCustomer, nil
+		return TypeCustomer
 	}
-	return TypeOfficeStaff, nil
+	return TypeOfficeStaff
+}
+
+// resolveUserType returns the role's user type. An explicit type is accepted only when it is that type, so
+// an office account can never be typed a field executive (and offered to a carrier as a driver), and a
+// driver can never be typed office staff.
+func resolveUserType(requested *string, role string) (string, error) {
+	want := typeForRole(role)
+	if requested == nil {
+		return want, nil
+	}
+	if !slices.Contains(userTypes, *requested) {
+		return "", invalid("userType", "must be OFFICE_STAFF, FIELD_EXECUTIVE, VENDOR or CUSTOMER")
+	}
+	if *requested != want {
+		return "", invalid("userType", fmt.Sprintf("must be %s for the %s role", want, role))
+	}
+	return want, nil
 }
 
 func trimOptional(v *string) *string {

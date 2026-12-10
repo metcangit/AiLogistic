@@ -5,11 +5,11 @@ LEFT JOIN cities AS c ON c.code = b.city_code
 WHERE b.city_code IS NOT NULL AND c.code IS NULL
 ORDER BY b.code;
 
--- Users whose city code has no city.
-SELECT u.code AS user_code, u.city_code
+-- Users whose home branch code has no branch.
+SELECT u.code AS user_code, u.branch_code
 FROM users AS u
-LEFT JOIN cities AS c ON c.code = u.city_code
-WHERE u.city_code IS NOT NULL AND c.code IS NULL
+LEFT JOIN branches AS b ON b.code = u.branch_code
+WHERE u.branch_code IS NOT NULL AND b.code IS NULL
 ORDER BY u.code;
 
 -- Refresh tokens whose user code has no user.

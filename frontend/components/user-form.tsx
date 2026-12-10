@@ -83,7 +83,7 @@ export function UserForm({
   })
   const role = form.watch('role')
   const vendor = role === 'vendor'
-  const executive = form.watch('userType') === 'FIELD_EXECUTIVE'
+  const executive = userTypeFor(role) === 'FIELD_EXECUTIVE'
   // Vendors need a carrier; a driver (field executive) may drive for one.
   const hasCarrier = vendor || role === 'driver' || executive
   const carriers = useCarriers(hasCarrier)
@@ -91,7 +91,8 @@ export function UserForm({
   const roles = ROLES.filter((r) => canAssignRole(actorRole, r) || r === user?.role)
 
   async function submit(values: Values) {
-    const clean = { ...values, full_name: values.full_name.trim(), username: values.username.trim(), email: values.email.trim() }
+    // The user type always follows the role (the API refuses any other pair), so derive it here.
+    const clean = { ...values, userType: userTypeFor(values.role as Role), full_name: values.full_name.trim(), username: values.username.trim(), email: values.email.trim() }
     try {
       const { carrierCode, phone, licenseNumber, ...rest } = clean
       if (creating) {
@@ -103,10 +104,12 @@ export function UserForm({
           ...(executive && licenseNumber.trim() ? { licenseNumber: licenseNumber.trim() } : {}),
         })
       } else {
-        const input: UpdateUserInput = changedOnly(rest, dirtyFields)
+        // No userType on edits: a role change moves the type on the server.
+        const { userType: _type, ...editable } = rest
+        const input: UpdateUserInput = changedOnly(editable, dirtyFields)
         if (!input.password) delete input.password
         // Send the carrier with a change to it, or with a change that makes the account able to hold one.
-        if (hasCarrier && (dirtyFields.carrierCode || dirtyFields.role || dirtyFields.userType)) input.carrierCode = carrierCode || null
+        if (hasCarrier && (dirtyFields.carrierCode || dirtyFields.role)) input.carrierCode = carrierCode || null
         if (dirtyFields.phone) input.phone = phone.trim()
         if (dirtyFields.licenseNumber) input.licenseNumber = licenseNumber.trim()
         await onSubmit(input)
@@ -149,7 +152,7 @@ export function UserForm({
           <select
             disabled={isSelf}
             className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            {...form.register('role', { onChange: (e) => form.setValue('userType', userTypeFor(e.target.value as Role), { shouldDirty: true }) })}
+            {...form.register('role')}
           >
             {roles.map((r) => (
               <option key={r} value={r}>{ROLE_LABEL[r]}</option>
@@ -166,10 +169,9 @@ export function UserForm({
         </Field>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="user-type" label="User type" hint="Field executives drive and handle trips." error={errors.userType?.message}>
-          <select className={selectClass} {...form.register('userType')}>
-            {Object.entries(USER_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+        {/* The type follows the role (driver: field executive, vendor, customer, everyone else: office staff); the API refuses any other pair. */}
+        <Field id="user-type" label="User type" hint="Set by the role. Drivers are field executives." error={errors.userType?.message}>
+          <Input readOnly tabIndex={-1} className="bg-muted/40" value={USER_TYPE_LABEL[userTypeFor(form.watch('role') as Role)]} />
         </Field>
         <Field id="user-phone" label="Phone (optional)" error={errors.phone?.message}>
           <Input type="tel" autoComplete="off" {...form.register('phone')} />

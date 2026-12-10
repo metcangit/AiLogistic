@@ -70,6 +70,15 @@ var (
 		{"Metro Haul", "Farhan Qureshi", "+91 98200 60005", "metrohaul", [][2]string{{"MH 04 KL 2210", "Reefer 20 ft"}, {"MH 04 KM 3318", "Truck 32 ft MXL"}}, []string{"Vijay Patil", "Imran Shaikh"}},
 	}
 	customerSeeds = []string{"Aarav Retail", "Meridian Foods", "Orchid Pharma"}
+	// Bid priorities on two demo lanes: carriers with priority 1 are asked first, then 2, and so on.
+	// Lanes without rows (the other demo requests) still go to every carrier with the vehicle type.
+	prioritySeeds = []struct {
+		from, to, vehicleType string
+		carriers              [][]string // carriers[i] get priority i+1
+	}{
+		{"Mumbai Hub", "Pune Hub", "Truck 20 ft", [][]string{{"Northline Carriers", "BlueAxle Transport"}, {"Kaveri Freight"}, {"Sagar Roadlines"}}},
+		{"Delhi Hub", "Jaipur Depot", "Tempo 14 ft", [][]string{{"Sagar Roadlines"}, {"Northline Carriers", "Kaveri Freight"}}},
+	}
 	// Branch contacts shown on the Branches pages.
 	branchContacts = map[string][2]string{
 		"Delhi Hub": {"Rohit Malhotra", "+91 98100 11001"}, "Jaipur Depot": {"Neha Rathore", "+91 94140 11002"},
@@ -216,6 +225,20 @@ func seed(ctx context.Context) error {
 		vendor[c.name] = u
 	}
 
+	// Bid priorities; rows that already exist are left as they are, so changes made in the app are kept.
+	for _, p := range prioritySeeds {
+		for i, group := range p.carriers {
+			for _, name := range group {
+				if _, err := pool.Exec(sys, `INSERT INTO bid_priorities (origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code,
+					priority, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, 'system', 'system')
+					ON CONFLICT (origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code) DO NOTHING`,
+					branch[p.from], branch[p.to], vtype[p.vehicleType], carrier[name], i+1); err != nil {
+					return fmt.Errorf("seed bid priority %s -> %s %s: %w", p.from, p.to, name, err)
+				}
+			}
+		}
+	}
+
 	// Booking requests in every status, made the way the app makes them.
 	var existing int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM booking_requests").Scan(&existing); err != nil {
@@ -257,7 +280,9 @@ func seed(ctx context.Context) error {
 		return svc.CreateRequest(disp, bookings.CreateRequestInput{
 			OriginBranchCode: branch[from], DestinationBranchCode: branch[to], CustomerCode: customer[cust], VehicleTypeCode: vtype[vt],
 			AppointmentTime: now.Add(time.Duration(inHours) * time.Hour), DeliveryTime: now.Add(time.Duration(inHours+10) * time.Hour),
-			BaseRate: rupees(rate), ApprovalMode: mode, BidWindowHours: window,
+			BaseRate: rupees(rate), ApprovalMode: mode, ExpiryInMin: window * 60,
+			// Demo bids stay open as long as the request, so the demo data does not expire 15 minutes after setup.
+			BidExpiryInMin: window * 60,
 		})
 	}
 	bidOf := func(r bookings.BookingRequest, carrierName string) string {
