@@ -52,7 +52,7 @@ export default function UserPage() {
   return (
     <>
       <PageHeader
-        title={<span className="flex items-center gap-3">{u.full_name || u.username} <StatusBadge active={u.is_active} /></span>}
+        title={<span className="flex items-center gap-3">{u.fullName || u.username} <StatusBadge active={u.isActive} /></span>}
         description={`@${u.username} · ${ROLE_LABEL[u.role] ?? u.role}`}
         back={{ href: '/users', label: 'Users' }}
         actions={
@@ -87,7 +87,7 @@ export default function UserPage() {
               ) : (
                 <DetailList
                   items={[
-                    ['Full name', u.full_name],
+                    ['Full name', u.fullName],
                     ['Username', u.username],
                     ['Email', u.email],
                     ['Role', ROLE_LABEL[u.role] ?? u.role],
@@ -97,7 +97,7 @@ export default function UserPage() {
                       : []),
                     ['Phone', u.phone || '—'],
                     ...(u.userType === 'FIELD_EXECUTIVE' ? [['Licence number', u.licenseNumber || '—'] as [string, React.ReactNode]] : []),
-                    ['Status', u.is_active ? 'Active' : 'Inactive'],
+                    ['Status', u.isActive ? 'Active' : 'Inactive'],
                   ]}
                 />
               )}
@@ -122,7 +122,7 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
 
   const have = new Set((assigned.data ?? []).map((b) => b.branchCode))
   const options = (all.data ?? [])
-    .filter((b) => b.is_active !== false && !have.has(b.code))
+    .filter((b) => b.isActive !== false && !have.has(b.code))
     .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
   const error = add.error ?? setDefault.error ?? remove.error
   const busy = add.isPending || setDefault.isPending || remove.isPending
@@ -171,7 +171,7 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
             ))}
           </ul>
         )}
-        {canEdit && user.is_active && (
+        {canEdit && user.isActive && (
           <form
             className="grid gap-2 border-t pt-3"
             onSubmit={(e) => {
@@ -201,7 +201,7 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
             </label>
           </form>
         )}
-        {!user.is_active && canEdit && <p className="text-xs text-muted-foreground">Activate this user to change their branches.</p>}
+        {!user.isActive && canEdit && <p className="text-xs text-muted-foreground">Activate this user to change their branches.</p>}
       </CardContent>
     </Card>
   )

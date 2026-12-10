@@ -22,14 +22,14 @@ export default function CitiesPage() {
 
   const branchCount = useMemo(() => {
     const m = new Map<string, number>()
-    for (const b of branches.data ?? []) if (b.city_code) m.set(b.city_code, (m.get(b.city_code) ?? 0) + 1)
+    for (const b of branches.data ?? []) if (b.cityCode) m.set(b.cityCode, (m.get(b.cityCode) ?? 0) + 1)
     return m
   }, [branches.data])
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (cities.data ?? [])
-      .filter((c) => matchesStatus(c.is_active, status))
+      .filter((c) => matchesStatus(c.isActive, status))
       .filter((c) => !q || [c.name, c.state, c.country, c.code].some((v) => v?.toLowerCase().includes(q)))
   }, [cities.data, query, status])
 
@@ -71,7 +71,7 @@ export default function CitiesPage() {
                   </td>
                   <td className="hidden px-4 py-3 sm:table-cell">{c.country || '—'}</td>
                   <td className="px-4 py-3 tabular-nums">{branches.data ? (branchCount.get(c.code) ?? 0) : '…'}</td>
-                  <td className="px-4 py-3"><StatusBadge active={c.is_active} /></td>
+                  <td className="px-4 py-3"><StatusBadge active={c.isActive} /></td>
                   <td className="hidden px-4 py-3 text-muted-foreground md:table-cell">{formatDate(c.updatedAt)}</td>
                 </tr>
               ))

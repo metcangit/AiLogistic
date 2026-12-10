@@ -30,17 +30,17 @@ type City struct {
 	Name     *string `json:"name"`
 	State    *string `json:"state"`
 	Country  *string `json:"country"`
-	IsActive *bool   `json:"is_active"`
+	IsActive *bool   `json:"isActive"`
 }
 
 type Branch struct {
 	locationModel
 	Name         *string `json:"name"`
-	CityCode     *string `json:"city_code"`
+	CityCode     *string `json:"cityCode"`
 	AddressCode  *string `json:"addressCode"`
 	Timezone     string  `json:"timezone"`
-	ContactName  *string `json:"contact_name"`
-	ContactPhone *string `json:"contact_phone"`
-	ContactEmail *string `json:"contact_email"`
-	IsActive     *bool   `json:"is_active"`
+	ContactName  *string `json:"contactName"`
+	ContactPhone *string `json:"contactPhone"`
+	ContactEmail *string `json:"contactEmail"`
+	IsActive     *bool   `json:"isActive"`
 }

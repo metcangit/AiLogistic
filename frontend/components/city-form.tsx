@@ -17,7 +17,7 @@ const schema = z.object({
   name: z.string().trim().min(1, 'Enter the city name').max(120, 'Keep the name under 120 characters'),
   state: z.string().trim().max(120, 'Keep the state under 120 characters'),
   country: z.string().trim().max(120, 'Keep the country under 120 characters'),
-  is_active: z.boolean(),
+  isActive: z.boolean(),
 })
 type Values = z.infer<typeof schema>
 
@@ -38,7 +38,7 @@ export function CityForm({
       name: city?.name ?? '',
       state: city?.state ?? '',
       country: city?.country ?? 'India',
-      is_active: city ? city.is_active !== false : true,
+      isActive: city ? city.isActive !== false : true,
     },
   })
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
@@ -48,7 +48,7 @@ export function CityForm({
       name: blankToNull(values.name),
       state: blankToNull(values.state),
       country: blankToNull(values.country),
-      is_active: values.is_active,
+      isActive: values.isActive,
     }
     try {
       await onSubmit(city ? changedOnly(input, dirtyFields) : input)
@@ -76,7 +76,7 @@ export function CityForm({
         id="city-active"
         label="Active"
         hint="New branches can only be added to active cities."
-        {...form.register('is_active')}
+        {...form.register('isActive')}
       />
       <div className="flex gap-2 pt-1">
         <Button type="submit" disabled={isSubmitting || (!!city && !isDirty)}>

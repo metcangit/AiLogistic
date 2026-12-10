@@ -21,10 +21,10 @@ type User struct {
 	Username      string  `json:"username"`
 	Email         string  `json:"email"`
 	PasswordHash  string  `json:"-"`
-	FullName      string  `json:"full_name"`
+	FullName      string  `json:"fullName"`
 	Role          string  `json:"role"`
 	UserType      *string `json:"userType"`
-	IsActive      bool    `json:"is_active"`
+	IsActive      bool    `json:"isActive"`
 	BranchCode    *string `json:"branchCode"` // home branch: the default row of user_branches
 	CarrierCode   *string `json:"carrierCode"`
 	Phone         *string `json:"phone"`
@@ -35,7 +35,7 @@ type CreateUserInput struct {
 	Username      string  `json:"username"`
 	Email         string  `json:"email"`
 	Password      string  `json:"password"`
-	FullName      string  `json:"full_name"`
+	FullName      string  `json:"fullName"`
 	Role          string  `json:"role"`
 	UserType      *string `json:"userType"`
 	CarrierCode   *string `json:"carrierCode"`
@@ -47,10 +47,10 @@ type UpdateUserInput struct {
 	Username      *string          `json:"username"`
 	Email         *string          `json:"email"`
 	Password      *string          `json:"password"`
-	FullName      *string          `json:"full_name"`
+	FullName      *string          `json:"fullName"`
 	Role          *string          `json:"role"`
 	UserType      *string          `json:"userType"`
-	IsActive      *bool            `json:"is_active"`
+	IsActive      *bool            `json:"isActive"`
 	CarrierCode   CarrierCodePatch `json:"carrierCode"`
 	Phone         *string          `json:"phone"`
 	LicenseNumber *string          `json:"licenseNumber"`

@@ -61,7 +61,7 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
   const requestMin = Number(form.watch('expiryInMin')) || 0
   const bidMin = Number(form.watch('bidExpiryInMin')) || 0
   const reachable = bidMin > 0 ? Math.ceil(requestMin / bidMin) : groups
-  const activeBranches = (branches.data ?? []).filter((b) => b.is_active !== false)
+  const activeBranches = (branches.data ?? []).filter((b) => b.isActive !== false)
   const activeTypes = (types.data ?? []).filter((t) => t.isActive !== false)
 
   async function submit(v: Values) {

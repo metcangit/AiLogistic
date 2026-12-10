@@ -157,7 +157,7 @@ func TestAuthorizationPostgres(t *testing.T) {
 	}
 	admin, manager, driver := login(t, "admin"), login(t, "manager"), login(t, "driver")
 	const remote = "192.0.2.1:1234"
-	adminBody := fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"full_name":"Second Admin","role":"admin"}`,
+	adminBody := fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"fullName":"Second Admin","role":"admin"}`,
 		"second-"+strings.TrimSuffix(domain, ".invalid"), "second@"+domain, password)
 
 	t.Run("addresses CRUD, permissions and branch consistency", func(t *testing.T) {
@@ -187,7 +187,7 @@ func TestAuthorizationPostgres(t *testing.T) {
 		request(t, http.MethodGet, path, manager, "", remote, http.StatusOK)
 		request(t, http.MethodPatch, path, manager, `{"line2":"Floor 2"}`, remote, http.StatusOK)
 		request(t, http.MethodPatch, "/branches/"+west, manager,
-			fmt.Sprintf(`{"city_code":"CTY-999999999999","addressCode":%q}`, body.Data.Code), remote, http.StatusBadRequest)
+			fmt.Sprintf(`{"cityCode":"CTY-999999999999","addressCode":%q}`, body.Data.Code), remote, http.StatusBadRequest)
 		request(t, http.MethodPatch, "/branches/"+west, manager,
 			fmt.Sprintf(`{"addressCode":%q}`, body.Data.Code), remote, http.StatusOK)
 		request(t, http.MethodPost, "/branches", admin,
@@ -199,7 +199,7 @@ func TestAuthorizationPostgres(t *testing.T) {
 	})
 
 	t.Run("vendor role and pending carrier checker", func(t *testing.T) {
-		body := fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"full_name":"Vendor","role":"vendor"}`,
+		body := fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"fullName":"Vendor","role":"vendor"}`,
 			"vendor-"+strings.TrimSuffix(domain, ".invalid"), "vendor@"+domain, password)
 		request(t, http.MethodPost, "/users", manager, body, remote, http.StatusCreated)
 		login(t, "vendor")
@@ -220,11 +220,11 @@ func TestAuthorizationPostgres(t *testing.T) {
 		request(t, http.MethodPost, "/users", driver, adminBody, remote, http.StatusForbidden)
 		request(t, http.MethodPost, "/users", manager, adminBody, remote, http.StatusForbidden)
 		request(t, http.MethodPost, "/users", admin, adminBody, remote, http.StatusCreated)
-		request(t, http.MethodPatch, "/users/"+adminCode, manager, `{"full_name":"Changed"}`, remote, http.StatusForbidden)
+		request(t, http.MethodPatch, "/users/"+adminCode, manager, `{"fullName":"Changed"}`, remote, http.StatusForbidden)
 		request(t, http.MethodPatch, "/users/"+driverCode, manager, `{"role":"admin"}`, remote, http.StatusForbidden)
-		request(t, http.MethodPatch, "/users/"+managerCode, manager, `{"is_active":false}`, remote, http.StatusForbidden)
+		request(t, http.MethodPatch, "/users/"+managerCode, manager, `{"isActive":false}`, remote, http.StatusForbidden)
 		request(t, http.MethodPatch, "/users/"+adminCode, admin, `{"role":"manager"}`, remote, http.StatusForbidden)
-		request(t, http.MethodPatch, "/users/"+managerCode, manager, `{"full_name":"Allowed self update"}`, remote, http.StatusOK)
+		request(t, http.MethodPatch, "/users/"+managerCode, manager, `{"fullName":"Allowed self update"}`, remote, http.StatusOK)
 	})
 
 	t.Run("branch management scope", func(t *testing.T) {
@@ -308,9 +308,9 @@ func TestAuthorizationPostgres(t *testing.T) {
 	})
 
 	t.Run("validation rejects out-of-domain inputs", func(t *testing.T) {
-		request(t, http.MethodPatch, "/users/"+driverCode, admin, `{"full_name":"Valid","role":null}`, remote, http.StatusBadRequest)
-		request(t, http.MethodPatch, "/users/"+driverCode, admin, `{"full_name":"of\u0000ficer"}`, remote, http.StatusBadRequest)
-		request(t, http.MethodPost, "/branches", admin, fmt.Sprintf(`{"city_code":%q,"contact_email":"invalid"}`, cityCode), remote, http.StatusBadRequest)
+		request(t, http.MethodPatch, "/users/"+driverCode, admin, `{"fullName":"Valid","role":null}`, remote, http.StatusBadRequest)
+		request(t, http.MethodPatch, "/users/"+driverCode, admin, `{"fullName":"of\u0000ficer"}`, remote, http.StatusBadRequest)
+		request(t, http.MethodPost, "/branches", admin, fmt.Sprintf(`{"cityCode":%q,"contactEmail":"invalid"}`, cityCode), remote, http.StatusBadRequest)
 	})
 
 	t.Run("stale tokens and spoofed branch selectors", func(t *testing.T) {

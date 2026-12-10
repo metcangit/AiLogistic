@@ -30,22 +30,22 @@ function isTimezone(tz: string) {
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter the branch name').max(120, 'Keep the name under 120 characters'),
-  city_code: z.string().regex(/^CTY-\d{6,}$/, 'Choose a city'),
+  cityCode: z.string().regex(/^CTY-\d{6,}$/, 'Choose a city'),
   timezone: z
     .string()
     .trim()
     .min(1, 'Enter a timezone')
     .refine((tz) => tz !== 'Local' && isTimezone(tz), 'Use a timezone name like Asia/Kolkata'),
-  contact_name: z.string().trim().max(120),
-  contact_phone: z
+  contactName: z.string().trim().max(120),
+  contactPhone: z
     .string()
     .trim()
     .refine((v) => v === '' || /^[+\d][\d\s()-]{5,19}$/.test(v), 'Enter a phone number with digits only, e.g. +91 98765 43210'),
-  contact_email: z
+  contactEmail: z
     .string()
     .trim()
     .refine((v) => v === '' || z.string().email().safeParse(v).success, 'Enter a valid email address'),
-  is_active: z.boolean(),
+  isActive: z.boolean(),
 })
 type Values = z.infer<typeof schema>
 
@@ -69,30 +69,30 @@ export function BranchForm({
     resolver: zodResolver(schema),
     defaultValues: {
       name: branch?.name ?? '',
-      city_code: branch?.city_code ?? defaultCity ?? '',
+      cityCode: branch?.cityCode ?? defaultCity ?? '',
       timezone: branch?.timezone ?? 'Asia/Kolkata',
-      contact_name: branch?.contact_name ?? '',
-      contact_phone: branch?.contact_phone ?? '',
-      contact_email: branch?.contact_email ?? '',
-      is_active: branch ? branch.is_active !== false : true,
+      contactName: branch?.contactName ?? '',
+      contactPhone: branch?.contactPhone ?? '',
+      contactEmail: branch?.contactEmail ?? '',
+      isActive: branch ? branch.isActive !== false : true,
     },
   })
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
 
   // The API only accepts active cities; keep the branch's current city listed even if it was deactivated.
   const options = cities
-    .filter((c) => c.is_active !== false || c.code === branch?.city_code)
+    .filter((c) => c.isActive !== false || c.code === branch?.cityCode)
     .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
 
   async function submit(values: Values) {
     const input: BranchInput = {
       name: blankToNull(values.name),
-      city_code: values.city_code,
+      cityCode: values.cityCode,
       timezone: values.timezone.trim(),
-      contact_name: blankToNull(values.contact_name),
-      contact_phone: blankToNull(values.contact_phone),
-      contact_email: blankToNull(values.contact_email),
-      is_active: values.is_active,
+      contactName: blankToNull(values.contactName),
+      contactPhone: blankToNull(values.contactPhone),
+      contactEmail: blankToNull(values.contactEmail),
+      isActive: values.isActive,
     }
     try {
       await onSubmit(branch ? changedOnly(input, dirtyFields) : input)
@@ -113,17 +113,17 @@ export function BranchForm({
           id="branch-city"
           label="City"
           hint={options.length === 0 ? 'Add an active city first.' : undefined}
-          error={errors.city_code?.message}
+          error={errors.cityCode?.message}
         >
           <select
             className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
-            {...form.register('city_code')}
+            {...form.register('cityCode')}
           >
             <option value="">Choose a city</option>
             {options.map((c) => (
               <option key={c.code} value={c.code}>
                 {[c.name ?? c.code, c.state].filter(Boolean).join(', ')}
-                {c.is_active === false ? ' (inactive)' : ''}
+                {c.isActive === false ? ' (inactive)' : ''}
               </option>
             ))}
           </select>
@@ -140,20 +140,20 @@ export function BranchForm({
 
       <fieldset className="grid gap-4 rounded-md border p-4">
         <legend className="px-1 text-sm font-medium">Branch contact</legend>
-        <Field id="branch-contact-name" label="Name" error={errors.contact_name?.message}>
-          <Input autoComplete="off" {...form.register('contact_name')} />
+        <Field id="branch-contact-name" label="Name" error={errors.contactName?.message}>
+          <Input autoComplete="off" {...form.register('contactName')} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="branch-contact-phone" label="Phone" error={errors.contact_phone?.message}>
-            <Input type="tel" autoComplete="off" {...form.register('contact_phone')} />
+          <Field id="branch-contact-phone" label="Phone" error={errors.contactPhone?.message}>
+            <Input type="tel" autoComplete="off" {...form.register('contactPhone')} />
           </Field>
-          <Field id="branch-contact-email" label="Email" error={errors.contact_email?.message}>
-            <Input type="email" autoComplete="off" {...form.register('contact_email')} />
+          <Field id="branch-contact-email" label="Email" error={errors.contactEmail?.message}>
+            <Input type="email" autoComplete="off" {...form.register('contactEmail')} />
           </Field>
         </div>
       </fieldset>
 
-      <SwitchField id="branch-active" label="Active" hint="Inactive branches stay on record but are marked out of service." {...form.register('is_active')} />
+      <SwitchField id="branch-active" label="Active" hint="Inactive branches stay on record but are marked out of service." {...form.register('isActive')} />
 
       <div className="flex gap-2 pt-1">
         <Button type="submit" disabled={isSubmitting || (!!branch && !isDirty)}>

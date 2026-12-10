@@ -120,7 +120,7 @@ func (s *Service) CreateBranch(ctx context.Context, input BranchInput) (Branch, 
 			return err
 		}
 		if !validCityCode(branch.CityCode) {
-			return invalid("city_code must be a city code")
+			return invalid("cityCode must be a city code")
 		}
 		if err := requireActiveCity(ctx, q, *branch.CityCode); err != nil {
 			return err
@@ -170,7 +170,7 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 				return err
 			}
 			if !validCityCode(branch.CityCode) {
-				return invalid("city_code must be a city code")
+				return invalid("cityCode must be a city code")
 			}
 			if err := requireActiveCity(ctx, q, *branch.CityCode); err != nil {
 				return err
@@ -204,7 +204,7 @@ func (s *Service) validateBranchAddress(ctx context.Context, branch *Branch) err
 		return invalid("addressCode must identify an address with a city")
 	}
 	if branch.CityCode != nil && *branch.CityCode != *city {
-		return invalid("city_code must match the address city")
+		return invalid("cityCode must match the address city")
 	}
 	branch.CityCode = city
 	return nil
@@ -235,7 +235,7 @@ func validateBranchInput(input BranchInput) error {
 		}
 	}
 	if input.ContactEmail.value != nil && !emailaddr.Valid(*input.ContactEmail.value) {
-		return invalid("contact_email must be a valid email address")
+		return invalid("contactEmail must be a valid email address")
 	}
 	return validateTimezone(input.Timezone)
 }
@@ -255,13 +255,13 @@ func validateTimezone(timezone field[string]) error {
 func requireActiveCity(ctx context.Context, q locationQueries, code string) error {
 	city, err := q.getCity(ctx, code, true)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, apperrors.ErrNotFound) {
-		return invalid("city_code does not identify an existing city")
+		return invalid("cityCode does not identify an existing city")
 	}
 	if err != nil {
 		return err
 	}
 	if city.IsActive == nil || !*city.IsActive {
-		return invalid("city_code must identify an active city")
+		return invalid("cityCode must identify an active city")
 	}
 	return nil
 }

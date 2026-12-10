@@ -38,7 +38,7 @@ function UserList() {
             <tr key={u.code} className="hover:bg-muted/40">
               <td className="px-4 py-3">
                 <Link href={`/users/${u.code}`} className="font-medium hover:text-primary hover:underline">
-                  {u.full_name || u.username}
+                  {u.fullName || u.username}
                 </Link>
                 <div className="text-xs text-muted-foreground">@{u.username}</div>
                 <div className="text-xs text-muted-foreground md:hidden">{u.email.replace('@', '@\u200b') /* lets a long address wrap after the @ */}</div>
@@ -46,7 +46,7 @@ function UserList() {
               <td className="hidden px-4 py-3 md:table-cell">{u.email}</td>
               <td className="px-4 py-3">{ROLE_LABEL[u.role] ?? u.role}{u.userType === 'FIELD_EXECUTIVE' && <div className="text-xs text-muted-foreground">Field executive</div>}</td>
               <td className="hidden px-4 py-3 sm:table-cell">{u.branchCode ? (branchName.get(u.branchCode) ?? u.branchCode) : '—'}</td>
-              <td className="px-4 py-3"><StatusBadge active={u.is_active} /></td>
+              <td className="px-4 py-3"><StatusBadge active={u.isActive} /></td>
             </tr>
           ))
         )}

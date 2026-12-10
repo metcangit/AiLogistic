@@ -539,7 +539,7 @@
         ],
         "summary": "Update or deactivate a user",
         "operationId": "updateUser",
-        "description": "Requires users:update. Set is_active to false to deactivate a user.",
+        "description": "Requires users:update. Set isActive to false to deactivate a user.",
         "parameters": [
           {
             "$ref": "#/components/parameters/UserCode"
@@ -1021,7 +1021,7 @@
         ],
         "summary": "Update or deactivate a city",
         "operationId": "updateCity",
-        "description": "Requires locations:update. Set is_active to false to deactivate the resource.",
+        "description": "Requires locations:update. Set isActive to false to deactivate the resource.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CityCode"
@@ -1278,7 +1278,7 @@
         ],
         "summary": "Update or deactivate a branch",
         "operationId": "updateBranch",
-        "description": "Requires locations:update. Set is_active to false to deactivate the resource.",
+        "description": "Requires locations:update. Set isActive to false to deactivate the resource.",
         "parameters": [
           {
             "$ref": "#/components/parameters/BranchCode"
@@ -4682,10 +4682,6 @@
             "type": "string",
             "format": "email"
           },
-          "full_name": {
-            "type": "string",
-            "minLength": 1
-          },
           "role": {
             "type": "string",
             "enum": [
@@ -4730,13 +4726,17 @@
           "licenseNumber": {
             "type": "string",
             "nullable": true
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false,
         "required": [
           "username",
           "email",
-          "full_name",
+          "fullName",
           "role",
           "password"
         ]
@@ -4754,10 +4754,6 @@
             "type": "string",
             "format": "email"
           },
-          "full_name": {
-            "type": "string",
-            "minLength": 1
-          },
           "role": {
             "type": "string",
             "enum": [
@@ -4776,9 +4772,6 @@
             "minLength": 10,
             "maxLength": 72,
             "description": "At least 10 characters and at most 72 bytes."
-          },
-          "is_active": {
-            "type": "boolean"
           },
           "carrierCode": {
             "type": "string",
@@ -4805,6 +4798,13 @@
           "licenseNumber": {
             "type": "string",
             "nullable": true
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "isActive": {
+            "type": "boolean"
           }
         },
         "minProperties": 1,
@@ -4828,10 +4828,6 @@
             "type": "string",
             "format": "email"
           },
-          "full_name": {
-            "type": "string",
-            "minLength": 1
-          },
           "role": {
             "type": "string",
             "enum": [
@@ -4842,9 +4838,6 @@
               "customer",
               "vendor"
             ]
-          },
-          "is_active": {
-            "type": "boolean"
           },
           "createdBy": {
             "type": "string",
@@ -4893,16 +4886,23 @@
           "licenseNumber": {
             "type": "string",
             "nullable": true
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "isActive": {
+            "type": "boolean"
           }
         },
         "required": [
           "code",
           "username",
           "email",
-          "full_name",
+          "fullName",
           "role",
-          "is_active",
-          "city_code",
+          "isActive",
+          "cityCode",
           "createdBy",
           "updatedBy",
           "createdAt",
@@ -4954,7 +4954,7 @@
             "nullable": true,
             "description": "Defaults to India when omitted during creation."
           },
-          "is_active": {
+          "isActive": {
             "type": "boolean",
             "nullable": true,
             "description": "Defaults to true when omitted during creation."
@@ -4978,7 +4978,7 @@
             "nullable": true,
             "description": "Defaults to India when omitted during creation."
           },
-          "is_active": {
+          "isActive": {
             "type": "boolean",
             "nullable": true,
             "description": "Defaults to true when omitted during creation."
@@ -5008,11 +5008,6 @@
             "nullable": true,
             "description": "Defaults to India when omitted during creation."
           },
-          "is_active": {
-            "type": "boolean",
-            "nullable": true,
-            "description": "Defaults to true when omitted during creation."
-          },
           "createdBy": {
             "type": "string",
             "nullable": true
@@ -5030,6 +5025,11 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
           }
         },
         "required": [
@@ -5037,7 +5037,7 @@
           "name",
           "state",
           "country",
-          "is_active",
+          "isActive",
           "createdBy",
           "updatedBy",
           "createdAt",
@@ -5051,47 +5051,47 @@
             "type": "string",
             "nullable": true
           },
-          "city_code": {
-            "type": "string",
-            "pattern": "^CTY-[0-9]{6,}$",
-            "example": "CTY-000001"
-          },
           "timezone": {
             "type": "string",
             "example": "Asia/Kolkata",
             "description": "IANA timezone. Defaults to Asia/Kolkata on creation."
-          },
-          "contact_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "contact_phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "contact_email": {
-            "type": "string",
-            "format": "email",
-            "nullable": true
-          },
-          "is_active": {
-            "type": "boolean",
-            "nullable": true,
-            "description": "Defaults to true when omitted during creation."
           },
           "addressCode": {
             "type": "string",
             "pattern": "^ADR-[0-9]{6,}$",
             "example": "ADR-000001",
             "nullable": true,
-            "description": "When provided, its city is used if city_code is omitted. If both are supplied, their cities must match."
+            "description": "When provided, its city is used if cityCode is omitted. If both are supplied, their cities must match."
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "contactName": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactEmail": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
           }
         },
         "additionalProperties": false,
         "anyOf": [
           {
             "required": [
-              "city_code"
+              "cityCode"
             ]
           },
           {
@@ -5115,33 +5115,10 @@
             "type": "string",
             "nullable": true
           },
-          "city_code": {
-            "type": "string",
-            "pattern": "^CTY-[0-9]{6,}$",
-            "example": "CTY-000001"
-          },
           "timezone": {
             "type": "string",
             "example": "Asia/Kolkata",
             "description": "IANA timezone. Defaults to Asia/Kolkata on creation."
-          },
-          "contact_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "contact_phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "contact_email": {
-            "type": "string",
-            "format": "email",
-            "nullable": true
-          },
-          "is_active": {
-            "type": "boolean",
-            "nullable": true,
-            "description": "Defaults to true when omitted during creation."
           },
           "addressCode": {
             "type": "string",
@@ -5149,6 +5126,29 @@
             "example": "ADR-000001",
             "nullable": true,
             "description": "Must identify an active address in the branch city. Send null to remove the address."
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001"
+          },
+          "contactName": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactEmail": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
           }
         },
         "minProperties": 1,
@@ -5166,34 +5166,10 @@
             "type": "string",
             "nullable": true
           },
-          "city_code": {
-            "type": "string",
-            "pattern": "^CTY-[0-9]{6,}$",
-            "example": "CTY-000001",
-            "nullable": true
-          },
           "timezone": {
             "type": "string",
             "example": "Asia/Kolkata",
             "description": "IANA timezone. Defaults to Asia/Kolkata on creation."
-          },
-          "contact_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "contact_phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "contact_email": {
-            "type": "string",
-            "format": "email",
-            "nullable": true
-          },
-          "is_active": {
-            "type": "boolean",
-            "nullable": true,
-            "description": "Defaults to true when omitted during creation."
           },
           "createdBy": {
             "type": "string",
@@ -5218,17 +5194,41 @@
             "pattern": "^ADR-[0-9]{6,}$",
             "example": "ADR-000001",
             "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Defaults to true when omitted during creation."
+          },
+          "cityCode": {
+            "type": "string",
+            "pattern": "^CTY-[0-9]{6,}$",
+            "example": "CTY-000001",
+            "nullable": true
+          },
+          "contactName": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactEmail": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
           }
         },
         "required": [
           "code",
           "name",
-          "city_code",
+          "cityCode",
           "timezone",
-          "contact_name",
-          "contact_phone",
-          "contact_email",
-          "is_active",
+          "contactName",
+          "contactPhone",
+          "contactEmail",
+          "isActive",
           "createdBy",
           "updatedBy",
           "createdAt",

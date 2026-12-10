@@ -46,16 +46,16 @@ func TestCreateBranch(t *testing.T) {
 		want     error
 		timezone string
 	}{
-		{name: "default timezone", body: `{"city_code":"CTY-000001"}`, active: &active, timezone: "Asia/Kolkata"},
-		{name: "explicit IANA name", body: `{"city_code":"CTY-000001","timezone":"America/New_York"}`, active: &active, timezone: "America/New_York"},
-		{name: "unknown timezone", body: `{"city_code":"CTY-000001","timezone":"Mars/Olympus"}`, want: apperrors.ErrValidation},
-		{name: "local timezone", body: `{"city_code":"CTY-000001","timezone":"Local"}`, want: apperrors.ErrValidation},
-		{name: "empty timezone", body: `{"city_code":"CTY-000001","timezone":""}`, want: apperrors.ErrValidation},
-		{name: "null timezone", body: `{"city_code":"CTY-000001","timezone":null}`, want: apperrors.ErrValidation},
-		{name: "wrong code prefix", body: `{"city_code":"BRN-000001"}`, want: apperrors.ErrValidation},
-		{name: "unknown city", body: `{"city_code":"CTY-000001"}`, cityErr: pgx.ErrNoRows, want: apperrors.ErrValidation},
-		{name: "inactive city", body: `{"city_code":"CTY-000001"}`, active: &inactive, want: apperrors.ErrValidation},
-		{name: "city with null active flag", body: `{"city_code":"CTY-000001"}`, want: apperrors.ErrValidation},
+		{name: "default timezone", body: `{"cityCode":"CTY-000001"}`, active: &active, timezone: "Asia/Kolkata"},
+		{name: "explicit IANA name", body: `{"cityCode":"CTY-000001","timezone":"America/New_York"}`, active: &active, timezone: "America/New_York"},
+		{name: "unknown timezone", body: `{"cityCode":"CTY-000001","timezone":"Mars/Olympus"}`, want: apperrors.ErrValidation},
+		{name: "local timezone", body: `{"cityCode":"CTY-000001","timezone":"Local"}`, want: apperrors.ErrValidation},
+		{name: "empty timezone", body: `{"cityCode":"CTY-000001","timezone":""}`, want: apperrors.ErrValidation},
+		{name: "null timezone", body: `{"cityCode":"CTY-000001","timezone":null}`, want: apperrors.ErrValidation},
+		{name: "wrong code prefix", body: `{"cityCode":"BRN-000001"}`, want: apperrors.ErrValidation},
+		{name: "unknown city", body: `{"cityCode":"CTY-000001"}`, cityErr: pgx.ErrNoRows, want: apperrors.ErrValidation},
+		{name: "inactive city", body: `{"cityCode":"CTY-000001"}`, active: &inactive, want: apperrors.ErrValidation},
+		{name: "city with null active flag", body: `{"cityCode":"CTY-000001"}`, want: apperrors.ErrValidation},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var input BranchInput

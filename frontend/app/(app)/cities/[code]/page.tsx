@@ -37,12 +37,12 @@ export default function CityPage() {
   }
 
   const c = city.data
-  const inCity = (branches.data ?? []).filter((b) => b.city_code === c.code)
+  const inCity = (branches.data ?? []).filter((b) => b.cityCode === c.code)
 
   return (
     <>
       <PageHeader
-        title={<span className="flex items-center gap-3">{c.name || c.code} <StatusBadge active={c.is_active} /></span>}
+        title={<span className="flex items-center gap-3">{c.name || c.code} <StatusBadge active={c.isActive} /></span>}
         description={[c.state, c.country].filter(Boolean).join(', ') || undefined}
         back={{ href: '/cities', label: 'Cities' }}
         actions={
@@ -75,7 +75,7 @@ export default function CityPage() {
                     ['Name', c.name],
                     ['State', c.state],
                     ['Country', c.country],
-                    ['Status', c.is_active === false ? 'Inactive' : 'Active'],
+                    ['Status', c.isActive === false ? 'Inactive' : 'Active'],
                   ]}
                 />
               )}
@@ -85,7 +85,7 @@ export default function CityPage() {
             <CardContent className="grid gap-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Branches in this city</h2>
-                {can(user?.role, 'locations:create') && c.is_active !== false && (
+                {can(user?.role, 'locations:create') && c.isActive !== false && (
                   <Button asChild size="sm" variant="outline">
                     <Link href={`/branches/new?city=${c.code}`}>Add branch</Link>
                   </Button>
@@ -102,7 +102,7 @@ export default function CityPage() {
                       <Link href={`/branches/${b.code}`} className="text-sm font-medium hover:text-primary hover:underline">
                         {b.name || b.code}
                       </Link>
-                      <StatusBadge active={b.is_active} />
+                      <StatusBadge active={b.isActive} />
                     </li>
                   ))}
                 </ul>

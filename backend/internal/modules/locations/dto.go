@@ -23,7 +23,7 @@ type CityInput struct {
 	Name     field[string] `json:"name"`
 	State    field[string] `json:"state"`
 	Country  field[string] `json:"country"`
-	IsActive field[bool]   `json:"is_active"`
+	IsActive field[bool]   `json:"isActive"`
 }
 
 func (input CityInput) apply(city *City) {
@@ -35,13 +35,13 @@ func (input CityInput) apply(city *City) {
 
 type BranchInput struct {
 	Name         field[string] `json:"name"`
-	CityCode     field[string] `json:"city_code"`
+	CityCode     field[string] `json:"cityCode"`
 	AddressCode  field[string] `json:"addressCode"`
 	Timezone     field[string] `json:"timezone"`
-	ContactName  field[string] `json:"contact_name"`
-	ContactPhone field[string] `json:"contact_phone"`
-	ContactEmail field[string] `json:"contact_email"`
-	IsActive     field[bool]   `json:"is_active"`
+	ContactName  field[string] `json:"contactName"`
+	ContactPhone field[string] `json:"contactPhone"`
+	ContactEmail field[string] `json:"contactEmail"`
+	IsActive     field[bool]   `json:"isActive"`
 }
 
 func (input BranchInput) apply(branch *Branch) {

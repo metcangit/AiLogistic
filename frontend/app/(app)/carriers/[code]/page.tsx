@@ -50,7 +50,7 @@ export default function CarrierPage() {
   const c = carrier.data
   const typeName = (t?: string | null) => types.data?.find((x) => x.code === t)?.name ?? t
   // A vendor belongs to exactly one carrier, so linking one that is with another carrier moves it here.
-  const vendorAccounts = (vendors.data?.users ?? []).filter((u) => u.role === 'vendor' && u.is_active && u.carrierCode !== c.code)
+  const vendorAccounts = (vendors.data?.users ?? []).filter((u) => u.role === 'vendor' && u.isActive && u.carrierCode !== c.code)
   const carrierName = (code?: string | null) => allCarriers.data?.find((x) => x.code === code)?.name ?? code
 
   return (
@@ -166,7 +166,7 @@ export default function CarrierPage() {
             <div className="grid gap-2 border-t pt-3">
               <select className={selectClass} aria-label="Vendor account to link" value={vendor} onChange={(e) => setVendor(e.target.value)}>
                 <option value="">Choose a vendor account</option>
-                {vendorAccounts.map((u) => <option key={u.code} value={u.code}>{u.full_name} (@{u.username}){u.carrierCode ? ` · now with ${carrierName(u.carrierCode)}` : ''}</option>)}
+                {vendorAccounts.map((u) => <option key={u.code} value={u.code}>{u.fullName} (@{u.username}){u.carrierCode ? ` · now with ${carrierName(u.carrierCode)}` : ''}</option>)}
               </select>
               <Button variant="outline" disabled={!vendor || link.isPending} onClick={() => link.mutate(vendor, { onSuccess: () => { setVendor(''); ok('Vendor account moved to this carrier.') }, onError: fail })}>Move account here</Button>
             </div>

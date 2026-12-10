@@ -272,7 +272,7 @@ func normalizeEmail(email string) (string, error) {
 
 func validateFullName(name string) error {
 	if name == "" || strings.ContainsRune(name, 0) {
-		return invalid("full_name", "must be nonempty text without NUL characters")
+		return invalid("fullName", "must be nonempty text without NUL characters")
 	}
 	return nil
 }

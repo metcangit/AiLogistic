@@ -53,17 +53,17 @@ export interface City extends Audit {
   name?: string | null
   state?: string | null
   country?: string | null
-  is_active?: boolean | null
+  isActive?: boolean | null
 }
 
 export interface Branch extends Audit {
   name?: string | null
-  city_code?: string | null
+  cityCode?: string | null
   timezone: string
-  contact_name?: string | null
-  contact_phone?: string | null
-  contact_email?: string | null
-  is_active?: boolean | null
+  contactName?: string | null
+  contactPhone?: string | null
+  contactEmail?: string | null
+  isActive?: boolean | null
 }
 
 // For PATCH: a missing key means "leave as is", null clears the value.
@@ -71,17 +71,17 @@ export type CityInput = Partial<{
   name: string | null
   state: string | null
   country: string | null
-  is_active: boolean | null
+  isActive: boolean | null
 }>
 
 export type BranchInput = Partial<{
   name: string | null
-  city_code: string | null
+  cityCode: string | null
   timezone: string | null
-  contact_name: string | null
-  contact_phone: string | null
-  contact_email: string | null
-  is_active: boolean | null
+  contactName: string | null
+  contactPhone: string | null
+  contactEmail: string | null
+  isActive: boolean | null
 }>
 
 // ---- users module (snake_case fields, camelCase audit fields) ----
@@ -89,9 +89,9 @@ export type BranchInput = Partial<{
 export interface ManagedUser extends Audit {
   username: string
   email: string
-  full_name: string
+  fullName: string
   role: Role
-  is_active: boolean
+  isActive: boolean
   userType?: UserType | null
   /** Home branch: the default of the user's branches. */
   branchCode?: string | null
@@ -109,8 +109,8 @@ export interface UserPage {
 }
 
 /** Fields can be left out but never null. */
-export type CreateUserInput = { username: string; email: string; password: string; full_name: string; role: Role; userType?: UserType; carrierCode?: string | null; phone?: string; licenseNumber?: string }
-export type UpdateUserInput = Partial<CreateUserInput & { is_active: boolean }>
+export type CreateUserInput = { username: string; email: string; password: string; fullName: string; role: Role; userType?: UserType; carrierCode?: string | null; phone?: string; licenseNumber?: string }
+export type UpdateUserInput = Partial<CreateUserInput & { isActive: boolean }>
 
 /** GET /users/{code}/branches */
 export interface AssignedBranch {

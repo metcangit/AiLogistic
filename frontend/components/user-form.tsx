@@ -17,14 +17,14 @@ import { saveErrorMessage } from './query-state'
 import { useCarriers } from '@/hooks/use-fleet'
 import { selectClass } from './bookings/parts'
 
-const FIELDS = ['full_name', 'username', 'email', 'role', 'password', 'is_active', 'userType', 'carrierCode', 'phone', 'licenseNumber'] as const
+const FIELDS = ['fullName', 'username', 'email', 'role', 'password', 'isActive', 'userType', 'carrierCode', 'phone', 'licenseNumber'] as const
 type FieldName = (typeof FIELDS)[number]
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
 
 function makeSchema(creating: boolean) {
   return z.object({
-    full_name: z.string().trim().min(1, 'Enter the person’s full name'),
+    fullName: z.string().trim().min(1, 'Enter the person’s full name'),
     username: z
       .string()
       .trim()
@@ -36,7 +36,7 @@ function makeSchema(creating: boolean) {
       .refine((p) => (creating ? p.length > 0 : true), 'Set a password')
       .refine((p) => p === '' || p.length >= 10, 'Use at least 10 characters')
       .refine((p) => bytes(p) <= 72, 'Keep the password under 72 bytes'),
-    is_active: z.boolean(),
+    isActive: z.boolean(),
     userType: z.enum(['OFFICE_STAFF', 'FIELD_EXECUTIVE', 'VENDOR', 'CUSTOMER']),
     carrierCode: z.string(),
     phone: z.string(),
@@ -69,12 +69,12 @@ export function UserForm({
   const form = useForm<Values>({
     resolver: zodResolver(makeSchema(creating)),
     defaultValues: {
-      full_name: user?.full_name ?? '',
+      fullName: user?.fullName ?? '',
       username: user?.username ?? '',
       email: user?.email ?? '',
       role: user?.role ?? initial?.role ?? 'customer',
       password: '',
-      is_active: user?.is_active ?? true,
+      isActive: user?.isActive ?? true,
       userType: user?.userType ?? userTypeFor(user?.role ?? initial?.role ?? 'customer'),
       carrierCode: user?.carrierCode ?? initial?.carrierCode ?? '',
       phone: user?.phone ?? '',
@@ -92,11 +92,11 @@ export function UserForm({
 
   async function submit(values: Values) {
     // The user type always follows the role (the API refuses any other pair), so derive it here.
-    const clean = { ...values, userType: userTypeFor(values.role as Role), full_name: values.full_name.trim(), username: values.username.trim(), email: values.email.trim() }
+    const clean = { ...values, userType: userTypeFor(values.role as Role), fullName: values.fullName.trim(), username: values.username.trim(), email: values.email.trim() }
     try {
       const { carrierCode, phone, licenseNumber, ...rest } = clean
       if (creating) {
-        const { is_active: _ignored, ...input } = rest
+        const { isActive: _ignored, ...input } = rest
         await onSubmit({
           ...input,
           ...(hasCarrier && carrierCode ? { carrierCode } : {}),
@@ -131,8 +131,8 @@ export function UserForm({
   return (
     <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
       {errors.root && <Alert>{errors.root.message}</Alert>}
-      <Field id="user-full-name" label="Full name" error={errors.full_name?.message}>
-        <Input autoComplete="off" {...form.register('full_name')} />
+      <Field id="user-full-name" label="Full name" error={errors.fullName?.message}>
+        <Input autoComplete="off" {...form.register('fullName')} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="user-username" label="Username" hint="Shown in change history." error={errors.username?.message}>
@@ -199,7 +199,7 @@ export function UserForm({
           label="Active"
           hint={isSelf ? 'You can’t deactivate your own account.' : 'Inactive users can’t sign in. Their sessions end.'}
           disabled={isSelf}
-          {...form.register('is_active')}
+          {...form.register('isActive')}
         />
       )}
       <div className="flex gap-2 pt-1">

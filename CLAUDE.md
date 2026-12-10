@@ -24,6 +24,7 @@ Rules:
 - A non-admin with `users:update` may change a user's branch assignments only when the actor and target share at least one assigned branch. Admins are exempt from the shared-branch check.
 - Use context.Context everywhere, slog for logging, wrapped errors.
 - JSON response shape: {"data":..., "error":{"code","message"}}.
+- JSON field names are camelCase (`fullName`, `isActive`, `cityCode`); database columns are snake_case (`full_name`, `is_active`, `city_code`). The only exceptions are the sign-in token fields `access_token` and `expires_in`.
 - Never log passwords, tokens, or hashes. Secrets only from env.
 - Small readable code, table-driven tests for service logic.
 - After each task run go build ./... and go vet ./... and fix issues. Show a plan before large changes.

@@ -24,11 +24,11 @@ export default function BranchesPage() {
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (branches.data ?? [])
-      .filter((b) => matchesStatus(b.is_active, status))
+      .filter((b) => matchesStatus(b.isActive, status))
       .filter(
         (b) =>
           !q ||
-          [b.name, b.code, b.contact_name, b.city_code ? cityName.get(b.city_code) : null].some((v) =>
+          [b.name, b.code, b.contactName, b.cityCode ? cityName.get(b.cityCode) : null].some((v) =>
             v?.toLowerCase().includes(q),
           ),
       )
@@ -71,20 +71,20 @@ export default function BranchesPage() {
                     <div className="font-mono text-xs text-muted-foreground">{b.code}</div>
                   </td>
                   <td className="px-4 py-3">
-                    {b.city_code ? (
-                      <Link href={`/cities/${b.city_code}`} className="hover:text-primary hover:underline">
-                        {cityName.get(b.city_code) ?? b.city_code}
+                    {b.cityCode ? (
+                      <Link href={`/cities/${b.cityCode}`} className="hover:text-primary hover:underline">
+                        {cityName.get(b.cityCode) ?? b.cityCode}
                       </Link>
                     ) : (
                       '—'
                     )}
                   </td>
                   <td className="hidden px-4 py-3 sm:table-cell">
-                    <div>{b.contact_name || '—'}</div>
-                    {b.contact_phone && <div className="whitespace-nowrap text-xs text-muted-foreground">{b.contact_phone}</div>}
+                    <div>{b.contactName || '—'}</div>
+                    {b.contactPhone && <div className="whitespace-nowrap text-xs text-muted-foreground">{b.contactPhone}</div>}
                   </td>
                   <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{b.timezone}</td>
-                  <td className="px-4 py-3"><StatusBadge active={b.is_active} /></td>
+                  <td className="px-4 py-3"><StatusBadge active={b.isActive} /></td>
                 </tr>
               ))
             )}
