@@ -139,7 +139,7 @@ export async function logoutAll() {
 
 export async function api<T>(path: string, init: RequestInit = {}, withMeta = false): Promise<T> {
   if (!accessToken || Date.now() >= expiresAt) await refresh()
-  // One key per action: a retry below (or a double click the API sees twice) replays the first answer.
+  // Keep the same key when retrying this write after refreshing auth or the branch.
   const writeKey = init.method && init.method !== 'GET' ? newKey() : null
 
   const send = () =>

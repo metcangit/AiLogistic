@@ -1,6 +1,7 @@
 'use client'
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { get, getPage, patch, post, put } from '@/lib/api'
 import type {
   Bid, BidActionResult, BidConfig, BidResponse, BookingRequest, CreateRequestBody, Customer, FieldExecutive, Vehicle, VehicleType,
@@ -49,8 +50,17 @@ export const useMyFieldExecutives = (enabled: boolean) =>
 /** After any write, refresh everything booking-related so the screen shows what the server holds. */
 function useWrite<V, R>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient()
+  const pending = useRef(new Map<string, Promise<R>>())
   return useMutation({
-    mutationFn: fn,
+    mutationFn: (value: V) => {
+      const key = JSON.stringify(value) ?? ''
+      const inFlight = pending.current.get(key)
+      if (inFlight) return inFlight
+
+      const write = fn(value).finally(() => pending.current.delete(key))
+      pending.current.set(key, write)
+      return write
+    },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['bookings'] })
       qc.invalidateQueries({ queryKey: ['bids'] })
@@ -59,6 +69,8 @@ function useWrite<V, R>(fn: (v: V) => Promise<R>) {
 }
 
 export const useCreateRequest = () => useWrite((b: CreateRequestBody) => post<BookingRequest>('/booking-requests', b))
+export const useRebroadcast = () =>
+  useWrite((code: string) => post<{ addedBidCount: number }>(`/booking-requests/${code}/rebroadcast`, {}))
 export const useCancelRequest = () => useWrite((v: { code: string; remarks?: string }) => post<BookingRequest>(`/booking-requests/${v.code}/cancel`, { remarks: v.remarks ?? '' }))
 export const useApprove = () => useWrite((v: { code: string; remarks?: string }) => post<BidActionResult>(`/booking-bids/${v.code}/approve`, { remarks: v.remarks ?? '' }))
 export const useAccept = () =>

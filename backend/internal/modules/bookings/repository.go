@@ -33,6 +33,9 @@ func (r *Repository) db(ctx context.Context) dbtx {
 }
 
 func (r *Repository) inTx(ctx context.Context, run func(context.Context) error) error {
+	if _, err := database.Transaction(ctx); err == nil {
+		return database.InSavepoint(ctx, run)
+	}
 	return database.InTransaction(ctx, r.pool, run)
 }
 
@@ -153,12 +156,38 @@ func scanRequestView(row pgx.Row) (BookingRequest, error) {
 	return v, nil
 }
 
-func (r *Repository) requestView(ctx context.Context, code string) (BookingRequest, error) {
-	return scanRequestView(r.db(ctx).QueryRow(ctx, requestViewSelect+" WHERE r.code = $1", code))
+// dispatcherOriginScope limits a query to active origin assignments when a dispatcher is supplied.
+func dispatcherOriginScope(origin, dispatcher string) string {
+	return "(" + dispatcher + "::text IS NULL OR EXISTS (SELECT 1 FROM user_branches ub " +
+		"JOIN branches branch ON branch.code = ub.branch_code AND branch.is_active IS TRUE " +
+		"WHERE ub.user_code = " + dispatcher + " AND ub.branch_code = " + origin + "))"
 }
 
-func (r *Repository) listRequests(ctx context.Context, f ListFilter) ([]BookingRequest, int, error) {
-	where, args := []string{"true"}, []any{}
+func (r *Repository) dispatcherAssignedOrigin(ctx context.Context, dispatcher, origin string, lock bool) (bool, error) {
+	query := `SELECT 1 FROM user_branches ub
+		JOIN branches branch ON branch.code = ub.branch_code AND branch.is_active IS TRUE
+		WHERE ub.user_code = $1 AND ub.branch_code = $2`
+	if lock {
+		query += " FOR SHARE OF ub, branch"
+	}
+	var matched int
+	err := r.db(ctx).QueryRow(ctx, query, dispatcher, origin).Scan(&matched)
+	if isNoRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check dispatcher origin assignment: %w", err)
+	}
+	return true, nil
+}
+
+func (r *Repository) requestView(ctx context.Context, code string, dispatcher *string) (BookingRequest, error) {
+	return scanRequestView(r.db(ctx).QueryRow(ctx, requestViewSelect+" WHERE r.code = $1 AND "+
+		dispatcherOriginScope("r.origin_branch_code", "$2"), code, dispatcher))
+}
+
+func (r *Repository) listRequests(ctx context.Context, f ListFilter, dispatcher *string) ([]BookingRequest, int, error) {
+	where, args := []string{dispatcherOriginScope("r.origin_branch_code", "$1")}, []any{dispatcher}
 	add := func(cond string, v any) { args = append(args, v); where = append(where, fmt.Sprintf(cond, len(args))) }
 	if f.Status != "" {
 		add("r.status_code = status_code_of($%d)", f.Status)
@@ -193,9 +222,10 @@ func (r *Repository) listRequests(ctx context.Context, f ListFilter) ([]BookingR
 	return list, total, err
 }
 
-func (r *Repository) summary(ctx context.Context) (map[string]int, error) {
+func (r *Repository) summary(ctx context.Context, dispatcher *string) (map[string]int, error) {
 	out := map[string]int{"ALL": 0, BRPendingBID: 0, BRPendingApproval: 0, BRVehicleInfoPending: 0, BRConfirmed: 0, "CLOSED": 0}
-	rows, err := r.db(ctx).Query(ctx, "SELECT status_name(status_code), count(*)::int FROM booking_requests GROUP BY 1")
+	rows, err := r.db(ctx).Query(ctx, "SELECT status_name(status_code), count(*)::int FROM booking_requests r WHERE "+
+		dispatcherOriginScope("r.origin_branch_code", "$1")+" GROUP BY 1", dispatcher)
 	if err != nil {
 		return nil, fmt.Errorf("summarise booking requests: %w", err)
 	}
@@ -306,6 +336,7 @@ const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.n
 	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.expiry_in_min, b.expiry_datetime, b.priority,
 	b.vehicle_code, v.registration_number, b.driver_code, d.full_name, b.helper_driver_code, hd.full_name, b.version
 	FROM booking_bids b
+	LEFT JOIN booking_requests r ON r.code = b.booking_request_code
 	LEFT JOIN carriers c ON c.code = b.vendor_code
 	LEFT JOIN vehicles v ON v.code = b.vehicle_code
 	LEFT JOIN users d ON d.code = b.driver_code
@@ -323,13 +354,14 @@ func scanBidView(row pgx.Row) (Bid, error) {
 	return b, nil
 }
 
-func (r *Repository) bidView(ctx context.Context, code string) (Bid, error) {
-	return scanBidView(r.db(ctx).QueryRow(ctx, bidViewSelect+" WHERE b.code = $1", code))
+func (r *Repository) bidView(ctx context.Context, code string, dispatcher *string) (Bid, error) {
+	return scanBidView(r.db(ctx).QueryRow(ctx, bidViewSelect+" WHERE b.code = $1 AND "+
+		dispatcherOriginScope("r.origin_branch_code", "$2"), code, dispatcher))
 }
 
 // bidViews lists bids of one request (dispatcher) or of one vendor (vendor inbox).
-func (r *Repository) bidViews(ctx context.Context, requestCode, vendorCode, status string) ([]Bid, error) {
-	where, args := []string{"true"}, []any{}
+func (r *Repository) bidViews(ctx context.Context, requestCode, vendorCode, status string, dispatcher *string) ([]Bid, error) {
+	where, args := []string{dispatcherOriginScope("r.origin_branch_code", "$1")}, []any{dispatcher}
 	add := func(cond string, v any) { args = append(args, v); where = append(where, fmt.Sprintf(cond, len(args))) }
 	if requestCode != "" {
 		add("b.booking_request_code = $%d", requestCode)
@@ -455,12 +487,13 @@ func (r *Repository) carrierName(ctx context.Context, code string) string {
 }
 
 // nextDueRequest claims one open request whose bidding deadline passed, skipping rows someone else holds.
-func (r *Repository) nextDueRequest(ctx context.Context, exclude []string) (request, bool, error) {
+func (r *Repository) nextDueRequest(ctx context.Context, exclude []string, dispatcher *string) (request, bool, error) {
 	q, err := scanRequest(r.db(ctx).QueryRow(ctx, "SELECT "+requestColumns+` FROM booking_requests
 		WHERE `+statusIn("status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval)+` AND expiry_datetime <= statement_timestamp()
 		AND (status_code = status_code_of('BR_PENDING_BID') OR approval_mode = 'AUTO_LOWEST_RATE'
 			OR EXISTS (SELECT 1 FROM booking_bids b WHERE b.booking_request_code = booking_requests.code AND b.status_code = status_code_of('BB_PENDING')))
-		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) ORDER BY expiry_datetime, code LIMIT 1 FOR UPDATE SKIP LOCKED`, exclude))
+		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) AND `+dispatcherOriginScope("booking_requests.origin_branch_code", "$2")+
+		" ORDER BY expiry_datetime, code LIMIT 1 FOR UPDATE SKIP LOCKED", exclude, dispatcher))
 	if err != nil {
 		if isNoRows(err) {
 			return request{}, false, nil
@@ -472,12 +505,13 @@ func (r *Repository) nextDueRequest(ctx context.Context, exclude []string) (requ
 
 // nextRequestWithDueBid claims one open request that has a pending bid past its own expiry, skipping rows
 // someone else holds. This is how a single priority group times out before the whole request does.
-func (r *Repository) nextRequestWithDueBid(ctx context.Context, exclude []string) (request, bool, error) {
+func (r *Repository) nextRequestWithDueBid(ctx context.Context, exclude []string, dispatcher *string) (request, bool, error) {
 	q, err := scanRequest(r.db(ctx).QueryRow(ctx, "SELECT "+requestColumns+` FROM booking_requests
 		WHERE `+statusIn("status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval)+`
 		AND EXISTS (SELECT 1 FROM booking_bids b WHERE b.booking_request_code = booking_requests.code
 			AND b.status_code = status_code_of('BB_PENDING') AND b.expiry_datetime <= statement_timestamp())
-		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) ORDER BY code LIMIT 1 FOR UPDATE SKIP LOCKED`, exclude))
+		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) AND `+dispatcherOriginScope("booking_requests.origin_branch_code", "$2")+
+		" ORDER BY code LIMIT 1 FOR UPDATE SKIP LOCKED", exclude, dispatcher))
 	if err != nil {
 		if isNoRows(err) {
 			return request{}, false, nil
@@ -495,22 +529,40 @@ type storedResponse struct {
 	Body   json.RawMessage
 }
 
-func (r *Repository) idempotent(ctx context.Context, userCode, key string) (storedResponse, bool, error) {
-	var s storedResponse
-	err := r.pool.QueryRow(ctx, `SELECT request_hash, response_status, response_body FROM idempotency_keys
-		WHERE user_code = $1 AND key = $2`, userCode, key).Scan(&s.Hash, &s.Status, &s.Body)
-	if isNoRows(err) {
-		return s, false, nil
+func (r *Repository) claimIdempotencyKey(ctx context.Context, userCode, actor, key, hash string) (bool, error) {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return false, err
 	}
-	return s, err == nil, err
+	// The unique index makes a competing insert wait for the first transaction to finish.
+	tag, err := tx.Exec(ctx, `INSERT INTO idempotency_keys (key, user_code, request_hash, created_by, updated_by)
+		VALUES ($2, $1, $3, NULLIF($4, ''), NULLIF($4, ''))
+		ON CONFLICT (user_code, key) DO NOTHING`, userCode, key, hash, actor)
+	if err != nil {
+		return false, fmt.Errorf("claim booking idempotency key: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
-func (r *Repository) remember(ctx context.Context, userCode, actor, key, hash string, status int, body []byte) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO idempotency_keys (key, user_code, request_hash, response_status, response_body,
-		created_by, updated_by, created_at, updated_at)
-		VALUES ($2, $1, $3, $4, $5, NULLIF($6, ''), NULLIF($6, ''), statement_timestamp(), statement_timestamp())
-		ON CONFLICT (user_code, key) DO NOTHING`, userCode, key, hash, status, body, actor)
-	return err
+func (r *Repository) idempotent(ctx context.Context, userCode, key string) (storedResponse, error) {
+	var s storedResponse
+	err := r.db(ctx).QueryRow(ctx, `SELECT request_hash, response_status, response_body FROM idempotency_keys
+		WHERE user_code = $1 AND key = $2`, userCode, key).Scan(&s.Hash, &s.Status, &s.Body)
+	if err != nil {
+		return storedResponse{}, fmt.Errorf("read booking idempotency response: %w", err)
+	}
+	return s, nil
+}
+
+func (r *Repository) completeIdempotencyKey(ctx context.Context, userCode, key string, result storedResponse) (json.RawMessage, error) {
+	var body json.RawMessage
+	err := r.db(ctx).QueryRow(ctx, `UPDATE idempotency_keys
+		SET response_status = $3, response_body = $4, updated_at = statement_timestamp()
+		WHERE user_code = $1 AND key = $2 RETURNING response_body`, userCode, key, result.Status, result.Body).Scan(&body)
+	if err != nil {
+		return nil, fmt.Errorf("store booking idempotency response: %w", err)
+	}
+	return body, nil
 }
 
 // ---- helpers ----

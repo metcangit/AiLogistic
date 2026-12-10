@@ -176,8 +176,7 @@ func seed(ctx context.Context) error {
 		return u, err
 	}
 
-	dispatcher, err := account("dispatcher@demo.ailogistic.in", "a.kapoor", "Anika Kapoor", rbac.RoleDispatcher, nil)
-	if err != nil {
+	if _, err := account("dispatcher@demo.ailogistic.in", "a.kapoor", "Anika Kapoor", rbac.RoleDispatcher, nil); err != nil {
 		return fmt.Errorf("seed dispatcher: %w", err)
 	}
 	customer := map[string]string{}
@@ -273,7 +272,8 @@ func seed(ctx context.Context) error {
 		}
 	}
 
-	disp := as(dispatcher)
+	// The demo seeder creates examples across branches as a system action.
+	disp := sys
 	now := time.Now().UTC()
 	rupees := func(v float64) *money.Rate { r := money.MustRate(strconv.FormatFloat(v, 'f', 2, 64)); return &r }
 	create := func(from, to, vt, cust string, rate float64, inHours, window int, mode string) (bookings.BookingRequest, error) {

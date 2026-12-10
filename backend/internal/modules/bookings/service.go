@@ -139,6 +139,9 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 
 	var code string
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
+		if err := s.checkCreateOrigin(ctx, in.OriginBranchCode, true); err != nil {
+			return err
+		}
 		for _, f := range []struct{ key, code string }{{"originBranchCode", in.OriginBranchCode}, {"destinationBranchCode", in.DestinationBranchCode}} {
 			active, err := s.branches.LockAssignmentBranch(ctx, f.code)
 			if isNoRows(err) || (err == nil && !active) {
@@ -192,17 +195,11 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 }
 
 func (s *Service) GetRequest(ctx context.Context, code string) (BookingRequest, error) {
-	if !codes.Validate(codes.BKR, code) {
-		return BookingRequest{}, errNotFound
-	}
-	v, err := s.repo.requestView(ctx, code)
-	if isNoRows(err) {
-		return BookingRequest{}, errNotFound
-	}
+	v, err := s.visibleRequest(ctx, code)
 	if err != nil {
 		return BookingRequest{}, err
 	}
-	if v.Bids, err = s.repo.bidViews(ctx, code, "", ""); err != nil {
+	if v.Bids, err = s.repo.bidViews(ctx, code, "", "", dispatcherCode(ctx)); err != nil {
 		return BookingRequest{}, err
 	}
 	v.History, err = s.repo.history(ctx, code)
@@ -225,17 +222,83 @@ func (s *Service) ListRequests(ctx context.Context, f ListFilter) ([]BookingRequ
 	if f.PageSize > 200 {
 		return nil, Page{}, validation("pageSize must be at most 200", nil)
 	}
-	list, total, err := s.repo.listRequests(ctx, f)
+	list, total, err := s.repo.listRequests(ctx, f, dispatcherCode(ctx))
 	return list, Page{Page: f.Page, PageSize: f.PageSize, Total: total}, err
 }
 
-func (s *Service) Summary(ctx context.Context) (map[string]int, error) { return s.repo.summary(ctx) }
+func (s *Service) Summary(ctx context.Context) (map[string]int, error) {
+	return s.repo.summary(ctx, dispatcherCode(ctx))
+}
 
 func (s *Service) History(ctx context.Context, code string) ([]HistoryItem, error) {
-	if _, err := s.GetRequest(ctx, code); err != nil {
+	if _, err := s.visibleRequest(ctx, code); err != nil {
 		return nil, err
 	}
 	return s.repo.history(ctx, code)
+}
+
+func (s *Service) Rebroadcast(ctx context.Context, code string) (RebroadcastResult, error) {
+	var result RebroadcastResult
+	err := s.repo.inTx(ctx, func(ctx context.Context) error {
+		request, err := s.lockRequest(ctx, code)
+		if err != nil {
+			return err
+		}
+		if err := s.biddingOpen(request); err != nil {
+			return err
+		}
+
+		// The request lock serializes rebroadcast, expiry, and bid actions for this booking.
+		bids, err := s.repo.bidsOfRequest(ctx, code, false)
+		if err != nil {
+			return err
+		}
+		priority := intvOr(request.CurrentPriority, 1)
+		asked := make([]string, 0, len(bids))
+		bidMinutes := s.cfg.BidExpiryMin
+		for _, bid := range bids {
+			asked = append(asked, deref(bid.VendorCode))
+			if intvOr(bid.Priority, 1) == priority && bid.ExpiryInMin != nil {
+				bidMinutes = *bid.ExpiryInMin
+			}
+		}
+		group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
+			OriginBranchCode:      deref(request.OriginBranchCode),
+			DestinationBranchCode: deref(request.DestinationBranchCode),
+			VehicleTypeCode:       deref(request.VehicleTypeCode),
+			AfterPriority:         priority - 1,
+			ExcludeCarriers:       asked,
+		})
+		if err != nil {
+			return err
+		}
+		if !ok || group.Priority != priority {
+			return nil
+		}
+
+		if err := s.biddingOpen(request); err != nil {
+			return err
+		}
+		deadline := s.now().Add(time.Duration(bidMinutes) * time.Minute)
+		if request.ExpiryDatetime != nil {
+			deadline = *request.ExpiryDatetime
+		}
+		actor := basemodel.Actor(ctx)
+		count := len(group.CarrierCodes)
+		if err := s.repo.addHistory(ctx, code, nil, deref(request.StatusCode),
+			fmt.Sprintf("Request rebroadcast at priority %d; bids sent to %d new carrier%s", priority, count, plural(count)), "", actor); err != nil {
+			return err
+		}
+		if err := s.sendBids(ctx, code, group, bidMinutes, deadline, actor); err != nil {
+			return err
+		}
+		result.AddedBidCount = count
+		return nil
+	})
+	if err != nil {
+		return RebroadcastResult{}, err
+	}
+	return result, nil
 }
 
 func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequest, error) {
@@ -288,13 +351,13 @@ func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequ
 func (s *Service) ListBids(ctx context.Context, requestCode, status string) ([]Bid, error) {
 	user, _ := middleware.AuthUserFromContext(ctx)
 	if staff(user.Role) {
-		return s.repo.bidViews(ctx, requestCode, "", status)
+		return s.repo.bidViews(ctx, requestCode, "", status, dispatcherCode(ctx))
 	}
 	carrier, err := s.vendorCarrier(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.repo.bidViews(ctx, requestCode, carrier, status)
+	list, err := s.repo.bidViews(ctx, requestCode, carrier, status, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +365,7 @@ func (s *Service) ListBids(ctx context.Context, requestCode, status string) ([]B
 	for i := range list {
 		rc := deref(list[i].BookingRequestCode)
 		if _, ok := cache[rc]; !ok {
-			v, err := s.repo.requestView(ctx, rc)
+			v, err := s.repo.requestView(ctx, rc, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -319,7 +382,7 @@ func (s *Service) GetBid(ctx context.Context, code string) (Bid, error) {
 	if err != nil {
 		return Bid{}, err
 	}
-	v, err := s.repo.requestView(ctx, deref(b.BookingRequestCode))
+	v, err := s.visibleRequest(ctx, deref(b.BookingRequestCode))
 	if err != nil {
 		return Bid{}, err
 	}
@@ -342,7 +405,7 @@ func (s *Service) visibleBid(ctx context.Context, code string) (Bid, error) {
 	if !codes.Validate(codes.BID, code) {
 		return Bid{}, errNotFound
 	}
-	b, err := s.repo.bidView(ctx, code)
+	b, err := s.repo.bidView(ctx, code, dispatcherCode(ctx))
 	if isNoRows(err) {
 		return Bid{}, errNotFound
 	}
@@ -754,12 +817,18 @@ func (s *Service) Expire(ctx context.Context) ([]string, error) {
 }
 
 // expireOne claims the next request with claim, handles it with handle in one transaction, and returns its code.
-func (s *Service) expireOne(ctx context.Context, claim func(context.Context, []string) (request, bool, error),
+func (s *Service) expireOne(ctx context.Context, claim func(context.Context, []string, *string) (request, bool, error),
 	handle func(context.Context, request) error, skip []string) (string, error) {
 	var code string
 	err := s.repo.inTx(ctx, func(ctx context.Context) error {
-		q, ok, err := claim(ctx, skip)
+		q, ok, err := claim(ctx, skip, dispatcherCode(ctx))
 		if err != nil || !ok {
+			return err
+		}
+		if err := s.checkDispatcherOrigin(ctx, deref(q.OriginBranchCode), true); err != nil {
+			if err == errNotFound {
+				return nil
+			}
 			return err
 		}
 		code = q.Code
@@ -890,6 +959,49 @@ func (s *Service) closeRequest(ctx context.Context, q request) error {
 
 // ---- helpers ----
 
+func dispatcherCode(ctx context.Context) *string {
+	user, ok := middleware.AuthUserFromContext(ctx)
+	if !ok || user.Role != rbac.RoleDispatcher {
+		return nil
+	}
+	return &user.Code
+}
+
+func (s *Service) checkDispatcherOrigin(ctx context.Context, origin string, lock bool) error {
+	dispatcher := dispatcherCode(ctx)
+	if dispatcher == nil {
+		return nil
+	}
+	allowed, err := s.repo.dispatcherAssignedOrigin(ctx, *dispatcher, origin, lock)
+	if err == nil && !allowed {
+		return errNotFound
+	}
+	return err
+}
+
+func (s *Service) checkCreateOrigin(ctx context.Context, origin string, lock bool) error {
+	err := s.checkDispatcherOrigin(ctx, origin, lock)
+	if err == errNotFound {
+		return &Error{
+			Status: http.StatusForbidden, Code: "FORBIDDEN",
+			Message: "You can only create bookings from an active branch assigned to you.",
+			Details: map[string]any{"originBranchCode": "choose an active branch assigned to you"},
+		}
+	}
+	return err
+}
+
+func (s *Service) visibleRequest(ctx context.Context, code string) (BookingRequest, error) {
+	if !codes.Validate(codes.BKR, code) {
+		return BookingRequest{}, errNotFound
+	}
+	request, err := s.repo.requestView(ctx, code, dispatcherCode(ctx))
+	if isNoRows(err) {
+		return BookingRequest{}, errNotFound
+	}
+	return request, err
+}
+
 func (s *Service) lockRequest(ctx context.Context, code string) (request, error) {
 	if !codes.Validate(codes.BKR, code) {
 		return request{}, errNotFound
@@ -898,7 +1010,13 @@ func (s *Service) lockRequest(ctx context.Context, code string) (request, error)
 	if isNoRows(err) {
 		return request{}, errNotFound
 	}
-	return q, err
+	if err != nil {
+		return request{}, err
+	}
+	if err := s.checkDispatcherOrigin(ctx, deref(q.OriginBranchCode), true); err != nil {
+		return request{}, err
+	}
+	return q, nil
 }
 
 // lockBidForVendor locks the request first, then the bid, and checks the bid is the vendor's.
@@ -970,8 +1088,11 @@ func (s *Service) rerank(ctx context.Context, q request, changedBid string) erro
 }
 
 func (s *Service) actionResult(ctx context.Context, code string, base BidActionResult) (BidActionResult, error) {
-	b, err := s.repo.bidView(ctx, code)
+	b, err := s.repo.bidView(ctx, code, dispatcherCode(ctx))
 	if err != nil {
+		if isNoRows(err) {
+			return BidActionResult{}, errNotFound
+		}
 		return BidActionResult{}, err
 	}
 	q, err := s.repo.getRequest(ctx, deref(b.BookingRequestCode), false)

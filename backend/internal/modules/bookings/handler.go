@@ -2,6 +2,7 @@ package bookings
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -11,12 +12,14 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
 	"logistics/internal/middleware"
 	"logistics/internal/rbac"
+	"logistics/internal/shared/codes"
 	apperrors "logistics/internal/shared/errors"
 	"logistics/internal/shared/response"
 )
@@ -81,6 +84,11 @@ func (h *Handler) getRequest(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	out, err := h.service.History(r.Context(), chi.URLParam(r, "code"))
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
+func (h *Handler) rebroadcast(w http.ResponseWriter, r *http.Request) {
+	out, err := h.service.Rebroadcast(r.Context(), chi.URLParam(r, "code"))
 	h.respond(w, r, http.StatusOK, out, err)
 }
 
@@ -182,65 +190,87 @@ func (h *Handler) internalOnly(next http.HandlerFunc) http.Handler {
 
 // ---- idempotency ----
 
+func (h *Handler) checkCreateReplay(r *http.Request, body []byte) error {
+	var input struct {
+		OriginBranchCode string `json:"originBranchCode"`
+	}
+	if json.Unmarshal(body, &input) != nil || !codes.Validate(codes.BRN, input.OriginBranchCode) {
+		return nil // Malformed inputs only have a validation response to replay.
+	}
+	return h.service.checkCreateOrigin(r.Context(), input.OriginBranchCode, false)
+}
+
+func (h *Handler) checkRequestReplay(r *http.Request, _ []byte) error {
+	_, err := h.service.visibleRequest(r.Context(), chi.URLParam(r, "code"))
+	return err
+}
+
+func (h *Handler) checkBidReplay(r *http.Request, _ []byte) error {
+	_, err := h.service.visibleBid(r.Context(), chi.URLParam(r, "code"))
+	return err
+}
+
 type capture struct {
-	http.ResponseWriter
+	header http.Header
 	status int
 	body   bytes.Buffer
 }
 
-func (c *capture) WriteHeader(status int) { c.status = status; c.ResponseWriter.WriteHeader(status) }
-func (c *capture) Write(b []byte) (int, error) {
+func (c *capture) Header() http.Header { return c.header }
+func (c *capture) WriteHeader(status int) {
 	if c.status == 0 {
-		c.status = http.StatusOK
+		c.status = status
 	}
-	c.body.Write(b)
-	return c.ResponseWriter.Write(b)
 }
 
-// idempotent replays the first answer to a repeated Idempotency-Key, so a double click cannot repeat a change.
-func (h *Handler) idempotent(next http.HandlerFunc) http.HandlerFunc {
+func (c *capture) Write(b []byte) (int, error) {
+	c.WriteHeader(http.StatusOK)
+	return c.body.Write(b)
+}
+
+// idempotent buffers the response until the booking change and replay record are committed.
+func (h *Handler) idempotent(next http.HandlerFunc, checkReplay func(*http.Request, []byte) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key := r.Header.Get("Idempotency-Key")
 		user, ok := middleware.AuthUserFromContext(r.Context())
-		if key == "" || !ok {
-			next(w, r)
+		if !ok {
+			h.respond(w, r, 0, nil, apperrors.ErrUnauthorized)
 			return
 		}
-		if len(key) > 200 {
-			response.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Idempotency-Key must be at most 200 characters")
+		keys := r.Header.Values("Idempotency-Key")
+		if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" || len(keys[0]) > 200 {
+			response.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Provide one Idempotency-Key of at most 200 bytes.")
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 		if err != nil {
 			response.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "body is too large")
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
 		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.Path+"\n"), body...))
-		hash := hex.EncodeToString(sum[:])
-		stored, found, err := h.service.repo.idempotent(r.Context(), user.Code, key)
+		validateReplay := func(ctx context.Context) error {
+			if checkReplay != nil && (user.Role == rbac.RoleDispatcher || user.Role == rbac.RoleVendor) {
+				return checkReplay(r.WithContext(ctx), body)
+			}
+			return nil
+		}
+		result, replayed, err := h.service.runIdempotent(r.Context(), user, keys[0], hex.EncodeToString(sum[:]), validateReplay,
+			func(ctx context.Context) storedResponse {
+				c := &capture{header: make(http.Header)}
+				action := r.WithContext(ctx)
+				action.Body = io.NopCloser(bytes.NewReader(body))
+				next(c, action)
+				return storedResponse{Status: c.status, Body: c.body.Bytes()}
+			})
 		if err != nil {
 			h.respond(w, r, 0, nil, err)
 			return
 		}
-		if found {
-			if stored.Hash != hash {
-				response.Error(w, http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different request.")
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json")
+		if replayed {
 			w.Header().Set("Idempotent-Replayed", "true")
-			w.WriteHeader(stored.Status)
-			_, _ = w.Write(stored.Body)
-			return
 		}
-		c := &capture{ResponseWriter: w}
-		next(c, r)
-		if c.status > 0 && c.status < 500 && json.Valid(c.body.Bytes()) {
-			if err := h.service.repo.remember(r.Context(), user.Code, user.Username, key, hash, c.status, c.body.Bytes()); err != nil {
-				h.logger.WarnContext(r.Context(), "could not store idempotent response", "request_id", chimiddleware.GetReqID(r.Context()))
-			}
-		}
+		w.WriteHeader(result.Status)
+		_, _ = w.Write(result.Body)
 	}
 }
 

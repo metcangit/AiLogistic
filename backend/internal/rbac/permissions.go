@@ -51,11 +51,12 @@ const (
 	BidPrioritiesManage = "bid_priorities:manage"
 
 	// Booking bid flow: staff create, approve and cancel requests; a vendor answers its own carrier's bids.
-	BookingsRead    = "bookings:read"
-	BookingsCreate  = "bookings:create"
-	BookingsApprove = "bookings:approve"
-	BookingsCancel  = "bookings:cancel"
-	BookingsRunJobs = "bookings:run_jobs"
+	BookingsRead        = "bookings:read"
+	BookingsCreate      = "bookings:create"
+	BookingsApprove     = "bookings:approve"
+	BookingsCancel      = "bookings:cancel"
+	BookingsRebroadcast = "bookings:rebroadcast"
+	BookingsRunJobs     = "bookings:run_jobs"
 
 	BookingsReadOwn        = "bookings:read_own"
 	BookingsCreateOwn      = "bookings:create_own"

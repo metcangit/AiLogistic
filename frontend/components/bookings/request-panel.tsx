@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { APPROVAL_LABEL, inr, isBidding, MODE_LABEL, timeLeft, when } from '@/lib/bookings'
-import { useCancelRequest, useRequest, useRunExpiry } from '@/hooks/use-bookings'
+import { useCancelRequest, useRebroadcast, useRequest, useRunExpiry } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { BidTable } from './bid-table'
@@ -23,6 +23,7 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
   const { user } = useAuth()
   const { data: r, error } = useRequest(code)
   const cancel = useCancelRequest()
+  const rebroadcast = useRebroadcast()
   const expiry = useRunExpiry()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [remarks, setRemarks] = useState('')
@@ -34,6 +35,8 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
   const rateMode = r.bidMode === 'ACCEPT_WITH_RATE'
   const canCancel = ['BR_PENDING_BID', 'BR_PENDING_APPROVAL', 'BR_VEHICLE_INFO_PENDING'].includes(r.statusCode ?? '') && can(user?.role, 'bookings:cancel')
   const bidding = isBidding(r.statusCode)
+  const canRebroadcast = bidding && can(user?.role, 'bookings:rebroadcast')
+  const canRunExpiry = bidding && can(user?.role, 'bookings:run_jobs')
   const done = (text: string) => setNotice({ tone: 'good', text })
   const failed = (e: unknown) => setNotice({ tone: 'error', text: problem(e) })
 
@@ -57,9 +60,21 @@ export function RequestPanel({ code, onClose }: { code: string; onClose: () => v
       <SectionLabel>Bids</SectionLabel>
       <BidTable r={r} onNotice={setNotice} />
 
-      {(canCancel || (bidding && can(user?.role, 'bookings:run_jobs'))) && (
+      {(canCancel || canRebroadcast || canRunExpiry) && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {bidding && !confirmCancel && can(user?.role, 'bookings:run_jobs') && (
+          {canRebroadcast && !confirmCancel && (
+            <Button variant="outline" disabled={rebroadcast.isPending}
+              onClick={() => rebroadcast.mutate(r.code, {
+                onSuccess: ({ addedBidCount }) => done(addedBidCount === 0
+                  ? 'No new eligible carriers at this priority.'
+                  : `Sent ${addedBidCount} new bid${addedBidCount === 1 ? '' : 's'}.`),
+                onError: failed,
+              })}>
+              {rebroadcast.isPending && <Loader2 className="animate-spin" />}
+              Rebroadcast
+            </Button>
+          )}
+          {canRunExpiry && !confirmCancel && (
             <Button variant="outline" disabled={expiry.isPending}
               onClick={() => expiry.mutate(undefined, { onSuccess: (x) => done(expiryText(x.processed.length)), onError: failed })}>
               Run expiry job now

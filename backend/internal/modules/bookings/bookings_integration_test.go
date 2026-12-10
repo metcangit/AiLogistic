@@ -75,6 +75,9 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 	}
 	f.customer = user(rbac.RoleCustomer, "Customer")
 	f.dispatcher = user(rbac.RoleDispatcher, "Dispatcher")
+	if _, err := pool.Exec(ctx, "INSERT INTO user_branches (user_code, branch_code, is_default) VALUES ($1, $2, true)", f.dispatcher, f.origin); err != nil {
+		t.Fatal(err)
+	}
 	f.truck = one("INSERT INTO vehicle_types (name) VALUES ($1) RETURNING code", "Truck "+f.tag)
 	f.reefer = one("INSERT INTO vehicle_types (name) VALUES ($1) RETURNING code", "Reefer "+f.tag)
 	for i := 0; i < 4; i++ {
@@ -115,6 +118,7 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 			}
 		}
 		_, _ = pool.Exec(ctx, "DELETE FROM idempotency_keys WHERE user_code IN (SELECT code FROM users WHERE email LIKE $1)", "%@"+f.tag+".invalid")
+		_, _ = pool.Exec(ctx, "DELETE FROM user_branches WHERE user_code = $1", f.dispatcher)
 		_, _ = pool.Exec(ctx, "DELETE FROM users WHERE email LIKE $1", "%@"+f.tag+".invalid")
 		_, _ = pool.Exec(ctx, "DELETE FROM vehicle_types WHERE code = ANY($1)", []string{f.truck, f.reefer})
 		_, _ = pool.Exec(ctx, "DELETE FROM branches WHERE code = ANY($1)", []string{f.origin, f.dest})
@@ -492,6 +496,9 @@ func TestRoutesPermissionsAndIdempotency(t *testing.T) {
 	if code, _ := call("vendor", http.MethodPost, "/booking-requests", "", body); code != http.StatusForbidden {
 		t.Fatalf("vendor creating a request: want 403, got %d", code)
 	}
+	if code, out := call("dispatcher", http.MethodPost, "/booking-requests", "", body); code != http.StatusBadRequest || out["error"].(map[string]any)["code"] != "VALIDATION_ERROR" {
+		t.Fatalf("booking write without idempotency key: got %d %v", code, out)
+	}
 	key := "k-" + f.tag
 	code1, first := call("dispatcher", http.MethodPost, "/booking-requests", key, body)
 	code2, second := call("dispatcher", http.MethodPost, "/booking-requests", key, body)
@@ -507,22 +514,42 @@ func TestRoutesPermissionsAndIdempotency(t *testing.T) {
 		t.Fatalf("reused key with another body: %d %v", code, out)
 	}
 	r := f.reload(c1.(string))
+	rebroadcastPath := "/booking-requests/" + r.Code + "/rebroadcast"
+	if code, _ := call("vendor", http.MethodPost, rebroadcastPath, "", nil); code != http.StatusForbidden {
+		t.Fatalf("vendor rebroadcasting a request: want 403, got %d", code)
+	}
+	if _, err := f.pool.Exec(t.Context(), "UPDATE vehicles SET vehicle_type_code = $1 WHERE code = $2", f.truck, f.vehicles[3][0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, replay := range []struct {
+		key   string
+		added float64
+	}{{"rebroadcast", 1}, {"rebroadcast", 1}, {"rebroadcast-again", 0}} {
+		code, out := call("dispatcher", http.MethodPost, rebroadcastPath, replay.key, nil)
+		if code != http.StatusOK || out["data"].(map[string]any)["addedBidCount"] != replay.added {
+			t.Fatalf("rebroadcast: got %d %v, want 200 with %v new bids", code, out, replay.added)
+		}
+	}
+	r = f.reload(r.Code)
+	if len(r.Bids) != 4 || bidStatus(r, f.bidFor(r, 3)) != BBPending {
+		t.Fatalf("want four total bids with the newly eligible vendor pending, got %+v", r.Bids)
+	}
 	bid := f.bidFor(r, 0)
 	if code, _ := call("dispatcher", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": "1.00"}); code != http.StatusForbidden {
 		t.Fatalf("dispatcher answering a bid: want 403, got %d", code)
 	}
 	// Rates are JSON strings (CLAUDE.md); a bare number is refused.
-	if code, _ := call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": 40000}); code != http.StatusBadRequest {
+	if code, _ := call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "invalid-rate", map[string]any{"status": "ACCEPTED", "rate": 40000}); code != http.StatusBadRequest {
 		t.Fatalf("rate as a JSON number: want 400, got %d", code)
 	}
-	code, out := call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": "40000.00", "version": 1})
+	code, out := call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "accept-bid", map[string]any{"status": "ACCEPTED", "rate": "40000.00", "version": 1})
 	if code != http.StatusOK {
 		t.Fatalf("vendor accept: %d %v", code, out)
 	}
 	if got := out["data"].(map[string]any)["bid"].(map[string]any)["rate"]; got != "40000.00" {
 		t.Fatalf("rate in the response must be the string \"40000.00\", got %#v", got)
 	}
-	code, out = call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "", map[string]any{"status": "ACCEPTED", "rate": "40000.00"})
+	code, out = call("vendor", http.MethodPatch, "/booking-bids/"+bid+"/status", "accept-again", map[string]any{"status": "ACCEPTED", "rate": "40000.00"})
 	if code != http.StatusConflict || out["error"].(map[string]any)["details"].(map[string]any)["current"] != BBAccepted {
 		t.Fatalf("second accept: want 409 INVALID_TRANSITION with details.current, got %d %v", code, out)
 	}
@@ -601,6 +628,87 @@ func TestPriorityEscalation(t *testing.T) {
 	if got := f.reload(r.Code); deref(got.StatusCode) != BRExpired {
 		t.Fatalf("no priority left: want BR_EXPIRED, got %s", deref(got.StatusCode))
 	}
+}
+
+func TestRebroadcastPreservesPriorityAndExistingBids(t *testing.T) {
+	f := newFixture(t, Config{})
+	addPriority := func(carrier, priority int) {
+		t.Helper()
+		if _, err := f.pool.Exec(t.Context(), `INSERT INTO bid_priorities
+			(origin_branch_code, destination_branch_code, vehicle_type_code, carrier_code, priority)
+			VALUES ($1, $2, $3, $4, $5)`, f.origin, f.dest, f.truck, f.carriers[carrier], priority); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addPriority(0, 1)
+	addPriority(2, 2)
+	r := f.create(ApprovalManual)
+	if result, err := f.svc.Rebroadcast(f.dispatch(), r.Code); err != nil || result.AddedBidCount != 0 {
+		t.Fatalf("rebroadcast must leave priority 2 for later: %+v, %v", result, err)
+	}
+	if _, err := f.accept(r, 0, 40000); err != nil {
+		t.Fatal(err)
+	}
+	addPriority(1, 1)
+	deadline := time.Now().UTC().Truncate(time.Second).Add(3 * time.Minute)
+	if _, err := f.pool.Exec(t.Context(), "UPDATE booking_requests SET expiry_datetime = $2 WHERE code = $1", r.Code, deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		result RebroadcastResult
+		err    error
+	}
+	start := make(chan struct{})
+	outcomes := make(chan outcome, 2)
+	for range 2 {
+		go func() {
+			<-start
+			result, err := f.svc.Rebroadcast(f.dispatch(), r.Code)
+			outcomes <- outcome{result, err}
+		}()
+	}
+	close(start)
+	var added int
+	for range 2 {
+		out := <-outcomes
+		if out.err != nil {
+			t.Fatal(out.err)
+		}
+		added += out.result.AddedBidCount
+	}
+	if added != 1 {
+		t.Fatalf("concurrent rebroadcasts sent %d bids, want 1", added)
+	}
+
+	updated := f.reload(r.Code)
+	if len(updated.Bids) != 2 || deref(updated.StatusCode) != BRPendingApproval ||
+		intv(updated.CurrentPriority) != 1 || updated.ExpiryDatetime == nil || !deadline.Equal(*updated.ExpiryDatetime) {
+		t.Fatalf("rebroadcast changed the request or sent the wrong number of bids: %+v", updated)
+	}
+	winnerCode, newCode := f.bidFor(updated, 0), f.bidFor(updated, 1)
+	if bidStatus(updated, winnerCode) != BBAccepted || bidStatus(updated, newCode) != BBPending {
+		t.Fatal("the accepted bid should stay accepted and the new bid should be pending")
+	}
+	for _, bid := range updated.Bids {
+		if bid.Code == newCode && (bid.ExpiryDatetime == nil || !deadline.Equal(*bid.ExpiryDatetime) || intv(bid.ExpiryInMin) != 15) {
+			t.Fatalf("new bid should use the bid window capped at the request deadline: %+v", bid)
+		}
+	}
+	if !strings.HasPrefix(deref(updated.History[0].Text), "Bid sent to ") ||
+		!strings.HasPrefix(deref(updated.History[1].Text), "Request rebroadcast at priority 1") {
+		t.Fatal("expected both the new bid and rebroadcast in history")
+	}
+	if _, err := f.pool.Exec(t.Context(), "UPDATE booking_requests SET expiry_datetime = now() - interval '1 second' WHERE code = $1", r.Code); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.svc.Rebroadcast(f.dispatch(), r.Code)
+	wantCode(t, err, "BID_EXPIRED")
+	if _, err := f.svc.Cancel(f.dispatch(), r.Code, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Rebroadcast(f.dispatch(), r.Code)
+	wantCode(t, err, "REQUEST_CLOSED")
 }
 
 // TestDeclineEscalates: a vendor declines its pending bid. While someone at the same priority can still

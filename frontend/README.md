@@ -50,7 +50,7 @@ After sign-in, dispatchers and admins land on Bookings, vendors on My bids.
 | `/users/[code]` | `GET`/`PATCH /users/{code}` | `users:update`; only admins change admins; nobody changes their own role or deactivates themselves; roles up to your own |
 | City on a user page | `PUT /users/{code}/city` | `users:update` |
 | Branches on a user page | `GET/POST /users/{code}/branches`, `PUT …/branches/default`, `DELETE …/branches/{branchCode}` | `users:update` + `userbranches:update`; managers only for users sharing a branch with them |
-| `/bookings` | `GET /booking-requests`, `/summary`, `/{code}`; `POST /booking-requests`, `/{code}/cancel`; `POST /booking-bids/{code}/approve`; `POST /internal/jobs/expire` | `bookings:read` (admin, manager, dispatcher); create, approve, cancel and the expiry button need their own permissions |
+| `/bookings` | `GET /booking-requests`, `/summary`, `/{code}`; `POST /booking-requests`, `/{code}/rebroadcast`, `/{code}/cancel`; `POST /booking-bids/{code}/approve`; `POST /internal/jobs/expire` | `bookings:read` (admin, manager, dispatcher); create, rebroadcast, approve, cancel and expiry need their own permissions |
 | `/my-bids` | `GET /booking-bids`, `/{code}`, `/{code}/responses`; `PATCH /{code}/status`, `/{code}/rate`; `PUT /{code}/vehicle-details` | `bids:read_own`, `bids:respond_own` (vendor) |
 | `/carriers`, `/carriers/[code]` | `GET/POST /carriers`, `PATCH /carriers/{code}`, `POST /carriers/{code}/vehicles`, `PATCH /vehicles/{code}`, `PUT /carriers/{code}/users/{userCode}` (moves a vendor to this carrier); drivers are user accounts added on `/users/new`, `POST /vehicle-types` | `carriers:read` to view; `carriers:*`, `vehicles:*`, `vehicle_types:*` (admin, manager) to change |
 | `/account` | `GET /auth/me`, `POST /auth/logout`, `POST /auth/logout-all` | everyone signed in |
@@ -62,7 +62,7 @@ Edits send only the fields you changed. Clearing a text field sends `null`, whic
 - Rates are decimal strings ("42000.00"); `lib/bookings.ts` formats them with `inr()` and turns typed amounts into that form with `toRate()`, without floating-point maths.
 
 - Booking screens refresh every 10 seconds; there is no live push.
-- Every write sends an `Idempotency-Key`, so a retried request is not applied twice.
+- Booking and bid writes require an `Idempotency-Key`. A retry reuses the original key so the API can replay the original result. Repeat clicks share an in-flight booking write.
 
 - `GET /cities` and `GET /branches` return every row, so those lists filter in the browser.
 - `GET /users` pages (20 per page) but has no search.

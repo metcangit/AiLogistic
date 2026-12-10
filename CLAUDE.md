@@ -22,6 +22,7 @@ Rules:
 - API, JWT claims, and frontend use codes as public identifiers. JWTs also carry the username for audit attribution. UUID id is internal and never exposed.
 - Delete or revoke child rows (refresh tokens) in the same transaction as the parent change.
 - A non-admin with `users:update` may change a user's branch assignments only when the actor and target share at least one assigned branch. Admins are exempt from the shared-branch check.
+- Scope dispatcher booking reads, writes, and manual expiry to requests originating in their active assigned branches. The destination can be any active branch. Managers, admins, and the scheduled expiry job can operate across branches.
 - Use context.Context everywhere, slog for logging, wrapped errors.
 - JSON response shape: {"data":..., "error":{"code","message"}}.
 - JSON field names are camelCase (`fullName`, `isActive`, `cityCode`); database columns are snake_case (`full_name`, `is_active`, `city_code`). The only exceptions are the sign-in token fields `access_token` and `expires_in`.

@@ -55,13 +55,17 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
   })
   const { errors, isSubmitting } = form.formState
   // Warn when the request closes before every priority group on the lane can be asked.
-  const { user } = useAuth()
+  const { user, branches: assignedBranches } = useAuth()
   const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), can(user?.role, 'bid_priorities:read'))
   const groups = new Set((lane.data ?? []).filter((p) => p.isActive !== false).map((p) => p.priority)).size
   const requestMin = Number(form.watch('expiryInMin')) || 0
   const bidMin = Number(form.watch('bidExpiryInMin')) || 0
   const reachable = bidMin > 0 ? Math.ceil(requestMin / bidMin) : groups
-  const activeBranches = (branches.data ?? []).filter((b) => b.isActive !== false)
+  const activeBranches = (branches.data ?? []).filter((b) => b.isActive === true)
+  const isDispatcher = user?.role === 'dispatcher'
+  const originBranches = isDispatcher
+    ? activeBranches.filter((b) => assignedBranches.some((assigned) => assigned.code === b.code))
+    : activeBranches
   const activeTypes = (types.data ?? []).filter((t) => t.isActive !== false)
 
   async function submit(v: Values) {
@@ -96,8 +100,8 @@ export function NewRequestDialog({ onClose, onCreated }: { onClose: () => void; 
       <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
         {failure && <Note tone="error">{failure}</Note>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="nr-origin" label="Origin branch" error={errors.originBranchCode?.message}>
-            <select className={selectClass} {...form.register('originBranchCode')}>{opts(activeBranches, 'Choose a branch')}</select>
+          <Field id="nr-origin" label="Origin branch" hint={isDispatcher ? 'Choose one of your active assigned branches.' : undefined} error={errors.originBranchCode?.message}>
+            <select className={selectClass} {...form.register('originBranchCode')}>{opts(originBranches, 'Choose a branch')}</select>
           </Field>
           <Field id="nr-dest" label="Destination branch" error={errors.destinationBranchCode?.message}>
             <select className={selectClass} {...form.register('destinationBranchCode')}>{opts(activeBranches, 'Choose a branch')}</select>

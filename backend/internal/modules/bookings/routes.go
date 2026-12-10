@@ -23,9 +23,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 
 	create := protected.With(middleware.RequirePermission(rbac.BookingsCreate))
 	create.Get("/customers", h.customers)
-	create.Post("/booking-requests", h.idempotent(h.createRequest))
-	protected.With(middleware.RequirePermission(rbac.BookingsCancel)).Post("/booking-requests/{code}/cancel", h.idempotent(h.cancel))
-	protected.With(middleware.RequirePermission(rbac.BookingsApprove)).Post("/booking-bids/{code}/approve", h.idempotent(h.approve))
+	create.Post("/booking-requests", h.idempotent(h.createRequest, h.checkCreateReplay))
+	protected.With(middleware.RequirePermission(rbac.BookingsRebroadcast)).Post("/booking-requests/{code}/rebroadcast", h.idempotent(h.rebroadcast, h.checkRequestReplay))
+	protected.With(middleware.RequirePermission(rbac.BookingsCancel)).Post("/booking-requests/{code}/cancel", h.idempotent(h.cancel, h.checkRequestReplay))
+	protected.With(middleware.RequirePermission(rbac.BookingsApprove)).Post("/booking-bids/{code}/approve", h.idempotent(h.approve, h.checkBidReplay))
 
 	// Staff see all bids of their requests; a vendor sees only its own (enforced in the service).
 	bids := protected.With(anyPermission(rbac.BookingsRead, rbac.BidsReadOwn))
@@ -34,9 +35,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	bids.Get("/booking-bids/{code}/responses", h.responses)
 
 	vendor := protected.With(middleware.RequirePermission(rbac.BidsRespondOwn))
-	vendor.Patch("/booking-bids/{code}/status", h.idempotent(h.updateStatus))
-	vendor.Patch("/booking-bids/{code}/rate", h.idempotent(h.updateRate))
-	vendor.Put("/booking-bids/{code}/vehicle-details", h.idempotent(h.vehicleDetails))
+	vendor.Patch("/booking-bids/{code}/status", h.idempotent(h.updateStatus, h.checkBidReplay))
+	vendor.Patch("/booking-bids/{code}/rate", h.idempotent(h.updateRate, h.checkBidReplay))
+	vendor.Put("/booking-bids/{code}/vehicle-details", h.idempotent(h.vehicleDetails, h.checkBidReplay))
 
 	r.Method(http.MethodPost, "/internal/jobs/expire", h.internalOnly(h.expire))
 }

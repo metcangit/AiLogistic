@@ -4,6 +4,12 @@ Dispatchers create a booking request; bids are sent to the carriers on the first
 
 The API contract is in `Booking-Bid-API-and-Frontend-Contract.pdf` in this folder; the table design is in `Booking-System-Database-Design.pdf`.
 
+Use **Rebroadcast** in an open booking's details to invite carriers that have become eligible at the current priority. It keeps existing bids and the original request deadline. The action reports how many new bids it sent, including zero when the eligible carriers already have bids.
+
+Dispatchers can create and manage bookings whose origin is one of their active assigned branches. Their booking list, status counts, bids, history and manual expiry job use the same scope. The destination can be any active branch. Managers and admins can work across branches, and vendors continue to see bids for their carrier.
+
+Booking and bid writes require an `Idempotency-Key`. Retrying the same request with the same key returns the saved response, even when both submissions arrive together. Reusing the key for a different endpoint or payload returns `422 IDEMPOTENCY_KEY_REUSED`. The booking screens also share an in-flight write across repeat clicks on the same action.
+
 ## Where the code is
 
 - API: `backend/internal/modules/bookings` (requests, bids, state machine, expiry job) and `backend/internal/modules/fleet` (vehicle types, carriers, vehicles, drivers, vendor accounts).
@@ -58,7 +64,6 @@ A 3-minute recording of this walkthrough, followed by the admin screens (carrier
 
 - Validation errors return `400 VALIDATION_ERROR` with field messages in `error.details`, the same as the rest of the API, rather than `422 VALIDATION_FAILED`.
 - Codes use the prefixes in CLAUDE.md: `CAR` carriers, `BKR` requests, `BID` bids, `BBR` rate responses, `BHS` history, `BPR` bid priorities, `BAC` allocation criteria. Drivers are users with role `driver` and `user_type = FIELD_EXECUTIVE`.
-- Booking requests are not scoped to the dispatcher's branches yet.
 - There is no `/internal/demo/reset`; use `make seed-demo` with `DEMO_RESET=true`.
 
 ## Settings

@@ -175,6 +175,10 @@ type Customer struct {
 	Name string `json:"name"`
 }
 
+type RebroadcastResult struct {
+	AddedBidCount int `json:"addedBidCount"`
+}
+
 // BidActionResult is what the vendor and approve calls return.
 type BidActionResult struct {
 	Bid              Bid              `json:"bid"`

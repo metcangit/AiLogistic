@@ -32,3 +32,14 @@ func Transaction(ctx context.Context) (pgx.Tx, error) {
 	}
 	return tx, nil
 }
+
+// InSavepoint runs work inside an existing transaction without committing its caller's work.
+func InSavepoint(ctx context.Context, run func(context.Context) error) error {
+	tx, err := Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
+		return run(context.WithValue(ctx, transactionKey{}, savepoint))
+	})
+}

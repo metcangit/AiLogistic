@@ -2625,7 +2625,7 @@
         ],
         "summary": "List booking requests",
         "operationId": "listBookingRequests",
-        "description": "Requires bookings:read.",
+        "description": "Requires bookings:read. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -2770,7 +2770,7 @@
         ],
         "summary": "Create and broadcast a booking request",
         "operationId": "createBookingRequest",
-        "description": "Requires bookings:create. One bid is created for every active carrier that owns an active vehicle of the type; none is NO_ELIGIBLE_VENDOR.",
+        "description": "Requires bookings:create. Dispatchers must use an active assigned origin branch. Bids go to eligible carriers under the configured priorities.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -2841,7 +2841,7 @@
         ],
         "summary": "Counts by status",
         "operationId": "bookingSummary",
-        "description": "Requires bookings:read.",
+        "description": "Requires bookings:read. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -2893,7 +2893,7 @@
         ],
         "summary": "Get a booking request with bids and history",
         "operationId": "getBookingRequest",
-        "description": "Requires bookings:read.",
+        "description": "Requires bookings:read. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -2954,7 +2954,7 @@
         ],
         "summary": "History of a request",
         "operationId": "bookingHistory",
-        "description": "Requires bookings:read. Newest first.",
+        "description": "Requires bookings:read. Newest first. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -3011,6 +3011,86 @@
         }
       }
     },
+    "/api/v1/booking-requests/{code}/rebroadcast": {
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Rebroadcast a booking request",
+        "operationId": "rebroadcastBookingRequest",
+        "description": "Requires bookings:rebroadcast. Invites eligible carriers at the current priority that have no bid on this request. Existing bids and the request deadline are preserved. Dispatchers are scoped to bookings originating in their active assigned branches.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveBranch"
+          },
+          {
+            "$ref": "#/components/parameters/BookingRequestCode"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Number of new bids sent. Zero means that nobody new was eligible at the current priority.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "addedBidCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "example": 1
+                        }
+                      },
+                      "required": [
+                        "addedBidCount"
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/BookingConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "422": {
+            "$ref": "#/components/responses/BookingRefused"
+          }
+        }
+      }
+    },
     "/api/v1/booking-requests/{code}/cancel": {
       "post": {
         "tags": [
@@ -3018,7 +3098,7 @@
         ],
         "summary": "Cancel a request",
         "operationId": "cancelBookingRequest",
-        "description": "Requires bookings:cancel. Only before confirmation; open bids become BB_CANCELLED.",
+        "description": "Requires bookings:cancel. Only before confirmation; open bids become BB_CANCELLED. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -3095,7 +3175,7 @@
         ],
         "summary": "List bids",
         "operationId": "listBookingBids",
-        "description": "Staff (bookings:read) see all bids; a vendor (bids:read_own) sees only its own carrier’s bids, without other vendors’ rates.",
+        "description": "Staff (bookings:read) see all bids; a vendor (bids:read_own) sees only its own carrier’s bids, without other vendors’ rates. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -3182,7 +3262,7 @@
         ],
         "summary": "Get a bid with its request",
         "operationId": "getBookingBid",
-        "description": "bookings:read, or bids:read_own for the vendor’s own bid.",
+        "description": "bookings:read, or bids:read_own for the vendor’s own bid. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -3243,7 +3323,7 @@
         ],
         "summary": "Rate history of a bid",
         "operationId": "bookingBidResponses",
-        "description": "bookings:read, or bids:read_own for the vendor’s own bid.",
+        "description": "bookings:read, or bids:read_own for the vendor’s own bid. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -3307,7 +3387,7 @@
         ],
         "summary": "Approve a bid",
         "operationId": "approveBookingBid",
-        "description": "Requires bookings:approve. The request must be BR_PENDING_APPROVAL and the bid BB_ACCEPTED; every other open bid becomes BB_REJECTED.",
+        "description": "Requires bookings:approve. The request must be BR_PENDING_APPROVAL and the bid BB_ACCEPTED; every other open bid becomes BB_REJECTED. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ActiveBranch"
@@ -3624,7 +3704,7 @@
         ],
         "summary": "Run the expiry job",
         "operationId": "runExpiryJob",
-        "description": "Closes requests whose bidding deadline passed. The API also runs it every BID_EXPIRY_EVERY. Allowed with the X-Internal-Secret header (INTERNAL_SECRET) or for staff with bookings:run_jobs.",
+        "description": "Closes requests whose bidding deadline passed. The API also runs it every BID_EXPIRY_EVERY. Allowed with the X-Internal-Secret header (INTERNAL_SECRET) or for staff with bookings:run_jobs. Dispatchers are scoped to bookings originating in their active assigned branches.",
         "parameters": [
           {
             "name": "X-Internal-Secret",
@@ -4307,9 +4387,11 @@
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
-        "description": "Repeating a write with the same key and body returns the first answer; the same key with another body is refused with IDEMPOTENCY_KEY_REUSED.",
+        "required": true,
+        "description": "Required on booking and bid writes. Repeating the same method, path, and body with this key returns the first committed response, marked with Idempotent-Replayed. Reusing the key for a different request returns 422 IDEMPOTENCY_KEY_REUSED.",
         "schema": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 200
         }
       },
