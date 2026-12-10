@@ -183,7 +183,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 		if err != nil {
 			return err
 		}
-		if err := s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf("Request created; priority %d: bids sent to %d vendor%s", group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+		if err := s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf(requestCreatedPrefix+"%d: bids sent to %d vendor%s", group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
 			return err
 		}
 		return s.sendBids(ctx, code, group, in.BidExpiryInMin, expires, actor)
@@ -766,7 +766,7 @@ func (s *Service) sendBids(ctx context.Context, requestCode string, group bidpri
 		if err != nil {
 			return err
 		}
-		if err := s.addBidHistory(ctx, requestCode, code, v, BBPending, fmt.Sprintf("Bid sent to %%s (priority %d)", group.Priority), actor); err != nil {
+		if err := s.addBidHistory(ctx, requestCode, code, v, BBPending, fmt.Sprintf(bidSentPrefix+"%%s (priority %d)", group.Priority), actor); err != nil {
 			return err
 		}
 	}

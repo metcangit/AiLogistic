@@ -166,6 +166,7 @@ type HistoryItem struct {
 	StatusCode         *string   `json:"statusCode"`
 	Text               *string   `json:"text"`
 	Remarks            *string   `json:"remarks,omitempty"`
+	VendorNames        []string  `json:"vendorNames,omitempty"`
 	Actor              *string   `json:"actor"`
 	At                 time.Time `json:"at"`
 }

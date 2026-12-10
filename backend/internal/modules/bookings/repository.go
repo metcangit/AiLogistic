@@ -450,12 +450,17 @@ func (r *Repository) history(ctx context.Context, requestCode string) ([]History
 	if err != nil {
 		return nil, fmt.Errorf("query booking history: %w", err)
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HistoryItem, error) {
+	history, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (HistoryItem, error) {
 		var h HistoryItem
 		err := row.Scan(&h.BookingRequestCode, &h.BookingBidCode, &h.StatusCode, &h.Text, &h.Remarks, &h.Actor, &h.At)
 		h.At = h.At.UTC()
 		return h, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	addCreationRecipients(history)
+	return history, nil
 }
 
 // ---- lookups ----

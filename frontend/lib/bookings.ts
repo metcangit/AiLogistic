@@ -31,6 +31,7 @@ export interface HistoryItem {
   statusCode: string | null
   text: string | null
   remarks?: string | null
+  vendorNames?: string[]
   actor: string | null
   at: string
 }
