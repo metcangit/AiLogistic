@@ -24,17 +24,40 @@ func NewService(repo *Repository) *Service { return &Service{repo: repo} }
 //     lane, the first group falls back to every eligible carrier at priority 1.
 //   - PRIORITY_ORDER: the lowest priority number above AfterPriority, all its carriers at once.
 //     Switched off, every matched carrier is one group.
+//   - CAPACITY_ON_DATE: carriers without a free vehicle on the pickup day are skipped.
+//   - NEAREST_FIRST, FAIR_ROTATION, ACCEPT_RATE: only the best carrier of the group is returned, compared
+//     by these criteria in their sequence order; the rest are asked one by one later.
 //
 // ok is false when nobody is left to ask.
 func (s *Service) NextGroup(ctx context.Context, q Query) (Group, bool, error) {
-	lane, err := s.repo.criteriaActive(ctx, CriteriaLaneMatch)
+	active, err := s.repo.activeCriteria(ctx)
 	if err != nil {
 		return Group{}, false, err
 	}
-	ordered, err := s.repo.criteriaActive(ctx, CriteriaPriorityOrder)
-	if err != nil {
-		return Group{}, false, err
+	var skipped []Skip
+	for range 200 {
+		g, ok, err := s.baseGroup(ctx, q, contains(active, CriteriaLaneMatch), contains(active, CriteriaPriorityOrder))
+		if err != nil || !ok {
+			return Group{Skipped: skipped}, false, err
+		}
+		refined, skip, ok, err := s.refine(ctx, q, g, active)
+		if err != nil {
+			return Group{}, false, err
+		}
+		skipped = append(skipped, skip...)
+		if ok {
+			refined.Skipped = skipped
+			return refined, true, nil
+		}
+		// Everyone in this group was skipped: leave them out and look again (the same priority's
+		// remaining carriers, else the next priority).
+		q.ExcludeCarriers = append(append([]string(nil), q.ExcludeCarriers...), g.CarrierCodes...)
 	}
+	return Group{Skipped: skipped}, false, nil
+}
+
+// baseGroup is the lane match and priority order step.
+func (s *Service) baseGroup(ctx context.Context, q Query, lane, ordered bool) (Group, bool, error) {
 	if !lane {
 		return s.single(ctx, q, s.repo.eligibleCarriers)
 	}
@@ -151,7 +174,11 @@ func (s *Service) UpdatePriority(ctx context.Context, code string, in PriorityUp
 }
 
 func (s *Service) ListCriteria(ctx context.Context) ([]Criteria, error) {
-	return s.repo.listCriteria(ctx)
+	list, err := s.repo.listCriteria(ctx)
+	for i := range list {
+		list[i] = withRemovable(list[i])
+	}
+	return list, err
 }
 
 func (s *Service) UpdateCriteria(ctx context.Context, code string, in CriteriaUpdate) (Criteria, error) {
@@ -165,7 +192,7 @@ func (s *Service) UpdateCriteria(ctx context.Context, code string, in CriteriaUp
 		return Criteria{}, invalid("sequence must be 1 or more")
 	}
 	out, err := s.repo.updateCriteria(ctx, code, in, basemodel.Actor(ctx))
-	return out, notFound(err)
+	return withRemovable(out), notFound(err)
 }
 
 type publicError struct {

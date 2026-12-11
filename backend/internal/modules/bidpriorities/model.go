@@ -1,6 +1,10 @@
 package bidpriorities
 
-import "logistics/internal/shared/basemodel"
+import (
+	"time"
+
+	"logistics/internal/shared/basemodel"
+)
 
 // Allocation criteria types (rows of bid_allocation_criteria).
 const (
@@ -28,6 +32,7 @@ type Criteria struct {
 	Description  *string `json:"description"`
 	Sequence     *int    `json:"sequence"`
 	IsActive     *bool   `json:"isActive"`
+	Removable    bool    `json:"removable"` // added criteria can be removed; lane match and priority order only switched off
 }
 
 type PriorityInput struct {
@@ -57,12 +62,24 @@ type Query struct {
 	OriginBranchCode      string
 	DestinationBranchCode string
 	VehicleTypeCode       string
-	AfterPriority         int      // 0 for the first group, else the priority just tried
-	ExcludeCarriers       []string // carriers that already have a bid on the request
+	AfterPriority         int       // 0 for the first group, else the priority just tried
+	ExcludeCarriers       []string  // carriers that already have a bid on the request
+	PickupAt              time.Time // the request's appointment time, for the free-vehicle criteria
 }
 
 // Group is the carriers sharing one priority.
 type Group struct {
 	Priority     int
 	CarrierCodes []string
+	// OneAtATime: an ordering criteria picked the best carrier of the priority; the others are asked
+	// one by one after it declines or its offer runs out.
+	OneAtATime bool
+	Reasons    map[string]string // carrier code -> why it was picked, e.g. "nearest, 148 km away"
+	Skipped    []Skip            // carriers passed over on the way to this group
+}
+
+// Skip is a carrier passed over and why, e.g. "no free Tempo 14 ft on 12 Dec".
+type Skip struct {
+	CarrierCode string
+	Reason      string
 }

@@ -1,6 +1,5 @@
 'use client'
 
-import { offerWords } from '@/lib/wording'
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
@@ -8,7 +7,7 @@ import { can } from '@/lib/permissions'
 import { useVehicleTypes } from '@/hooks/use-bookings'
 import { useCarriers, useVehicles } from '@/hooks/use-fleet'
 import { useBranches } from '@/hooks/use-locations'
-import { useAddPriority, useCriteria, usePriorities, useUpdateCriteria, useUpdatePriority, type BidPriority, type NewPriority } from '@/hooks/use-priorities'
+import { useAddPriority, usePriorities, useUpdatePriority, type BidPriority, type NewPriority } from '@/hooks/use-priorities'
 import { ImportButton } from '@/components/import-button'
 import { priorityImport } from '@/lib/import-specs'
 import { NoAccess, PageHeader } from '@/components/app-shell'
@@ -20,6 +19,7 @@ import { LoadingRows, QueryError } from '@/components/query-state'
 import { Dialog, Note, problem, selectClass } from '@/components/bookings/parts'
 import { choosableTypes } from '@/lib/vehicle'
 import { Paged } from '@/components/list-toolbar'
+import { AllocationCriteriaCard } from '@/components/allocation-criteria'
 
 const empty = { originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', carrierCode: '', priority: '1' }
 const validPriority = (value: number) => Number.isInteger(value) && value >= 1 && value <= 99
@@ -32,14 +32,12 @@ export default function BidPrioritiesPage() {
   const { user } = useAuth()
   const manage = can(user?.role, 'bid_priorities:manage')
   const priorities = usePriorities()
-  const criteria = useCriteria()
   const branches = useBranches()
   const types = useVehicleTypes()
   const carriers = useCarriers()
   const vehicles = useVehicles()
   const add = useAddPriority()
   const update = useUpdatePriority()
-  const updateCriteria = useUpdateCriteria()
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(empty)
   const [showInactive, setShowInactive] = useState(false)
@@ -207,16 +205,7 @@ export default function BidPrioritiesPage() {
           )}
         </div>
         <div className="grid h-fit gap-4">
-          <Card><CardContent className="grid gap-3">
-            <h2 className="text-sm font-semibold">Allocation criteria</h2>
-            {criteria.data?.map((c) => (
-              <label key={c.code} className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" disabled={!manage || updateCriteria.isPending} checked={c.isActive !== false}
-                  onChange={(e) => updateCriteria.mutate({ code: c.code, isActive: e.target.checked }, { onError: fail })} />
-                <span>{offerWords(c.name) || c.criteriaType}{c.description && <span className="block text-xs text-muted-foreground">{offerWords(c.description)}</span>}</span>
-              </label>
-            ))}
-          </CardContent></Card>
+          <AllocationCriteriaCard manage={manage} />
         </div>
       </div>
       {dialog && (

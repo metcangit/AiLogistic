@@ -23,12 +23,14 @@ func addCreationRecipients(history []HistoryItem) {
 		if !ok {
 			return
 		}
-		suffix := " (priority " + priority + ")"
+		marker := " (priority " + priority
 		// History is newest first. Walk forward in time from the creation entry.
 		for j := i - 1; j >= 0; j-- {
 			sent := history[j]
 			text, isSend := strings.CutPrefix(deref(sent.Text), bidSentPrefix)
-			name, samePriority := strings.CutSuffix(text, suffix)
+			// "Bid sent to NAME (priority 1)", or "(priority 1 · why it was picked)" with allocation criteria.
+			name, rest, found := strings.Cut(text, marker)
+			samePriority := found && (rest == ")" || strings.HasPrefix(rest, " · "))
 			if sent.BookingBidCode == nil || !isSend || !samePriority || name == "" {
 				break
 			}

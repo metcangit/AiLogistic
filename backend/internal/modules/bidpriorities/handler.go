@@ -67,6 +67,26 @@ func (h *Handler) updateCriteria(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, out, err)
 }
 
+func (h *Handler) addCriteria(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[struct {
+		CriteriaType string `json:"criteriaType"`
+	}](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.AddCriteria(r.Context(), in.CriteriaType)
+	h.respond(w, r, http.StatusCreated, out, err)
+}
+
+func (h *Handler) removeCriteria(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.RemoveCriteria(r.Context(), chi.URLParam(r, "code")); err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) respond(w http.ResponseWriter, r *http.Request, success int, data any, err error) {
 	if err == nil {
 		response.JSON(w, success, data)

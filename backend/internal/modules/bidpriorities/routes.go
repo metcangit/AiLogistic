@@ -16,5 +16,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	manage := protected.With(middleware.RequirePermission(rbac.BidPrioritiesManage))
 	manage.Post("/bid-priorities", h.createPriority)
 	manage.Put("/bid-priorities/{code}", h.updatePriority)
+	manage.Post("/bid-allocation-criteria", h.addCriteria)
 	manage.Put("/bid-allocation-criteria/{code}", h.updateCriteria)
+	manage.Delete("/bid-allocation-criteria/{code}", h.removeCriteria)
 }

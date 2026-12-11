@@ -215,11 +215,16 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			return validation("Some fields need attention.", map[string]any{"vehicleTypeCode": "must be an active vehicle type"})
 		}
 		group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
-			OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleTypeCode})
+			OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleTypeCode,
+			PickupAt: in.AppointmentTime})
 		if err != nil {
 			return err
 		}
 		if !ok {
+			if len(group.Skipped) > 0 {
+				return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR",
+					fmt.Sprintf("No carrier on this lane has a free vehicle that day (%s). Choose another day, or switch off the \"Free vehicle on the pickup day\" allocation criteria.", group.Skipped[0].Reason))
+			}
 			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier is set up for this lane and vehicle type with an active vehicle, so nobody could bid.")
 		}
 		expires := now.Add(time.Duration(in.ExpiryInMin) * time.Minute)
@@ -321,12 +326,21 @@ func (s *Service) Rebroadcast(ctx context.Context, code string) (RebroadcastResu
 			VehicleTypeCode:       deref(request.VehicleTypeCode),
 			AfterPriority:         priority - 1,
 			ExcludeCarriers:       asked,
+			PickupAt:              timev(request.AppointmentTime),
 		})
 		if err != nil {
 			return err
 		}
 		if !ok || group.Priority != priority {
 			return nil
+		}
+		if group.OneAtATime {
+			// Carriers are asked one at a time: the next one waits until the current one has answered.
+			for _, bid := range bids {
+				if intvOr(bid.Priority, 1) == priority && deref(bid.StatusCode) == BBPending {
+					return nil
+				}
+			}
 		}
 
 		if err := s.biddingOpen(request); err != nil {
@@ -992,12 +1006,22 @@ func (s *Service) sendBids(ctx context.Context, requestCode string, group bidpri
 	if expires.After(requestExpires) {
 		expires = requestExpires
 	}
+	for _, skip := range group.Skipped {
+		if err := s.repo.addHistory(ctx, requestCode, nil, BRPendingBID,
+			fmt.Sprintf("%s skipped: %s", s.repo.carrierName(ctx, skip.CarrierCode), skip.Reason), "", actor); err != nil {
+			return err
+		}
+	}
 	for _, v := range group.CarrierCodes {
 		code, err := s.repo.insertBid(ctx, requestCode, v, group.Priority, bidMin, expires, actor)
 		if err != nil {
 			return err
 		}
-		if err := s.addBidHistory(ctx, requestCode, code, v, BBPending, fmt.Sprintf(bidSentPrefix+"%%s (priority %d)", group.Priority), actor); err != nil {
+		why := ""
+		if r := group.Reasons[v]; r != "" {
+			why = " · " + strings.ReplaceAll(r, "%", "%%")
+		}
+		if err := s.addBidHistory(ctx, requestCode, code, v, BBPending, fmt.Sprintf(bidSentPrefix+"%%s (priority %d%s)", group.Priority, why), actor); err != nil {
 			return err
 		}
 	}
@@ -1125,9 +1149,11 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 			bidMin = *b.ExpiryInMin
 		}
 	}
+	// Carriers of the current priority not asked yet come first (one-at-a-time criteria), then the next priority.
 	group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
 		OriginBranchCode: deref(q.OriginBranchCode), DestinationBranchCode: deref(q.DestinationBranchCode),
-		VehicleTypeCode: deref(q.VehicleTypeCode), AfterPriority: current, ExcludeCarriers: asked})
+		VehicleTypeCode: deref(q.VehicleTypeCode), AfterPriority: current - 1, ExcludeCarriers: asked,
+		PickupAt: timev(q.AppointmentTime)})
 	if err != nil {
 		return err
 	}
@@ -1144,8 +1170,11 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 	if err := s.repo.setCurrentPriority(ctx, q.Code, group.Priority, actor); err != nil {
 		return err
 	}
-	if err := s.repo.addHistory(ctx, q.Code, nil, BRPendingBID,
-		fmt.Sprintf("Nobody at priority %d accepted (declined or expired); priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+	text := fmt.Sprintf("Nobody at priority %d accepted (declined or expired); priority %d: bids sent to %d vendor%s", current, group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes)))
+	if group.Priority == current {
+		text = fmt.Sprintf("Offer not accepted (declined or expired); next carrier at priority %d", current)
+	}
+	if err := s.repo.addHistory(ctx, q.Code, nil, BRPendingBID, text, "", actor); err != nil {
 		return err
 	}
 	return s.sendBids(ctx, q.Code, group, bidMin, expires, actor)

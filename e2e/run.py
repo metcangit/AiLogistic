@@ -10,7 +10,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUITES = ['test_demo_flow.py', 'test_edit_request.py', 'test_edit_lists.py', 'test_excel_import.py',
-          'test_sign_out.py', 'test_booking_config.py', 'test_manual_vehicle.py', 'test_branch_location.py', 'test_pagination.py', 'test_rebroadcast.py', 'test_offer_wording.py', 'test_layout.py']
+          'test_sign_out.py', 'test_booking_config.py', 'test_manual_vehicle.py', 'test_branch_location.py', 'test_pagination.py', 'test_rebroadcast.py', 'test_allocation_criteria.py', 'test_offer_wording.py', 'test_layout.py']
 
 failed = []
 for suite in sys.argv[1:] or SUITES:

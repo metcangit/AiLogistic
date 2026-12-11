@@ -4238,6 +4238,65 @@
             "$ref": "#/components/responses/InternalError"
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Add an allocation criterion",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocationCriteriaCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AllocationCriteria"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
       }
     },
     "/api/v1/bid-allocation-criteria/{code}": {
@@ -4303,6 +4362,44 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Remove an added allocation criterion (lane match and priority order cannot be removed)",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BAC-[0-9]{6,}$",
+              "example": "BAC-000001"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Not found."
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -7962,6 +8059,10 @@
             "enum": [
               "LANE_MATCH",
               "PRIORITY_ORDER",
+              "CAPACITY_ON_DATE",
+              "NEAREST_FIRST",
+              "FAIR_ROTATION",
+              "ACCEPT_RATE",
               null
             ]
           },
@@ -7998,6 +8099,10 @@
             "type": "string",
             "nullable": true,
             "format": "date-time"
+          },
+          "removable": {
+            "type": "boolean",
+            "description": "Added criteria can be removed; lane match and priority order can only be switched off."
           }
         }
       },
@@ -8466,6 +8571,25 @@
           "isActive",
           "allowVendorBidding"
         ]
+      },
+      "AllocationCriteriaCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "criteriaType"
+        ],
+        "properties": {
+          "criteriaType": {
+            "type": "string",
+            "enum": [
+              "CAPACITY_ON_DATE",
+              "NEAREST_FIRST",
+              "FAIR_ROTATION",
+              "ACCEPT_RATE"
+            ],
+            "description": "CAPACITY_ON_DATE: only carriers with a free vehicle of the type on the pickup day. NEAREST_FIRST, FAIR_ROTATION, ACCEPT_RATE: within a priority, ask one carrier at a time, nearest / fewest recent offers on the lane / highest accept rate first."
+          }
+        }
       }
     }
   }
