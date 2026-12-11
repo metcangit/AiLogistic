@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EDIT_HEAD, EditCell, EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
+import { EDIT_HEAD, EditCell, EmptyRow, ListPager, ListToolbar, matchesStatus, Table, usePaged, type StatusFilter } from '@/components/list-toolbar'
 
 export default function BranchesPage() {
   const { user } = useAuth()
@@ -36,6 +36,7 @@ export default function BranchesPage() {
           ),
       )
   }, [branches.data, query, status, cityName])
+  const paged = usePaged(rows, [query, status])
 
   return (
     <>
@@ -68,7 +69,7 @@ export default function BranchesPage() {
                 {branches.data.length === 0 ? 'No branches yet.' : 'No branches match this search.'}
               </EmptyRow>
             ) : (
-              rows.map((b) => (
+              paged.rows.map((b) => (
                 <tr key={b.code} className="hover:bg-muted/40">
                   <td className="px-4 py-3">
                     <Link href={`/branches/${b.code}`} className="font-medium hover:text-primary hover:underline">
@@ -96,6 +97,7 @@ export default function BranchesPage() {
               ))
             )}
           </Table>
+          <ListPager paged={paged} noun="branches" />
         </>
       )}
     </>

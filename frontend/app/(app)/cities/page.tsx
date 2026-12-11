@@ -13,7 +13,7 @@ import { PageHeader } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EDIT_HEAD, EditCell, EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
+import { EDIT_HEAD, EditCell, EmptyRow, ListToolbar, matchesStatus, Paged, Table, type StatusFilter } from '@/components/list-toolbar'
 
 export default function CitiesPage() {
   const { user } = useAuth()
@@ -61,13 +61,14 @@ export default function CitiesPage() {
       ) : (
         <>
           <ListToolbar query={query} onQuery={setQuery} status={status} onStatus={setStatus} placeholder="Search by name, state or code" />
+          <Paged rows={rows} resetKey={[query, status]} noun="cities">{(pageRows) => (
           <Table head={['City', ['Country', 'hidden sm:table-cell'], 'Branches', 'Status', ['Last changed', 'hidden md:table-cell'], ...(canUpdate ? [EDIT_HEAD] : [])]}>
             {rows.length === 0 ? (
               <EmptyRow cols={canUpdate ? 6 : 5}>
                 {cities.data.length === 0 ? 'No cities yet. Add the first city to start creating branches.' : 'No cities match this search.'}
               </EmptyRow>
             ) : (
-              rows.map((c) => (
+              pageRows.map((c) => (
                 <tr key={c.code} className="hover:bg-muted/40">
                   <td className="px-4 py-3">
                     <Link href={`/cities/${c.code}`} className="font-medium text-foreground hover:text-primary hover:underline">
@@ -84,6 +85,7 @@ export default function CitiesPage() {
               ))
             )}
           </Table>
+          )}</Paged>
         </>
       )}
     </>

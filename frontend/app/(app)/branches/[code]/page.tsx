@@ -92,6 +92,11 @@ export default function BranchPage() {
                     ['Contact name', b.contactName],
                     ['Contact phone', b.contactPhone ? <a href={`tel:${b.contactPhone}`} className="hover:underline">{b.contactPhone}</a> : null],
                     ['Contact email', b.contactEmail ? <a href={`mailto:${b.contactEmail}`} className="hover:underline">{b.contactEmail}</a> : null],
+                    ['Location', b.latitude != null && b.longitude != null ? (
+                      <a href={`https://www.google.com/maps?q=${b.latitude},${b.longitude}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                        {b.latitude}, {b.longitude}
+                      </a>
+                    ) : null],
                   ]}
                 />
               )}

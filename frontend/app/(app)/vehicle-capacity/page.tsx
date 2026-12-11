@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EmptyRow, Table } from '@/components/list-toolbar'
+import { EmptyRow, Paged, Table } from '@/components/list-toolbar'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
 
 const empty = { carrierCode: '', vehicleTypeCode: '', fromDate: '', toDate: '', count: '' }
@@ -158,9 +158,10 @@ export default function VehicleCapacityPage() {
         </Field>
       </div>
       {dateError ? null : capacities.isPending ? <LoadingRows /> : capacities.isError ? <QueryError error={capacities.error} what="view vehicle capacity" /> : (
+        <Paged rows={rows} resetKey={[q, filters]} noun="entries">{(pageRows) => (
         <Table head={['Vehicle type', ['Carrier', 'hidden sm:table-cell'], 'Dates', 'Vehicles', '']}>
           {rows.length === 0 && <EmptyRow cols={5}>{hasFilters ? 'No capacity matches these filters.' : 'No current or upcoming capacity.'}</EmptyRow>}
-          {rows.map((c) => {
+          {pageRows.map((c) => {
             const started = (c.fromDate ?? '') <= today
             const over = (c.toDate ?? '') < today
             return (
@@ -189,6 +190,7 @@ export default function VehicleCapacityPage() {
             )
           })}
         </Table>
+        )}</Paged>
       )}
     </>
   )

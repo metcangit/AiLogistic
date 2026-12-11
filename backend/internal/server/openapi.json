@@ -6117,6 +6117,22 @@
             "type": "string",
             "format": "email",
             "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 28.5319,
+            "description": "Decimal degrees, stored to 6 places. Give with longitude, or leave both empty."
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 77.2713,
+            "description": "Decimal degrees, stored to 6 places. Give with latitude, or leave both empty."
           }
         },
         "additionalProperties": false,
@@ -6181,6 +6197,22 @@
             "type": "string",
             "format": "email",
             "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 28.5319,
+            "description": "Decimal degrees, stored to 6 places. Give with longitude, or leave both empty."
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 77.2713,
+            "description": "Decimal degrees, stored to 6 places. Give with latitude, or leave both empty."
           }
         },
         "minProperties": 1,
@@ -6250,6 +6282,22 @@
             "type": "string",
             "format": "email",
             "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 28.5319,
+            "description": "Decimal degrees, stored to 6 places. Give with longitude, or leave both empty."
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 77.2713,
+            "description": "Decimal degrees, stored to 6 places. Give with latitude, or leave both empty."
           }
         },
         "required": [
@@ -7204,7 +7252,8 @@
           },
           "vehicleNumber": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "From the fleet record, or as typed in by the vendor."
           },
           "driverCode": {
             "type": "string",
@@ -7214,7 +7263,8 @@
           },
           "driverName": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "From the fleet record, or as typed in by the vendor."
           },
           "helperDriverCode": {
             "type": "string",
@@ -7248,6 +7298,11 @@
             "type": "integer",
             "nullable": true,
             "minimum": 1
+          },
+          "driverPhone": {
+            "type": "string",
+            "nullable": true,
+            "description": "Phone of the driver, from the driver account or as typed in."
           }
         },
         "required": [
@@ -7683,13 +7738,23 @@
             "pattern": "^USR-[0-9]{6,}$",
             "example": "USR-000001",
             "description": "Optional; must differ from driverCode."
+          },
+          "vehicleNumber": {
+            "type": "string",
+            "example": "HR 26 DK 1234",
+            "description": "A registration number typed in when the vehicle is not in the fleet. Use instead of vehicleCode."
+          },
+          "driverName": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "A driver typed in when not in the fleet. Use with driverPhone, instead of driverCode."
+          },
+          "driverPhone": {
+            "type": "string",
+            "example": "98765 43210"
           }
         },
-        "required": [
-          "vehicleCode",
-          "driverCode"
-        ],
-        "description": "An active vehicle of the requested type and active driver accounts, all of the vendor's carrier."
+        "description": "Give vehicleCode (an active vehicle of the requested type in the vendor's fleet) or vehicleNumber, and driverCode (an active driver of the carrier) or driverName with driverPhone."
       },
       "RemarksInput": {
         "type": "object",

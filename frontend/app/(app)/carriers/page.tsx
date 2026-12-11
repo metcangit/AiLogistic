@@ -20,7 +20,7 @@ import { LoadingRows, QueryError } from '@/components/query-state'
 import { CheckList } from '@/components/check-list'
 import { Note, problem } from '@/components/bookings/parts'
 import { choosableTypes } from '@/lib/vehicle'
-import { EditCell } from '@/components/list-toolbar'
+import { EditCell, Paged } from '@/components/list-toolbar'
 
 const emptyCarrier = { name: '', contactName: '', contactPhone: '', contactEmail: '', backupEmail: '', vehicleTypeCodes: [] as string[], branchCodes: [] as string[] }
 
@@ -84,12 +84,13 @@ export default function CarriersPage() {
         </CardContent></Card>
       )}
       {carriers.isPending ? <LoadingRows /> : carriers.isError ? <QueryError error={carriers.error} what="view carriers" /> : (
+        <Paged rows={carriers.data} noun="carriers">{(pageRows) => (
         <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/50 text-xs text-muted-foreground"><tr><th className="px-4 py-2.5 text-left font-medium">Carrier</th><th className="hidden px-4 py-2.5 text-left font-medium sm:table-cell">Contact</th><th className="px-4 py-2.5 text-left font-medium">Status</th>{canUpdate && <th className="hidden w-px sm:table-cell" />}</tr></thead>
             <tbody className="divide-y">
               {carriers.data.length === 0 && <tr><td colSpan={canUpdate ? 4 : 3} className="px-4 py-10 text-center text-muted-foreground">No carriers yet. Add the first one to start sending offers.</td></tr>}
-              {carriers.data.map((c) => (
+              {pageRows.map((c) => (
                 <tr key={c.code} className="hover:bg-muted/40">
                   <td className="px-4 py-3"><Link href={`/carriers/${c.code}`} className="font-medium hover:text-primary hover:underline">{c.name}</Link><div className="font-mono text-xs text-muted-foreground">{c.code}</div>
                     {/* On phones the contact sits under the name instead of in its own column. */}
@@ -102,6 +103,7 @@ export default function CarriersPage() {
             </tbody>
           </table>
         </div>
+        )}</Paged>
       )}
     </>
   )

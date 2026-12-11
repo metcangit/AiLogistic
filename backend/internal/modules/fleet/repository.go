@@ -172,6 +172,12 @@ func (r *Repository) getVehicle(ctx context.Context, code string) (Vehicle, erro
 	return scanVehicle(r.db(ctx).QueryRow(ctx, "SELECT "+vehicleColumns+" FROM vehicles WHERE code = $1", code))
 }
 
+func (r *Repository) findVehicleByRegistration(ctx context.Context, registration string) (Vehicle, error) {
+	return scanVehicle(r.db(ctx).QueryRow(ctx, "SELECT "+vehicleColumns+` FROM vehicles
+		WHERE upper(regexp_replace(registration_number, '\s', '', 'g')) = upper(regexp_replace($1, '\s', '', 'g'))
+		ORDER BY code LIMIT 1 FOR SHARE`, registration))
+}
+
 func (r *Repository) createVehicle(ctx context.Context, v Vehicle) (Vehicle, error) {
 	return scanVehicle(r.db(ctx).QueryRow(ctx, `
 		INSERT INTO vehicles (registration_number, vehicle_type_code, carrier_code, length, breadth, capacity, trailer_numbers,

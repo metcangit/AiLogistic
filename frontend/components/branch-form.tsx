@@ -1,5 +1,6 @@
 'use client'
 
+import type { ClipboardEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -28,6 +29,11 @@ function isTimezone(tz: string) {
   }
 }
 
+const inRange = (v: string, max: number) => /^-?\d{1,3}(\.\d+)?$/.test(v) && Math.abs(Number(v)) <= max
+const coord = (v: string) => (v.trim() === '' ? null : Math.round(Number(v) * 1e6) / 1e6)
+/** "28.5319, 77.2713" as copied from Google Maps. */
+const PAIR = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/
+
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter the branch name').max(120, 'Keep the name under 120 characters'),
   cityCode: z.string().regex(/^CTY-\d{6,}$/, 'Choose a city'),
@@ -45,7 +51,11 @@ const schema = z.object({
     .string()
     .trim()
     .refine((v) => v === '' || z.string().email().safeParse(v).success, 'Enter a valid email address'),
+  latitude: z.string().trim().refine((v) => v === '' || inRange(v, 90), 'Enter a latitude between -90 and 90, e.g. 28.5319'),
+  longitude: z.string().trim().refine((v) => v === '' || inRange(v, 180), 'Enter a longitude between -180 and 180, e.g. 77.2713'),
   isActive: z.boolean(),
+}).refine((v) => (v.latitude.trim() === '') === (v.longitude.trim() === ''), {
+  path: ['longitude'], message: 'Enter both latitude and longitude, or leave both empty',
 })
 type Values = z.infer<typeof schema>
 
@@ -74,10 +84,24 @@ export function BranchForm({
       contactName: branch?.contactName ?? '',
       contactPhone: branch?.contactPhone ?? '',
       contactEmail: branch?.contactEmail ?? '',
+      latitude: branch?.latitude != null ? String(branch.latitude) : '',
+      longitude: branch?.longitude != null ? String(branch.longitude) : '',
       isActive: branch ? branch.isActive !== false : true,
     },
   })
   const { errors, isSubmitting, isDirty, dirtyFields } = form.formState
+  const lat = form.watch('latitude'), lng = form.watch('longitude')
+  const mapLink = lat && lng && inRange(lat.trim(), 90) && inRange(lng.trim(), 180)
+    ? `https://www.google.com/maps?q=${lat.trim()},${lng.trim()}` : null
+  // Pasting "28.5319, 77.2713" (as Google Maps copies it) into either box fills both.
+  const pastePair = (e: ClipboardEvent<HTMLInputElement>) => {
+    const m = e.clipboardData.getData('text').match(PAIR)
+    if (!m) return
+    e.preventDefault()
+    form.setValue('latitude', m[1], { shouldDirty: true, shouldValidate: true })
+    form.setValue('longitude', m[2], { shouldDirty: true, shouldValidate: true })
+    form.clearErrors(['latitude', 'longitude'])
+  }
 
   // The API only accepts active cities; keep the branch's current city listed even if it was deactivated.
   const options = cities
@@ -92,10 +116,14 @@ export function BranchForm({
       contactName: blankToNull(values.contactName),
       contactPhone: blankToNull(values.contactPhone),
       contactEmail: blankToNull(values.contactEmail),
+      latitude: coord(values.latitude),
+      longitude: coord(values.longitude),
       isActive: values.isActive,
     }
     try {
-      await onSubmit(branch ? changedOnly(input, dirtyFields) : input)
+      // Latitude and longitude are saved as a pair.
+      const dirty = dirtyFields.latitude || dirtyFields.longitude ? { ...dirtyFields, latitude: true, longitude: true } : dirtyFields
+      await onSubmit(branch ? changedOnly(input, dirty) : input)
       form.reset(values)
     } catch (e) {
       form.setError('root', { message: saveErrorMessage(e) })
@@ -151,6 +179,22 @@ export function BranchForm({
             <Input type="email" autoComplete="off" {...form.register('contactEmail')} />
           </Field>
         </div>
+      </fieldset>
+
+      <fieldset className="grid gap-4 rounded-md border p-4">
+        <legend className="px-1 text-sm font-medium">Location (optional)</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="branch-lat" label="Latitude" error={errors.latitude?.message}>
+            <Input inputMode="decimal" placeholder="e.g. 28.5319" autoComplete="off" {...form.register('latitude')} onPaste={pastePair} />
+          </Field>
+          <Field id="branch-lng" label="Longitude" error={errors.longitude?.message}>
+            <Input inputMode="decimal" placeholder="e.g. 77.2713" autoComplete="off" {...form.register('longitude')} onPaste={pastePair} />
+          </Field>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          In Google Maps, right-click the branch and click the numbers at the top to copy them, then paste here: both boxes fill in.
+          {mapLink && <> <a href={mapLink} target="_blank" rel="noreferrer" className="text-primary hover:underline">Check on the map</a></>}
+        </p>
       </fieldset>
 
       <SwitchField id="branch-active" label="Active" hint="Inactive branches stay on record but are marked out of service." {...form.register('isActive')} />

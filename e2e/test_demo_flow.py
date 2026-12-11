@@ -1,5 +1,5 @@
 """The 16 Dec demo script, parts 1 to 6, step by step."""
-from common import BASE, SHOTS, TMP, finish  # noqa: F401
+from common import BASE, SHOTS, TMP, finish, sql  # noqa: F401
 """Rehearse the 16 Dec demo flow on fresh demo data; print each step's on-screen result."""
 import re, time
 from playwright.sync_api import sync_playwright, expect
@@ -100,11 +100,12 @@ with sync_playwright() as p:
     v.goto(B + '/my-bids'); v.wait_for_load_state('networkidle')
     v.get_by_role('tab', name=re.compile('Vehicle info due')).click(); v.locator('main button', has_text=code).click()
     bp = v.get_by_role('dialog')
-    expect(bp.get_by_label('Vehicle', exact=True).locator('option')).to_have_count(2)
-    bp.get_by_label('Vehicle', exact=True).select_option(index=1); bp.get_by_label('Driver', exact=True).select_option(label='Ramesh Yadav')
-    vehicle = bp.get_by_label('Vehicle', exact=True).locator('option').nth(1).inner_text()
+    expect(bp.get_by_label('Fleet vehicle').locator('option')).to_have_count(2)
+    bp.get_by_label('Fleet vehicle').select_option(index=1); bp.get_by_label('Fleet driver').select_option(label='Ramesh Yadav')
+    vehicle = bp.get_by_label('Fleet vehicle').locator('option').nth(1).inner_text()
     bp.get_by_role('button', name='Confirm booking').click()
     n = bp.get_by_text('Booking confirmed with'); expect(n).to_be_visible(); step(13, f'Confirm ({vehicle}): ' + n.inner_text())
+    assert sql(f"select vehicle_source||' '||driver_source from booking_vehicle_details where booking_request_code='{code}'") == 'FLEET FLEET', 'fleet confirmation not recorded in booking_vehicle_details'
     sign_out(v)
 
     # 9. Expiry warning (dispatcher), then cancel the dialog

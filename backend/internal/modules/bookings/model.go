@@ -157,6 +157,7 @@ type Bid struct {
 	VehicleNumber      *string         `json:"vehicleNumber,omitempty"`
 	DriverCode         *string         `json:"driverCode"`
 	DriverName         *string         `json:"driverName,omitempty"`
+	DriverPhone        *string         `json:"driverPhone,omitempty"`
 	HelperDriverCode   *string         `json:"helperDriverCode"`
 	HelperDriverName   *string         `json:"helperDriverName,omitempty"`
 	Version            *int            `json:"version"`
@@ -262,8 +263,13 @@ type RateInput struct {
 	Version *int        `json:"version"`
 }
 
+// VehicleDetailsInput names a fleet vehicle (vehicleCode) or a typed-in registration (vehicleNumber), and a fleet
+// driver (driverCode) or a typed-in driver (driverName and driverPhone).
 type VehicleDetailsInput struct {
 	VehicleCode      string  `json:"vehicleCode"`
+	VehicleNumber    string  `json:"vehicleNumber"`
 	DriverCode       string  `json:"driverCode"`
+	DriverName       string  `json:"driverName"`
+	DriverPhone      string  `json:"driverPhone"`
 	HelperDriverCode *string `json:"helperDriverCode"`
 }

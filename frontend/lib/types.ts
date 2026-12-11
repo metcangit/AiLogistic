@@ -63,6 +63,8 @@ export interface Branch extends Audit {
   contactName?: string | null
   contactPhone?: string | null
   contactEmail?: string | null
+  latitude?: number | null
+  longitude?: number | null
   isActive?: boolean | null
 }
 
@@ -81,6 +83,8 @@ export type BranchInput = Partial<{
   contactName: string | null
   contactPhone: string | null
   contactEmail: string | null
+  latitude: number | null
+  longitude: number | null
   isActive: boolean | null
 }>
 

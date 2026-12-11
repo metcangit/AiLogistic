@@ -8,11 +8,13 @@ import (
 	"github.com/shopspring/decimal"
 	"logistics/internal/shared/money"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -36,6 +38,7 @@ type FleetPort interface {
 	VendorCarrierCode(ctx context.Context, userCode string) (string, error)
 	ActiveVehicleType(ctx context.Context, code string) (bool, error)
 	CheckVehicle(ctx context.Context, carrierCode, vehicleCode, vehicleTypeCode string) error
+	VehicleForBooking(ctx context.Context, carrierCode, registration, vehicleTypeCode string) (code string, created bool, err error)
 	CheckDriver(ctx context.Context, carrierCode, userCode string) error
 }
 
@@ -761,6 +764,10 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 	if in.HelperDriverCode != nil {
 		helper = strings.TrimSpace(*in.HelperDriverCode)
 	}
+	in, err = cleanVehicleDetails(in)
+	if err != nil {
+		return BidActionResult{}, err
+	}
 	err = s.repo.inTx(ctx, func(ctx context.Context) error {
 		q, b, err := s.lockBidForVendor(ctx, code, carrier)
 		if err != nil {
@@ -769,11 +776,22 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 		if deref(b.StatusCode) != BBApproved || deref(q.StatusCode) != BRVehicleInfoPending {
 			return invalidTransition(fmt.Sprintf("Bid %s is %s, so vehicle details cannot be added.", b.Code, deref(b.StatusCode)), deref(b.StatusCode))
 		}
-		if err := s.fleet.CheckVehicle(ctx, carrier, in.VehicleCode, deref(q.VehicleTypeCode)); err != nil {
+		typedVehicle := in.VehicleNumber != ""
+		addedToFleet := false
+		if typedVehicle {
+			// A typed-in vehicle becomes (or matches) a vehicle of the vendor's fleet.
+			code, created, err := s.fleet.VehicleForBooking(ctx, carrier, in.VehicleNumber, deref(q.VehicleTypeCode))
+			if err != nil {
+				return fleetError(err, fmt.Sprintf("%s is already registered to another carrier, as another vehicle type, or switched off. Choose another vehicle.", in.VehicleNumber))
+			}
+			in.VehicleCode, addedToFleet = code, created
+		} else if err := s.fleet.CheckVehicle(ctx, carrier, in.VehicleCode, deref(q.VehicleTypeCode)); err != nil {
 			return fleetError(err, "Choose an active vehicle of your fleet with the requested type.")
 		}
-		if err := s.fleet.CheckDriver(ctx, carrier, in.DriverCode); err != nil {
-			return fleetError(err, "Choose an active driver of your fleet.")
+		if in.DriverCode != "" {
+			if err := s.fleet.CheckDriver(ctx, carrier, in.DriverCode); err != nil {
+				return fleetError(err, "Choose an active driver of your fleet.")
+			}
 		}
 		if helper != "" {
 			if helper == in.DriverCode {
@@ -783,13 +801,22 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 				return fleetError(err, "Choose an active helper driver of your fleet.")
 			}
 		}
-		b.VehicleCode, b.DriverCode, b.StatusCode = &in.VehicleCode, &in.DriverCode, ptr(BBConfirmed)
+		b.VehicleCode, b.DriverCode, b.StatusCode = nonEmpty(in.VehicleCode), nonEmpty(in.DriverCode), ptr(BBConfirmed)
 		b.HelperDriverCode = nil
 		if helper != "" {
 			b.HelperDriverCode = &helper
 		}
 		if err := s.repo.saveBid(ctx, b, user.Username); err != nil {
 			return err
+		}
+		if err := s.repo.saveVehicleDetails(ctx, b, in, typedVehicle, helper, user.Username); err != nil {
+			return err
+		}
+		if addedToFleet {
+			if err := s.repo.addHistory(ctx, q.Code, &b.Code, BRConfirmed,
+				fmt.Sprintf("%s added vehicle %s to its fleet", s.repo.carrierName(ctx, carrier), in.VehicleNumber), "", user.Username); err != nil {
+				return err
+			}
 		}
 		if err := s.repo.setRequestStatus(ctx, q.Code, BRConfirmed, user.Username, nil); err != nil {
 			return err
@@ -801,6 +828,53 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 		return BidActionResult{}, err
 	}
 	return s.actionResult(ctx, code, BidActionResult{})
+}
+
+var (
+	vehicleNumberPattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9 -]{2,18}[A-Z0-9]$`)
+	phonePattern         = regexp.MustCompile(`^\+?[0-9][0-9 -]{5,18}[0-9]$`)
+)
+
+func nonEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+// cleanVehicleDetails trims the input and checks that it names exactly one vehicle and one driver.
+func cleanVehicleDetails(in VehicleDetailsInput) (VehicleDetailsInput, error) {
+	in.VehicleCode, in.DriverCode = strings.TrimSpace(in.VehicleCode), strings.TrimSpace(in.DriverCode)
+	in.VehicleNumber = strings.Join(strings.Fields(strings.ToUpper(in.VehicleNumber)), " ")
+	in.DriverName = strings.Join(strings.Fields(in.DriverName), " ")
+	in.DriverPhone = strings.TrimSpace(in.DriverPhone)
+	fields := map[string]any{}
+	switch {
+	case in.VehicleCode != "" && in.VehicleNumber != "":
+		fields["vehicleNumber"] = "choose a fleet vehicle or type a registration number, not both"
+	case in.VehicleCode == "" && in.VehicleNumber == "":
+		fields["vehicleCode"] = "choose a vehicle or type its registration number"
+	case in.VehicleNumber != "" && !vehicleNumberPattern.MatchString(in.VehicleNumber):
+		fields["vehicleNumber"] = "enter a registration number such as DL 1L AB 4821"
+	}
+	manualDriver := in.DriverName != "" || in.DriverPhone != ""
+	switch {
+	case in.DriverCode != "" && manualDriver:
+		fields["driverName"] = "choose a fleet driver or type the driver's details, not both"
+	case in.DriverCode == "" && !manualDriver:
+		fields["driverCode"] = "choose a driver or type the driver's name and phone"
+	case manualDriver:
+		if in.DriverName == "" || utf8.RuneCountInString(in.DriverName) > 100 {
+			fields["driverName"] = "enter the driver's name"
+		}
+		if !phonePattern.MatchString(in.DriverPhone) {
+			fields["driverPhone"] = "enter a phone number such as 98765 43210"
+		}
+	}
+	if len(fields) > 0 {
+		return in, validation("Some fields need attention.", fields)
+	}
+	return in, nil
 }
 
 // ---- dispatcher: approve ----

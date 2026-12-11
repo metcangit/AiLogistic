@@ -340,6 +340,38 @@ func (r *Repository) saveBid(ctx context.Context, b bid, actor string) error {
 	return nil
 }
 
+// saveVehicleDetails records the vehicle and driver that confirmed a bid. Fleet entries keep their code and a copy of
+// the registration, name and phone as they are now; typed-in entries have no code.
+func (r *Repository) saveVehicleDetails(ctx context.Context, b bid, in VehicleDetailsInput, typedVehicle bool, helper, actor string) error {
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO booking_vehicle_details (booking_bid_code, booking_request_code, vendor_code,
+			vehicle_source, vehicle_code, vehicle_number, driver_source, driver_code, driver_name, driver_phone,
+			helper_driver_code, helper_driver_name, created_by, updated_by)
+		SELECT $1, $2, $3,
+			CASE WHEN $11 THEN 'MANUAL' ELSE 'FLEET' END, $4, COALESCE(v.registration_number, NULLIF($5::text, '')),
+			CASE WHEN $6::text = '' THEN 'MANUAL' ELSE 'FLEET' END, NULLIF($6::text, ''), COALESCE(d.full_name, NULLIF($7::text, '')),
+			COALESCE(NULLIF(d.phone, ''), NULLIF($8::text, '')),
+			NULLIF($9::text, ''), hd.full_name, NULLIF($10, ''), NULLIF($10, '')
+		FROM (SELECT 1) one
+		LEFT JOIN vehicles v ON v.code = $4
+		LEFT JOIN users d ON d.code = NULLIF($6::text, '')
+		LEFT JOIN users hd ON hd.code = NULLIF($9::text, '')
+		ON CONFLICT (booking_bid_code) DO UPDATE SET
+			vehicle_source = EXCLUDED.vehicle_source, vehicle_code = EXCLUDED.vehicle_code, vehicle_number = EXCLUDED.vehicle_number,
+			driver_source = EXCLUDED.driver_source, driver_code = EXCLUDED.driver_code, driver_name = EXCLUDED.driver_name,
+			driver_phone = EXCLUDED.driver_phone, helper_driver_code = EXCLUDED.helper_driver_code,
+			helper_driver_name = EXCLUDED.helper_driver_name, updated_by = EXCLUDED.updated_by, updated_at = statement_timestamp()`,
+		b.Code, b.BookingRequestCode, b.VendorCode, in.VehicleCode, in.VehicleNumber, in.DriverCode, in.DriverName, in.DriverPhone, helper, actor, typedVehicle)
+	if err != nil {
+		return fmt.Errorf("save vehicle details: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) setRanks(ctx context.Context, ranks map[string]*int) error {
 	tx, err := database.Transaction(ctx)
 	if err != nil {
@@ -355,8 +387,10 @@ func (r *Repository) setRanks(ctx context.Context, ranks map[string]*int) error 
 
 const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.name, status_name(b.status_code), b.rate, b.rank,
 	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.expiry_in_min, b.expiry_datetime, b.priority,
-	b.vehicle_code, v.registration_number, b.driver_code, d.full_name, b.helper_driver_code, hd.full_name, b.version
+	b.vehicle_code, COALESCE(vd.vehicle_number, v.registration_number), b.driver_code, COALESCE(vd.driver_name, d.full_name),
+	COALESCE(vd.driver_phone, d.phone), b.helper_driver_code, COALESCE(vd.helper_driver_name, hd.full_name), b.version
 	FROM booking_bids b
+	LEFT JOIN booking_vehicle_details vd ON vd.booking_bid_code = b.code
 	LEFT JOIN booking_requests r ON r.code = b.booking_request_code
 	LEFT JOIN carriers c ON c.code = b.vendor_code
 	LEFT JOIN vehicles v ON v.code = b.vehicle_code
@@ -367,7 +401,7 @@ func scanBidView(row pgx.Row) (Bid, error) {
 	var b Bid
 	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.VendorName, &b.StatusCode, &b.Rate, &b.Rank,
 		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.ExpiryInMin, &b.ExpiryDatetime, &b.Priority,
-		&b.VehicleCode, &b.VehicleNumber, &b.DriverCode, &b.DriverName, &b.HelperDriverCode, &b.HelperDriverName, &b.Version)
+		&b.VehicleCode, &b.VehicleNumber, &b.DriverCode, &b.DriverName, &b.DriverPhone, &b.HelperDriverCode, &b.HelperDriverName, &b.Version)
 	if err != nil {
 		return Bid{}, fmt.Errorf("scan booking bid view: %w", err)
 	}

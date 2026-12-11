@@ -65,6 +65,7 @@ function useWrite<V, R>(fn: (v: V) => Promise<R>) {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['bookings'] })
       qc.invalidateQueries({ queryKey: ['bids'] })
+      qc.invalidateQueries({ queryKey: ['fleet'] }) // a typed-in vehicle is added to the fleet
     },
   })
 }
@@ -85,8 +86,10 @@ export const useDecline = () =>
     patch<BidActionResult>(`/booking-bids/${v.code}/status`, { status: 'REJECTED', ...(v.remarks ? { remarks: v.remarks } : {}), ...(v.version != null ? { version: v.version } : {}) }))
 export const useUpdateRate = () => useWrite((v: { code: string; rate: string }) => patch<BidActionResult>(`/booking-bids/${v.code}/rate`, { rate: v.rate }))
 export const useVehicleDetails = () =>
-  useWrite((v: { code: string; vehicleCode: string; driverCode: string; helperDriverCode?: string }) =>
+  useWrite((v: { code: string; vehicleCode?: string; vehicleNumber?: string; driverCode?: string; driverName?: string; driverPhone?: string; helperDriverCode?: string }) =>
     put<BidActionResult>(`/booking-bids/${v.code}/vehicle-details`, {
-      vehicleCode: v.vehicleCode, driverCode: v.driverCode, ...(v.helperDriverCode ? { helperDriverCode: v.helperDriverCode } : {}),
+      ...(v.vehicleCode ? { vehicleCode: v.vehicleCode } : { vehicleNumber: v.vehicleNumber ?? '' }),
+      ...(v.driverCode ? { driverCode: v.driverCode } : { driverName: v.driverName ?? '', driverPhone: v.driverPhone ?? '' }),
+      ...(v.helperDriverCode ? { helperDriverCode: v.helperDriverCode } : {}),
     }))
 export const useRunExpiry = () => useWrite(() => post<{ processed: string[] }>('/internal/jobs/expire', {}))

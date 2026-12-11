@@ -19,6 +19,7 @@ import { Field } from '@/components/ui/field'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { Dialog, Note, problem, selectClass } from '@/components/bookings/parts'
 import { choosableTypes } from '@/lib/vehicle'
+import { Paged } from '@/components/list-toolbar'
 
 const empty = { originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', carrierCode: '', priority: '1' }
 const validPriority = (value: number) => Number.isInteger(value) && value >= 1 && value <= 99
@@ -168,7 +169,7 @@ export default function BidPrioritiesPage() {
           {priorities.isPending ? <LoadingRows /> : priorities.isError ? <QueryError error={priorities.error} what="view carrier priorities" /> : lanes.size === 0 ? (
             <div className="rounded-lg border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">No active priorities. Lanes without priorities can send offers to any eligible carrier.</div>
           ) : (
-            [...lanes].map(([key, rows]) => (
+            <Paged rows={[...lanes]} resetKey={showInactive} noun="lanes">{(pageLanes) => pageLanes.map(([key, rows]) => (
               <Card key={key}><CardContent className="grid gap-2">
                 <h2 className="text-sm font-semibold">{name(branches.data, rows[0].originBranchCode)} → {name(branches.data, rows[0].destinationBranchCode)}<span className="ml-2 font-normal text-muted-foreground">{name(types.data, rows[0].vehicleTypeCode)}</span></h2>
                 <ul className="divide-y">
@@ -202,7 +203,7 @@ export default function BidPrioritiesPage() {
                   })}
                 </ul>
               </CardContent></Card>
-            ))
+            ))}</Paged>
           )}
         </div>
         <div className="grid h-fit gap-4">

@@ -103,7 +103,7 @@ export const cityImport = (): ImportSpec<{ name: string; state?: string; country
   send: (b) => post('/cities', b),
 })
 
-export const branchImport = (cities: Named[] | undefined): ImportSpec<Record<string, string | undefined>> => {
+export const branchImport = (cities: Named[] | undefined): ImportSpec<Record<string, string | number | undefined>> => {
   const city = finder(cities, 'city')
   return {
     name: 'branches', sheet: 'Branches', noun: 'branch', nouns: 'branches',
@@ -114,12 +114,18 @@ export const branchImport = (cities: Named[] | undefined): ImportSpec<Record<str
       { header: 'Contact', example: 'Ravi Patel' },
       { header: 'Phone', example: '+91 98250 12345' },
       { header: 'Email', example: 'ahmedabad@example.com' },
+      { header: 'Latitude', help: 'Decimal degrees, with Longitude. Optional.', example: '23.0225' },
+      { header: 'Longitude', help: 'Decimal degrees, with Latitude. Optional.', example: '72.5714' },
     ],
     label: (r) => r.Branch,
     parse: (r) => {
-      const v = all({ cityCode: city(r.City) })
+      const v = all({ cityCode: city(r.City), latitude: num(r.Latitude ?? '', 'Latitude', { min: -90 }), longitude: num(r.Longitude ?? '', 'Longitude', { min: -180 }) })
       if (typeof v === 'string') return v
-      return { name: r.Branch, cityCode: v.cityCode, timezone: opt(r.Timezone) ?? 'Asia/Kolkata', contactName: opt(r.Contact), contactPhone: opt(r.Phone), contactEmail: opt(r.Email) }
+      const lat = v.latitude as number | undefined, lng = v.longitude as number | undefined
+      if ((lat === undefined) !== (lng === undefined)) return 'Give both Latitude and Longitude, or neither.'
+      if ((lat !== undefined && lat > 90) || (lng !== undefined && lng > 180)) return 'Latitude must be at most 90 and Longitude at most 180.'
+      return { name: r.Branch, cityCode: v.cityCode, timezone: opt(r.Timezone) ?? 'Asia/Kolkata', contactName: opt(r.Contact), contactPhone: opt(r.Phone), contactEmail: opt(r.Email),
+        ...(lat !== undefined ? { latitude: lat, longitude: lng } : {}) }
     },
     send: (b) => post('/branches', b),
   }

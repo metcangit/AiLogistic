@@ -11,7 +11,7 @@ import (
 )
 
 const cityColumns = "id::text, code, name, state, country, is_active, created_by, updated_by, created_at, updated_at"
-const branchColumns = "id::text, code, name, city_code, address_code, timezone, contact_name, contact_phone, contact_email, is_active, created_by, updated_by, created_at, updated_at"
+const branchColumns = "id::text, code, name, city_code, address_code, timezone, contact_name, contact_phone, contact_email, latitude::float8, longitude::float8, is_active, created_by, updated_by, created_at, updated_at"
 
 type locationDB interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -77,11 +77,11 @@ func (q queries) updateCity(ctx context.Context, c City) (City, error) {
 func (q queries) createBranch(ctx context.Context, b Branch) (Branch, error) {
 	return scanBranch(q.db.QueryRow(ctx, `
 		INSERT INTO branches (name, city_code, address_code, timezone, contact_name, contact_phone, contact_email,
-			is_active, created_by, updated_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			is_active, created_by, updated_by, created_at, updated_at, latitude, longitude)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, round($13::numeric, 6), round($14::numeric, 6))
 		RETURNING `+branchColumns,
 		b.Name, b.CityCode, b.AddressCode, b.Timezone, b.ContactName, b.ContactPhone, b.ContactEmail,
-		b.IsActive, b.CreatedBy, b.UpdatedBy, b.Base.CreatedAt, b.Base.UpdatedAt))
+		b.IsActive, b.CreatedBy, b.UpdatedBy, b.Base.CreatedAt, b.Base.UpdatedAt, b.Latitude, b.Longitude))
 }
 
 func (q queries) getBranch(ctx context.Context, code string, lock bool) (Branch, error) {
@@ -105,10 +105,11 @@ func (q queries) listBranches(ctx context.Context) ([]Branch, error) {
 func (q queries) updateBranch(ctx context.Context, b Branch) (Branch, error) {
 	return scanBranch(q.db.QueryRow(ctx, `
 		UPDATE branches SET name = $2, city_code = $3, address_code = $4, timezone = $5, contact_name = $6,
-			contact_phone = $7, contact_email = $8, is_active = $9, updated_by = $10, updated_at = $11
+			contact_phone = $7, contact_email = $8, is_active = $9, updated_by = $10, updated_at = $11,
+			latitude = round($12::numeric, 6), longitude = round($13::numeric, 6)
 		WHERE code = $1 RETURNING `+branchColumns,
 		b.Code, b.Name, b.CityCode, b.AddressCode, b.Timezone, b.ContactName, b.ContactPhone, b.ContactEmail,
-		b.IsActive, b.UpdatedBy, b.Base.UpdatedAt))
+		b.IsActive, b.UpdatedBy, b.Base.UpdatedAt, b.Latitude, b.Longitude))
 }
 
 func scanCity(row pgx.Row) (City, error) {
@@ -124,7 +125,7 @@ func scanCity(row pgx.Row) (City, error) {
 func scanBranch(row pgx.Row) (Branch, error) {
 	var b Branch
 	if err := row.Scan(&b.ID, &b.Code, &b.Name, &b.CityCode, &b.AddressCode, &b.Timezone, &b.ContactName, &b.ContactPhone, &b.ContactEmail,
-		&b.IsActive, &b.CreatedBy, &b.UpdatedBy, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		&b.Latitude, &b.Longitude, &b.IsActive, &b.CreatedBy, &b.UpdatedBy, &b.CreatedAt, &b.UpdatedAt); err != nil {
 		return Branch{}, fmt.Errorf("scan branch: %w", err)
 	}
 	b.normalizeTimes()

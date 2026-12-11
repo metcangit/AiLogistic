@@ -69,6 +69,12 @@ var (
 		{"Kaveri Freight", "Lakshmi Narayanan", "+91 94440 50004", "kaveri", [][2]string{{"TN 09 BK 1180", "Tempo 14 ft"}, {"TN 09 BL 9921", "Truck 20 ft"}}, []string{"Senthil Raj", "Murugan S"}},
 		{"Metro Haul", "Farhan Qureshi", "+91 98200 60005", "metrohaul", [][2]string{{"MH 04 KL 2210", "Reefer 20 ft"}, {"MH 04 KM 3318", "Truck 32 ft MXL"}}, []string{"Vijay Patil", "Imran Shaikh"}},
 	}
+	// Approximate locations of the demo branches (city logistics areas).
+	branchCoordinates = map[string][2]float64{
+		"Delhi Hub": {28.531900, 77.271300}, "Jaipur Depot": {26.912400, 75.787300}, "Mumbai Hub": {19.113600, 72.869700},
+		"Pune Hub": {18.520400, 73.856700}, "Bengaluru Hub": {12.971600, 77.594600}, "Chennai Hub": {13.082700, 80.270700},
+		"Hyderabad Hub": {17.385000, 78.486700}, "Ahmedabad Depot": {23.022500, 72.571400},
+	}
 	customerSeeds = []string{"Aarav Retail", "Meridian Foods", "Orchid Pharma"}
 	// Bid priorities on two demo lanes: carriers with priority 1 are asked first, then 2, and so on.
 	// Lanes without rows (the other demo requests) still go to every carrier with the vehicle type.
@@ -147,6 +153,13 @@ func seed(ctx context.Context) error {
 			if _, err := pool.Exec(sys, `UPDATE branches SET contact_name = $2, contact_phone = $3, updated_by = 'system', updated_at = now()
 				WHERE code = $1 AND contact_name IS NULL AND contact_phone IS NULL`, code, c[0], c[1]); err != nil {
 				return fmt.Errorf("seed branch contact %s: %w", b[0], err)
+			}
+		}
+		if ll, ok := branchCoordinates[b[0]]; ok {
+			// Only where none is set, like the contact.
+			if _, err := pool.Exec(sys, `UPDATE branches SET latitude = $2, longitude = $3
+				WHERE code = $1 AND latitude IS NULL AND longitude IS NULL`, code, ll[0], ll[1]); err != nil {
+				return fmt.Errorf("seed branch location %s: %w", b[0], err)
 			}
 		}
 	}

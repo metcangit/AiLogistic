@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 import { Pencil, Search } from 'lucide-react'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -106,3 +107,41 @@ export function EditCell({ href, name }: { href: string; name: string }) {
 
 /** Heading for the Edit column (no visible label). */
 export const EDIT_HEAD: [string, string] = ['', 'hidden w-px sm:table-cell']
+
+export const LIST_PAGE_SIZE = 20
+
+/** One page of a list held in the browser. Goes back to page 1 when `resetKey` changes (a new search or filter). */
+export function usePaged<T>(rows: T[], resetKey: unknown, size = LIST_PAGE_SIZE) {
+  const [page, setPage] = useState(1)
+  const key = JSON.stringify(resetKey)
+  useEffect(() => setPage(1), [key])
+  const pages = Math.max(1, Math.ceil(rows.length / size))
+  const current = Math.min(page, pages)
+  return { page: current, pages, size, total: rows.length, rows: rows.slice((current - 1) * size, current * size), setPage }
+}
+
+/** "21–40 of 57" with Previous and Next. Hidden when everything fits on one page. */
+export function ListPager({ paged, noun }: { paged: ReturnType<typeof usePaged>; noun?: string }) {
+  const { page, pages, size, total, setPage } = paged
+  if (pages <= 1) return null
+  return (
+    <nav className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm" aria-label="Pages">
+      <span className="text-muted-foreground">
+        {(page - 1) * size + 1}–{Math.min(page * size, total)} of {total}{noun ? ` ${noun}` : ''}
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="text-muted-foreground">Page {page} of {pages}</span>
+        <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+        <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>
+      </span>
+    </nav>
+  )
+}
+
+/** Shows one page of `rows` (render them with the function) and the pager under them. */
+export function Paged<T>({ rows, resetKey, noun, children }: {
+  rows: T[]; resetKey?: unknown; noun?: string; children: (pageRows: T[]) => React.ReactNode
+}) {
+  const paged = usePaged(rows, resetKey ?? null)
+  return <>{children(paged.rows)}<ListPager paged={paged as ReturnType<typeof usePaged>} noun={noun} /></>
+}

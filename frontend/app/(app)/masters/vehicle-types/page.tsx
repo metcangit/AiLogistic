@@ -15,7 +15,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EmptyRow, Table } from '@/components/list-toolbar'
+import { EmptyRow, Paged, Table } from '@/components/list-toolbar'
 import { Note, problem } from '@/components/bookings/parts'
 
 const emptyForm = { name: '', description: '' }
@@ -89,9 +89,10 @@ export default function VehicleTypesPage() {
         </CardContent></Card>
       )}
       {types.isPending ? <LoadingRows /> : types.isError ? <QueryError error={types.error} what="view vehicle types" /> : (
+        <Paged rows={types.data} noun="vehicle types">{(pageRows) => (
         <Table head={['Vehicle type', ['Code', 'hidden sm:table-cell'], 'Status', ...(canEdit ? [['', 'hidden w-px sm:table-cell'] as [string, string]] : [])]}>
           {types.data.length === 0 && <EmptyRow cols={canEdit ? 4 : 3}>No vehicle types yet.</EmptyRow>}
-          {types.data.map((t) => (
+          {pageRows.map((t) => (
             <tr key={t.code} className="hover:bg-muted/40">
               <td className="px-4 py-3">{canEdit ? <button type="button" className="text-left font-medium hover:text-primary hover:underline" onClick={() => startEdit(t.code)}>{t.name}</button> : <span className="font-medium">{t.name}</span>}{t.description && <div className="text-xs text-muted-foreground">{t.description}</div>}</td>
               <td className="hidden px-4 py-3 font-mono text-xs text-muted-foreground sm:table-cell">{t.code}</td>
@@ -108,6 +109,7 @@ export default function VehicleTypesPage() {
             </tr>
           ))}
         </Table>
+        )}</Paged>
       )}
     </>
   )

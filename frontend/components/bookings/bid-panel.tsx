@@ -8,7 +8,11 @@ import { useAccept, useBid, useDecline, useMyFieldExecutives, useMyVehicles, use
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
+import { ApiError } from '@/lib/api'
 import { Facts, Note, problem, SectionLabel, selectClass, SidePanel, StatusPill } from './parts'
+
+/** Select value for typing a vehicle or driver in by hand. */
+const MANUAL = '__manual__'
 
 export function BidPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const { data: b, error } = useBid(code)
@@ -24,7 +28,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const vehicles = useMyVehicles(approved ? r?.vehicleTypeCode : null)
   const drivers = useMyFieldExecutives(approved)
   const [rate, setRate] = useState('')
-  const [f, setF] = useState({ vehicleCode: '', driverCode: '', helperDriverCode: '' })
+  const [f, setF] = useState({ vehicleCode: '', vehicleNumber: '', driverCode: '', driverName: '', driverPhone: '', helperDriverCode: '' })
   const [notice, setNotice] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
 
   if (!b || !r) {
@@ -39,7 +43,15 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   // A pending bid has its own, shorter deadline; after accepting, the request's deadline is the one that matters.
   const respondBy = b.statusCode === 'BB_PENDING' ? (b.expiryDatetime ?? r.expiryDatetime) : r.expiryDatetime
   const done = (text: string) => { setNotice({ tone: 'good', text }); setRate('') }
-  const failed = (e: unknown) => setNotice({ tone: 'error', text: problem(e) })
+  const failed = (e: unknown) => {
+    // Show which fields the server refused, e.g. "enter a phone number such as 98765 43210".
+    const details = e instanceof ApiError && e.details ? Object.values(e.details).filter((v) => typeof v === 'string') : []
+    setNotice({ tone: 'error', text: [problem(e), ...details.map((d) => String(d).replace(/^./, (c) => c.toUpperCase()) + '.')].join(' ') })
+  }
+  const manualVehicle = f.vehicleCode === MANUAL
+  const manualDriver = f.driverCode === MANUAL
+  const vehicleReady = manualVehicle ? f.vehicleNumber.trim().length >= 4 : !!f.vehicleCode
+  const driverReady = manualDriver ? !!f.driverName.trim() && f.driverPhone.replace(/\D/g, '').length >= 7 : !!f.driverCode
 
   return (
     <SidePanel title={offerCode(b.code)} meta={<><StatusPill code={b.statusCode} /><span className="font-mono text-xs text-muted-foreground">{r.code}</span></>} onClose={onClose}>
@@ -115,19 +127,44 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       {approved && (
         <div className="grid gap-3">
           <Note tone="good">Your offer was approved. Add the vehicle and driver to confirm the booking{r.vehicleInfoDueAt ? ` by ${when(r.vehicleInfoDueAt)}` : ''}.</Note>
-          <Field id="bid-vehicle" label="Vehicle" hint={`Active ${r.vehicleTypeName} vehicles of your fleet`}>
-            <select className={selectClass} value={f.vehicleCode} onChange={(e) => setF({ ...f, vehicleCode: e.target.value })}>
-              <option value="">Choose a vehicle</option>
-              {vehicles.data?.map((v) => <option key={v.code} value={v.code}>{v.registrationNumber}</option>)}
-            </select>
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field id="bid-driver" label="Driver">
-              <select className={selectClass} value={f.driverCode} onChange={(e) => setF({ ...f, driverCode: e.target.value, helperDriverCode: e.target.value === f.helperDriverCode ? '' : f.helperDriverCode })}>
-                <option value="">Choose a driver</option>
-                {drivers.data?.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
+          <Choice name="vehicle-source" legend="Vehicle" value={manualVehicle ? 'add' : 'pick'}
+            options={[['pick', 'Select from my fleet'], ['add', 'Add a new vehicle']]}
+            onChange={(v) => setF({ ...f, vehicleCode: v === 'add' ? MANUAL : '' })} />
+          {manualVehicle ? (
+            <Field id="bid-vehicle-number" label="Registration number" hint={`It is added to your fleet as a ${r.vehicleTypeName}.`}>
+              <Input value={f.vehicleNumber} maxLength={20} placeholder="e.g. HR 26 DK 1234" autoCapitalize="characters"
+                onChange={(e) => setF({ ...f, vehicleNumber: e.target.value.toUpperCase() })} />
+            </Field>
+          ) : (
+            <Field id="bid-vehicle" label="Fleet vehicle" hint={`Active ${r.vehicleTypeName} vehicles of your fleet`}>
+              <select className={selectClass} value={f.vehicleCode} onChange={(e) => setF({ ...f, vehicleCode: e.target.value })}>
+                <option value="">Choose a vehicle</option>
+                {vehicles.data?.map((v) => <option key={v.code} value={v.code}>{v.registrationNumber}</option>)}
               </select>
             </Field>
+          )}
+          <Choice name="driver-source" legend="Driver" value={manualDriver ? 'add' : 'pick'}
+            options={[['pick', 'Select from my drivers'], ['add', 'Enter driver details']]}
+            onChange={(v) => setF({ ...f, driverCode: v === 'add' ? MANUAL : '' })} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            {manualDriver ? (
+              <>
+                <Field id="bid-driver-name" label="Driver name">
+                  <Input value={f.driverName} maxLength={100} autoComplete="off" onChange={(e) => setF({ ...f, driverName: e.target.value })} />
+                </Field>
+                <Field id="bid-driver-phone" label="Driver phone">
+                  <Input type="tel" inputMode="tel" value={f.driverPhone} maxLength={20} placeholder="e.g. 98765 43210" autoComplete="off"
+                    onChange={(e) => setF({ ...f, driverPhone: e.target.value })} />
+                </Field>
+              </>
+            ) : (
+              <Field id="bid-driver" label="Fleet driver">
+                <select className={selectClass} value={f.driverCode} onChange={(e) => setF({ ...f, driverCode: e.target.value, helperDriverCode: e.target.value === f.helperDriverCode ? '' : f.helperDriverCode })}>
+                  <option value="">Choose a driver</option>
+                  {drivers.data?.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
+                </select>
+              </Field>
+            )}
             <Field id="bid-helper" label="Helper driver (optional)">
               <select className={selectClass} value={f.helperDriverCode} onChange={(e) => setF({ ...f, helperDriverCode: e.target.value })}>
                 <option value="">None</option>
@@ -135,10 +172,14 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
               </select>
             </Field>
           </div>
-          {vehicles.data?.length === 0 && <Note tone="error">Your fleet has no active {r.vehicleTypeName}. Ask the administrator to add one.</Note>}
+          {vehicles.data?.length === 0 && !manualVehicle && <Note>Your fleet has no active {r.vehicleTypeName}. Choose “Add a new vehicle” to type it in.</Note>}
           <div>
-            <Button disabled={veh.isPending || !f.vehicleCode || !f.driverCode}
-              onClick={() => veh.mutate({ code: b.code, ...f }, { onSuccess: () => done('Booking confirmed.'), onError: failed })}>
+            <Button disabled={veh.isPending || !vehicleReady || !driverReady}
+              onClick={() => veh.mutate({
+                code: b.code, helperDriverCode: f.helperDriverCode,
+                ...(manualVehicle ? { vehicleNumber: f.vehicleNumber } : { vehicleCode: f.vehicleCode }),
+                ...(manualDriver ? { driverName: f.driverName, driverPhone: f.driverPhone } : { driverCode: f.driverCode }),
+              }, { onSuccess: () => done('Booking confirmed.'), onError: failed })}>
               {veh.isPending && <Loader2 className="animate-spin" />}Confirm booking
             </Button>
           </div>
@@ -146,7 +187,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       )}
 
       {b.statusCode === 'BB_CONFIRMED' && (
-        <Note tone="good">Booking confirmed with {b.vehicleNumber ?? b.vehicleCode}, driver {b.driverName ?? b.driverCode}{b.helperDriverName ? `, helper ${b.helperDriverName}` : ''}.</Note>
+        <Note tone="good">Booking confirmed with {b.vehicleNumber ?? b.vehicleCode}, driver {b.driverName ?? b.driverCode}{b.driverPhone ? ` (${b.driverPhone})` : ''}{b.helperDriverName ? `, helper ${b.helperDriverName}` : ''}.</Note>
       )}
       {['BB_REJECTED', 'BB_EXPIRED', 'BB_CANCELLED'].includes(b.statusCode ?? '') && !notice && <Note>This offer is closed. No further action is possible.</Note>}
       {b.statusCode === 'BB_PENDING' && !open && <Note>Offers on this request have closed.</Note>}
@@ -161,5 +202,24 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         </>
       )}
     </SidePanel>
+  )
+}
+
+/** Two side-by-side choices (radio buttons styled as a switch), e.g. pick from the fleet or add a new one. */
+function Choice({ name, legend, value, options, onChange }: {
+  name: string; legend: string; value: string; options: [string, string][]; onChange: (v: string) => void
+}) {
+  return (
+    <fieldset className="grid gap-1.5">
+      <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
+      <div className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1">
+        {options.map(([v, label]) => (
+          <label key={v} className={`flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-center text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${value === v ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+            <input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} className="sr-only" />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }

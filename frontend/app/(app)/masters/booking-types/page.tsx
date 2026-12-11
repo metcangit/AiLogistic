@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Pencil, Plus } from 'lucide-react'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Dialog, Note, selectClass } from '@/components/bookings/parts'
-import { EmptyRow, Table } from '@/components/list-toolbar'
+import { EmptyRow, Paged, Table } from '@/components/list-toolbar'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -211,9 +211,10 @@ export default function BookingTypesPage() {
       </Dialog>
     )}
     {list.isPending ? <LoadingRows /> : list.isError ? <QueryError error={list.error} what="view booking configs" /> : (
+      <Paged rows={list.data} noun="configs">{(pageRows) => (
       <Table head={columns}>
         {list.data.length === 0 && <EmptyRow cols={columns.length}>No booking configs available.</EmptyRow>}
-        {list.data.map((config) => (
+        {pageRows.map((config) => (
           <tr key={config.code} className="hover:bg-muted/40">
             <td className="px-4 py-3">
               <span className="font-medium">{config.name}</span>
@@ -235,6 +236,7 @@ export default function BookingTypesPage() {
           </tr>
         ))}
       </Table>
+      )}</Paged>
     )}
   </>
 }

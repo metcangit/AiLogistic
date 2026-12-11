@@ -149,6 +149,27 @@ func (s *Service) CheckVehicle(ctx context.Context, carrierCode, vehicleCode, ve
 	return nil
 }
 
+// VehicleForBooking returns the code of the carrier's vehicle with this registration, adding the vehicle to the
+// carrier's fleet when no vehicle has it yet. Spaces and letter case are ignored when matching. A registration that
+// belongs to another carrier, another vehicle type or a switched-off vehicle is not eligible.
+func (s *Service) VehicleForBooking(ctx context.Context, carrierCode, registration, vehicleTypeCode string) (string, bool, error) {
+	v, err := s.repo.findVehicleByRegistration(ctx, registration)
+	if err == nil {
+		if deref(v.CarrierCode) != carrierCode || deref(v.VehicleTypeCode) != vehicleTypeCode || v.IsActive == nil || !*v.IsActive {
+			return "", false, ErrVehicleNotEligible
+		}
+		return v.Code, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, err
+	}
+	created, err := s.CreateVehicle(ctx, carrierCode, VehicleInput{RegistrationNumber: registration, VehicleTypeCode: vehicleTypeCode})
+	if err != nil {
+		return "", false, err
+	}
+	return created.Code, true, nil
+}
+
 // CheckDriver: the driver or helper is an active field executive of the carrier.
 func (s *Service) CheckDriver(ctx context.Context, carrierCode, userCode string) error {
 	if !codes.Validate(codes.USR, userCode) {

@@ -42,5 +42,8 @@ type Branch struct {
 	ContactName  *string `json:"contactName"`
 	ContactPhone *string `json:"contactPhone"`
 	ContactEmail *string `json:"contactEmail"`
-	IsActive     *bool   `json:"isActive"`
+	// Latitude and longitude in decimal degrees (6 places, about 10 cm); both set or both empty.
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	IsActive  *bool    `json:"isActive"`
 }

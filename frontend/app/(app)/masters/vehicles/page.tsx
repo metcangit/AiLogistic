@@ -17,7 +17,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { StatusBadge } from '@/components/ui/badge'
 import { LoadingRows, QueryError } from '@/components/query-state'
-import { EmptyRow, ListToolbar, matchesStatus, Table, type StatusFilter } from '@/components/list-toolbar'
+import { EmptyRow, ListToolbar, matchesStatus, Paged, Table, type StatusFilter } from '@/components/list-toolbar'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
 
 const emptyForm = { ...emptyVehicle, carrierCode: '' }
@@ -124,9 +124,10 @@ export default function VehiclesPage() {
       {vehicles.isPending ? <LoadingRows /> : vehicles.isError ? <QueryError error={vehicles.error} what="view vehicles" /> : (
         <>
           <ListToolbar query={query} onQuery={setQuery} status={status} onStatus={setStatus} placeholder="Search registration, type or carrier" />
+          <Paged rows={rows} resetKey={[query, status]} noun="vehicles">{(pageRows) => (
           <Table head={['Vehicle', 'Carrier', ['Size', 'hidden md:table-cell'], ['Capacity', 'hidden sm:table-cell'], 'Status', ...(canEdit ? [['', 'hidden w-px sm:table-cell'] as [string, string]] : [])]}>
             {rows.length === 0 && <EmptyRow cols={canEdit ? 6 : 5}>{vehicles.data.length === 0 ? 'No vehicles yet.' : 'No vehicle matches.'}</EmptyRow>}
-            {rows.map((v) => (
+            {pageRows.map((v) => (
               <tr key={v.code} className="hover:bg-muted/40">
                 <td className="px-4 py-3">{canEdit ? <button type="button" className="whitespace-nowrap text-left font-mono hover:text-primary hover:underline" onClick={() => startEdit(v)}>{v.registrationNumber}</button> : <span className="whitespace-nowrap font-mono">{v.registrationNumber}</span>}<div className="text-xs text-muted-foreground">{typeName(v.vehicleTypeCode)}</div></td>
                 <td className="px-4 py-3">{v.carrierCode ? <Link href={`/carriers/${v.carrierCode}`} className="hover:text-primary hover:underline">{carrierName(v.carrierCode)}</Link> : '—'}</td>
@@ -145,6 +146,7 @@ export default function VehiclesPage() {
               </tr>
             ))}
           </Table>
+          )}</Paged>
         </>
       )}
     </>

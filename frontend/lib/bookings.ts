@@ -57,6 +57,7 @@ export interface Bid {
   vehicleNumber?: string | null
   driverCode: string | null
   driverName?: string | null
+  driverPhone?: string | null
   helperDriverCode: string | null
   helperDriverName?: string | null
   version: number | null

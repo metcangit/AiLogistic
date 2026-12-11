@@ -34,14 +34,16 @@ func (input CityInput) apply(city *City) {
 }
 
 type BranchInput struct {
-	Name         field[string] `json:"name"`
-	CityCode     field[string] `json:"cityCode"`
-	AddressCode  field[string] `json:"addressCode"`
-	Timezone     field[string] `json:"timezone"`
-	ContactName  field[string] `json:"contactName"`
-	ContactPhone field[string] `json:"contactPhone"`
-	ContactEmail field[string] `json:"contactEmail"`
-	IsActive     field[bool]   `json:"isActive"`
+	Name         field[string]  `json:"name"`
+	CityCode     field[string]  `json:"cityCode"`
+	AddressCode  field[string]  `json:"addressCode"`
+	Timezone     field[string]  `json:"timezone"`
+	ContactName  field[string]  `json:"contactName"`
+	ContactPhone field[string]  `json:"contactPhone"`
+	ContactEmail field[string]  `json:"contactEmail"`
+	Latitude     field[float64] `json:"latitude"`
+	Longitude    field[float64] `json:"longitude"`
+	IsActive     field[bool]    `json:"isActive"`
 }
 
 func (input BranchInput) apply(branch *Branch) {
@@ -51,6 +53,8 @@ func (input BranchInput) apply(branch *Branch) {
 	input.ContactName.applyTo(&branch.ContactName)
 	input.ContactPhone.applyTo(&branch.ContactPhone)
 	input.ContactEmail.applyTo(&branch.ContactEmail)
+	input.Latitude.applyTo(&branch.Latitude)
+	input.Longitude.applyTo(&branch.Longitude)
 	input.IsActive.applyTo(&branch.IsActive)
 	if input.Timezone.value != nil {
 		branch.Timezone = *input.Timezone.value

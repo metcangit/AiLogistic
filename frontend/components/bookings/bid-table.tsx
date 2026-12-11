@@ -72,7 +72,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
                     </Button>
                   )}
                   {b.isApproved && b.approvedBy && <span className="text-xs text-muted-foreground">by {b.approvedBy}</span>}
-                  {b.vehicleCode && <div className="text-xs text-muted-foreground">{b.vehicleNumber ?? b.vehicleCode} · {b.driverName ?? b.driverCode}{b.helperDriverName ? ` + ${b.helperDriverName}` : ''}</div>}
+                  {(b.vehicleCode || b.vehicleNumber) && <div className="text-xs text-muted-foreground">{b.vehicleNumber ?? b.vehicleCode} · {b.driverName ?? b.driverCode}{b.driverPhone ? ` (${b.driverPhone})` : ''}{b.helperDriverName ? ` + ${b.helperDriverName}` : ''}</div>}
                   <Button size="sm" variant="ghost" className="mt-1 text-muted-foreground" aria-expanded={logOf === b.code}
                     aria-label={`History of ${offerCode(b.code)}`} onClick={() => setLogOf(logOf === b.code ? null : b.code)}>
                     <History />History

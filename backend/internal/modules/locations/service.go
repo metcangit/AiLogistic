@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -114,6 +115,9 @@ func (s *Service) CreateBranch(ctx context.Context, input BranchInput) (Branch, 
 	branch := Branch{Timezone: defaultTimezone, IsActive: &active}
 	branch.Base = basemodel.NewAudit(basemodel.Actor(ctx))
 	input.apply(&branch)
+	if err := validateCoordinates(branch); err != nil {
+		return Branch{}, err
+	}
 	var result Branch
 	err := s.repo.inTx(ctx, func(ctx context.Context, q locationQueries) error {
 		if err := s.validateBranchAddress(ctx, &branch); err != nil {
@@ -163,6 +167,9 @@ func (s *Service) UpdateBranch(ctx context.Context, code string, input BranchInp
 			return err
 		}
 		input.apply(&branch)
+		if err := validateCoordinates(branch); err != nil {
+			return err
+		}
 		// Allow deactivation of an existing branch whose city is unavailable.
 		deactivating := input.IsActive.value != nil && !*input.IsActive.value
 		if input.AddressCode.set || input.CityCode.set || !deactivating {
@@ -238,6 +245,20 @@ func validateBranchInput(input BranchInput) error {
 		return invalid("contactEmail must be a valid email address")
 	}
 	return validateTimezone(input.Timezone)
+}
+
+// validateCoordinates: latitude and longitude come as a pair, in range.
+func validateCoordinates(b Branch) error {
+	if (b.Latitude == nil) != (b.Longitude == nil) {
+		return invalid("give both latitude and longitude, or neither")
+	}
+	if b.Latitude != nil && (math.IsNaN(*b.Latitude) || *b.Latitude < -90 || *b.Latitude > 90) {
+		return invalid("latitude must be between -90 and 90")
+	}
+	if b.Longitude != nil && (math.IsNaN(*b.Longitude) || *b.Longitude < -180 || *b.Longitude > 180) {
+		return invalid("longitude must be between -180 and 180")
+	}
+	return nil
 }
 
 func validateTimezone(timezone field[string]) error {

@@ -105,3 +105,19 @@ func TestCreateCityDuplicate(t *testing.T) {
 		t.Fatalf("CreateCity error = %v, want conflict", err)
 	}
 }
+
+func TestValidateCoordinates(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	for _, c := range []struct {
+		lat, lng *float64
+		ok       bool
+	}{
+		{nil, nil, true}, {f(28.5319), f(77.2713), true}, {f(-90), f(180), true},
+		{f(28.5), nil, false}, {nil, f(77.2), false}, {f(91), f(0), false}, {f(0), f(-181), false},
+	} {
+		err := validateCoordinates(Branch{Latitude: c.lat, Longitude: c.lng})
+		if (err == nil) != c.ok {
+			t.Errorf("lat %v lng %v: got %v", c.lat, c.lng, err)
+		}
+	}
+}
