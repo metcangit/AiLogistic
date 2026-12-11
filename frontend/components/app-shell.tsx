@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Database, LogOut, Menu, X, Truck, Inbox, CalendarRange, Settings, ExternalLink } from 'lucide-react'
+import { Bot, Database, LogOut, Menu, X, Truck, Inbox, CalendarRange, Settings } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
@@ -42,10 +42,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Staff work from Bookings; the vendor inbox is only for vendor accounts.
   const items = NAV.filter((n) => can(user.role, n.permission) && !('unless' in n && can(user.role, n.unless as string)))
   const section = sectionOf(pathname)
-  const fullHeight = pathname === '/twitter'
+  const fullHeight = pathname === '/ai-agent'
   if (tabsFor('/masters', user.role).length > 0) items.push({ href: '/masters', label: 'Masters', icon: Database, permission: '' })
   if (tabsFor('/settings', user.role).length > 0) items.push({ href: '/settings', label: 'Settings', icon: Settings, permission: '' })
-  items.push({ href: '/twitter', label: 'Twitter', icon: ExternalLink, permission: '' })
+  items.push({ href: '/ai-agent', label: 'AI Agent', icon: Bot, permission: '' })
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-6 bg-sidebar p-4 text-sidebar-foreground">
