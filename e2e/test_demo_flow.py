@@ -84,7 +84,7 @@ with sync_playwright() as p:
     # 6. Northline accepts, lowers rate
     sign_in(v, 'northline@demo.ailogistic.in', '/my-bids')
     v.locator('main button', has_text=code).click(); bp = v.get_by_role('dialog')
-    bp.get_by_label('Your rate (INR)').fill('17500'); bp.get_by_role('button', name='Accept with this rate').click()
+    bp.get_by_label('Your rate (INR)').fill('17500'); bp.get_by_role('button', name='Accept', exact=True).click()
     n = bp.get_by_text(re.compile('Booking accepted')); expect(n).to_be_visible(); step(10, 'Northline accept: ' + n.inner_text())
     bp.get_by_label('New rate (INR)').fill('16900'); bp.get_by_role('button', name='Update rate').click()
     expect(bp.get_by_text('Rate updated.')).to_be_visible(); step(11, 'Rate updated to 16900')

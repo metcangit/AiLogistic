@@ -72,7 +72,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
                 onSuccess: (x) => done(x.autoApproved ? 'Accepted and approved automatically. Add the vehicle and driver below.' : 'Booking accepted. The dispatcher sees your response now.'),
                 onError: failed,
               })}>
-              {accept.isPending && <Loader2 className="animate-spin" />}{rateMode ? 'Accept with this rate' : 'Accept booking'}
+              {accept.isPending && <Loader2 className="animate-spin" />}{rateMode ? 'Accept' : 'Accept booking'}
             </Button>
             {!declining && <Button variant="outline" className="ml-2" onClick={() => setDeclining(true)}>Decline</Button>}
           </div>
