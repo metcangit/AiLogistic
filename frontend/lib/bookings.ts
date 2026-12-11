@@ -89,6 +89,8 @@ export interface BookingRequest {
   allocationRuleCode?: string | null
   /** The allocation rule that picks the carrier. */
   allocationRuleName?: string | null
+  /** Highest rate the allocation rule accepts, when it sets one (decimal string). */
+  maxRate?: string | null
   vehicleTypeCode: string | null
   vehicleTypeName: string | null
   appointmentTime: string | null

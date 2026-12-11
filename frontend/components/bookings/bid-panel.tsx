@@ -40,7 +40,13 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
   const left = max - (b.responseCount ?? 0)
   const open = isBidding(r.statusCode)
   const rateValue = toRate(rate)
-  const rateOk = rateValue != null
+  // The allocation rule may cap the rate; a higher one is refused, so say so before the vendor sends it.
+  const cap = r.maxRate != null ? Number(r.maxRate) : null
+  const overCap = rateValue != null && cap != null && Number(rateValue) > cap
+  const rateOk = rateValue != null && !overCap
+  const capError = overCap ? `Above the highest rate accepted, ${inr(r.maxRate)}` : undefined
+  const capHint = cap != null ? ` · highest accepted ${inr(r.maxRate)}` : ''
+  const baseOverCap = !rateMode && cap != null && r.baseRate != null && Number(r.baseRate) > cap
   // A pending bid has its own, shorter deadline; after accepting, the request's deadline is the one that matters.
   const respondBy = b.statusCode === 'BB_PENDING' ? (b.expiryDatetime ?? r.expiryDatetime) : r.expiryDatetime
   const done = (text: string) => { setNotice({ tone: 'good', text }); setRate('') }
@@ -78,16 +84,17 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       <SectionLabel>Your response</SectionLabel>
       {b.statusCode === 'BB_PENDING' && open && (
         <div className="grid gap-3">
+          {baseOverCap && <Note tone="error">The base rate is above the highest rate this booking accepts, so it cannot be accepted. Decline it, or ask the dispatcher.</Note>}
           <Note>{rateMode
             ? `Enter the rate you can do this trip for. You can change it up to ${max - 1} more time${max - 1 === 1 ? '' : 's'} after accepting.`
             : `Accepting confirms you can supply this vehicle at the base rate of ${inr(r.baseRate)}.`}</Note>
           {rateMode && (
-            <Field id="bid-rate" label="Your rate (INR)" hint={`Base rate ${inr(r.baseRate)}`}>
+            <Field id="bid-rate" label="Your rate (INR)" hint={`Base rate ${inr(r.baseRate)}${capHint}`} error={capError}>
               <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
             </Field>
           )}
           <div>
-            <Button disabled={accept.isPending || (rateMode && !rateOk)}
+            <Button disabled={accept.isPending || (rateMode && !rateOk) || baseOverCap}
               onClick={() => accept.mutate({ code: b.code, rate: rateMode ? rateValue! : undefined, version: b.version }, {
                 onSuccess: (x) => done(x.autoApproved ? 'Accepted and approved automatically. Add the vehicle and driver below.' : 'Booking accepted. The dispatcher sees your response now.'),
                 onError: failed,
@@ -119,7 +126,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       {b.statusCode === 'BB_ACCEPTED' && open && rateMode && (left > 0 ? (
         <div className="grid gap-3">
           <Note>Accepted at {inr(b.rate)}. You can change your rate {left} more time{left === 1 ? '' : 's'} until the dispatcher approves an offer.</Note>
-          <Field id="bid-new-rate" label="New rate (INR)">
+          <Field id="bid-new-rate" label="New rate (INR)" hint={cap != null ? `Highest accepted ${inr(r.maxRate)}` : undefined} error={capError}>
             <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
           </Field>
           <div>

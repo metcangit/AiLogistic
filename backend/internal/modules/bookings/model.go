@@ -111,6 +111,7 @@ type BookingRequest struct {
 	BidBroadcastMode       *string         `json:"bidBroadcastMode"`
 	AllocationRuleCode     *string         `json:"allocationRuleCode"`
 	AllocationRuleName     *string         `json:"allocationRuleName,omitempty"` // the rule that picks the carrier
+	MaxRate                *money.Rate     `json:"maxRate,omitempty"`            // highest rate the rule accepts (its ceiling), rounded down to the paisa
 	Code                   string          `json:"code"`
 	BookingTypeCode        *string         `json:"bookingTypeCode"`
 	BookingTypeName        *string         `json:"bookingTypeName"`

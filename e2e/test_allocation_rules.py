@@ -59,6 +59,19 @@ with sync_playwright() as p:
     c1, panel = new_request('Delhi Hub', 'Jaipur Depot', 'Tempo 14 ft')
     ok('lane request uses the lane rule', 'Delhi to Jaipur lowest rate' in panel
        and sql(f"select approval_mode from booking_requests where code='{c1}'") == 'AUTO_LOWEST_RATE')
+    # The vendor sees the rule's highest rate (base 15000 × 120% = 18000) and cannot send more
+    v = page('sagar@demo.ailogistic.in')
+    v.goto(B + '/my-bids'); v.wait_for_load_state('networkidle')
+    v.locator('main button', has_text=c1).first.click(); vp = v.get_by_role('dialog')
+    expect(vp.get_by_label('Your rate (INR)')).to_be_visible()
+    hint = vp.locator('#bid-rate').locator('xpath=..').inner_text()
+    ok('vendor sees the highest rate', 'highest accepted ₹18,000' in hint, hint.replace('\n', ' | '))
+    vp.get_by_label('Your rate (INR)').fill('18500')
+    ok('a rate above it is flagged and cannot be sent', vp.get_by_text('Above the highest rate accepted, ₹18,000').count() == 1
+       and vp.get_by_role('button', name='Accept', exact=True).is_disabled())
+    vp.get_by_label('Your rate (INR)').fill('17900')
+    ok('a rate under it can be sent', vp.get_by_role('button', name='Accept', exact=True).is_enabled())
+    v.screenshot(path=SHOTS + '/rate-cap.png'); v.close()
     c2, panel = new_request('Mumbai Hub', 'Pune Hub', 'Truck 20 ft')
     ok('other lanes use the default rule', 'Manual approval' in panel, c2)
     d.goto(B + '/settings/bid-allocation'); d.wait_for_load_state('networkidle')
