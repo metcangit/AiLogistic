@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { offerCode } from '@/lib/wording'
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
@@ -202,10 +203,12 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
       {rateMode && (resp.data?.length ?? 0) > 0 && (
         <>
           <SectionLabel>Your rate history</SectionLabel>
+          <Paged rows={resp.data!} size={10} hideSingle noun="rates">{(pageResp) => (
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground"><tr className="border-b"><th className="py-1.5 text-left font-medium">#</th><th className="py-1.5 text-left font-medium">Rate</th><th className="py-1.5 text-left font-medium">Rank then</th><th className="py-1.5 text-left font-medium">When</th></tr></thead>
-            <tbody>{resp.data!.map((x) => <tr key={x.sequence} className="border-b"><td className="py-2">{x.sequence}</td><td className="py-2 font-mono">{inr(x.rate)}</td><td className="py-2">{x.rank ?? '-'}</td><td className="py-2 text-muted-foreground">{when(x.createdAt)}</td></tr>)}</tbody>
+            <tbody>{pageResp.map((x) => <tr key={x.sequence} className="border-b"><td className="py-2">{x.sequence}</td><td className="py-2 font-mono">{inr(x.rate)}</td><td className="py-2">{x.rank ?? '-'}</td><td className="py-2 text-muted-foreground">{when(x.createdAt)}</td></tr>)}</tbody>
           </table>
+          )}</Paged>
         </>
       )}
     </SidePanel>

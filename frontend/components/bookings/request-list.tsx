@@ -98,13 +98,14 @@ export function BidList({ bids, onOpen }: { bids: Bid[]; onOpen: (code: string) 
 
 export const PAGE_SIZE = 20
 
+/** Always shown, so the count is visible even when everything fits on one page. */
 export function Pager({ page, total, onPage }: { page: number; total: number; onPage: (p: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  if (pages <= 1) return null
   return (
-    <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">
-      <span className="text-muted-foreground">{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}</span>
-      <span className="flex gap-2">
+    <nav className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm" aria-label="Pages">
+      <span className="text-muted-foreground">{total === 0 ? '0' : `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, total)} of ${total}`}</span>
+      <span className="flex items-center gap-2">
+        <span className="text-muted-foreground">Page {page} of {pages}</span>
         <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
         <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
       </span>

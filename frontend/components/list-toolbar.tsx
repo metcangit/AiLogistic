@@ -120,14 +120,15 @@ export function usePaged<T>(rows: T[], resetKey: unknown, size = LIST_PAGE_SIZE)
   return { page: current, pages, size, total: rows.length, rows: rows.slice((current - 1) * size, current * size), setPage }
 }
 
-/** "21–40 of 57" with Previous and Next. Hidden when everything fits on one page. */
-export function ListPager({ paged, noun }: { paged: ReturnType<typeof usePaged>; noun?: string }) {
+/** "21–40 of 57" with Previous and Next. Full-page tables always show it, so the count is visible even on one page;
+ * short lists inside panels and cards pass `hideSingle` and show it only when there is more than one page. */
+export function ListPager({ paged, noun, hideSingle }: { paged: ReturnType<typeof usePaged>; noun?: string; hideSingle?: boolean }) {
   const { page, pages, size, total, setPage } = paged
-  if (pages <= 1) return null
+  if (hideSingle && pages <= 1) return null
   return (
     <nav className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm" aria-label="Pages">
       <span className="text-muted-foreground">
-        {(page - 1) * size + 1}–{Math.min(page * size, total)} of {total}{noun ? ` ${noun}` : ''}
+        {total === 0 ? `0${noun ? ` ${noun}` : ''}` : `${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}${noun ? ` ${noun}` : ''}`}
       </span>
       <span className="flex items-center gap-2">
         <span className="text-muted-foreground">Page {page} of {pages}</span>
@@ -139,9 +140,9 @@ export function ListPager({ paged, noun }: { paged: ReturnType<typeof usePaged>;
 }
 
 /** Shows one page of `rows` (render them with the function) and the pager under them. */
-export function Paged<T>({ rows, resetKey, noun, children }: {
-  rows: T[]; resetKey?: unknown; noun?: string; children: (pageRows: T[]) => React.ReactNode
+export function Paged<T>({ rows, resetKey, noun, size, hideSingle, children }: {
+  rows: T[]; resetKey?: unknown; noun?: string; size?: number; hideSingle?: boolean; children: (pageRows: T[]) => React.ReactNode
 }) {
-  const paged = usePaged(rows, resetKey ?? null)
-  return <>{children(paged.rows)}<ListPager paged={paged as ReturnType<typeof usePaged>} noun={noun} /></>
+  const paged = usePaged(rows, resetKey ?? null, size)
+  return <>{children(paged.rows)}<ListPager paged={paged as ReturnType<typeof usePaged>} noun={noun} hideSingle={hideSingle} /></>
 }

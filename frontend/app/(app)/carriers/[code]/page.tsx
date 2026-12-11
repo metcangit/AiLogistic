@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useEditParam } from '@/lib/use-edit-param'
@@ -106,9 +107,10 @@ export default function CarrierPage() {
       <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Vehicles</h2>
+          <Paged rows={c.vehicles} size={10} hideSingle noun="vehicles">{(pageVehicles) => (
           <ul className="grid gap-2 text-sm">
             {c.vehicles.length === 0 && <li className="text-muted-foreground">No vehicles. Without one, this carrier gets no offers.</li>}
-            {c.vehicles.map((v) => editVeh?.code === v.code ? (
+            {pageVehicles.map((v) => editVeh?.code === v.code ? (
               <li key={v.code} className="grid gap-2 rounded-md border p-2">
                 <VehicleFields value={editVeh.form} onChange={(form) => setEditVeh({ code: v.code, form })} types={choosableTypes(types.data, [v.vehicleTypeCode])} />
                 <div className="flex flex-wrap gap-2">
@@ -135,6 +137,7 @@ export default function CarrierPage() {
               </li>
             ))}
           </ul>
+          )}</Paged>
           {canAddVehicle && (
             <div className="grid gap-2 border-t pt-3">
               <VehicleFields value={veh} onChange={setVeh} types={choosableTypes(types.data)} />
@@ -146,10 +149,12 @@ export default function CarrierPage() {
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Field executives</h2>
           <p className="text-xs text-muted-foreground">Drivers of this carrier. They are users with the type Field executive.</p>
+          <Paged rows={c.fieldExecutives} size={10} hideSingle noun="field executives">{(pageDrivers) => (
           <ul className="grid gap-2 text-sm">
             {c.fieldExecutives.length === 0 && <li className="text-muted-foreground">No field executives yet.</li>}
-            {c.fieldExecutives.map((d) => <li key={d.code} className="flex items-center justify-between gap-2"><Link href={`/users/${d.code}`} className="hover:text-primary hover:underline">{d.name}{d.phone && <span className="block text-xs text-muted-foreground">{d.phone}</span>}</Link><StatusBadge active={d.isActive} /></li>)}
+            {pageDrivers.map((d) => <li key={d.code} className="flex items-center justify-between gap-2"><Link href={`/users/${d.code}`} className="hover:text-primary hover:underline">{d.name}{d.phone && <span className="block text-xs text-muted-foreground">{d.phone}</span>}</Link><StatusBadge active={d.isActive} /></li>)}
           </ul>
+          )}</Paged>
           {can(user?.role, 'users:create') && (
             <Button asChild variant="outline"><Link href={`/users/new?role=driver&carrier=${c.code}`}>Add field executive</Link></Button>
           )}
@@ -157,14 +162,16 @@ export default function CarrierPage() {
         <Card><CardContent className="grid gap-3">
           <h2 className="text-sm font-semibold">Vendor accounts</h2>
           <p className="text-xs text-muted-foreground">People who sign in to answer this carrier’s offers. Create them on the Users page with the Vendor role and this carrier.</p>
+          <Paged rows={c.users} size={10} hideSingle noun="accounts">{(pageUsers) => (
           <ul className="grid gap-2 text-sm">
             {c.users.length === 0 && <li className="text-muted-foreground">No vendor account linked yet.</li>}
-            {c.users.map((u) => (
+            {pageUsers.map((u) => (
               <li key={u.code} className="flex items-center justify-between gap-2">
                 <span>{u.fullName}<span className="block text-xs text-muted-foreground">@{u.username}</span></span>
               </li>
             ))}
           </ul>
+          )}</Paged>
           {manage && (
             <div className="grid gap-2 border-t pt-3">
               <select className={selectClass} aria-label="Vendor account to link" value={vendor} onChange={(e) => setVendor(e.target.value)}>

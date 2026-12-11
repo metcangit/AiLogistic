@@ -26,7 +26,8 @@ with sync_playwright() as p:
     pg.get_by_role('searchbox').fill('Paging City')
     ok('cities: a new search goes back to page 1', '1–20 of 30' in pager.inner_text(), pager.inner_text().replace('\n', ' '))
     pg.get_by_role('searchbox').fill('Paging City 3')
-    ok('cities: pager hides when one page is enough', pager.count() == 0 and pg.locator('main tbody tr').count() == 1)
+    ok('cities: one page still shows the count, Next off', '1–1 of 1 cities' in pager.inner_text() and pager.get_by_role('button', name='Next').is_disabled()
+       and pg.locator('main tbody tr').count() == 1, pager.inner_text().replace('\n', ' '))
 
     pg.goto(B + '/masters/vehicle-types'); pg.wait_for_load_state('networkidle')
     pager = pg.get_by_role('navigation', name='Pages')
@@ -35,10 +36,13 @@ with sync_playwright() as p:
     ok('vehicle types: last page has the rest', pg.locator('main tbody tr').count() == vtypes - 20 and pager.get_by_role('button', name='Next').is_disabled())
     pg.screenshot(path=SHOTS + '/pagination.png', full_page=True)
 
-    # Lists with few rows show no pager
-    for path in ['/branches', '/carriers', '/masters/vehicles', '/masters/booking-types', '/bid-priorities', '/vehicle-capacity']:
+    # Every full-page table shows its pager, even when everything fits on one page
+    for path in ['/branches', '/carriers', '/masters/vehicles', '/masters/booking-types', '/bid-priorities', '/vehicle-capacity',
+                 '/masters/expiry-reasons', '/users', '/bookings']:
         pg.goto(B + path); pg.wait_for_load_state('networkidle')
-        ok(f'{path}: no pager for a short list', pg.get_by_role('navigation', name='Pages').count() == 0)
+        pager = pg.get_by_role('navigation', name='Pages')
+        ok(f'{path}: pager shown, one page', pager.count() == 1 and 'Page 1 of 1' in pager.inner_text()
+           and pager.get_by_role('button', name='Next').is_disabled(), pager.inner_text().replace('\n', ' ') if pager.count() else 'no pager')
     ok('no browser errors', not errs, errs[:3]); br.close()
 print(f'{sum(res)}/{len(res)} passed')
 finish(all(res))

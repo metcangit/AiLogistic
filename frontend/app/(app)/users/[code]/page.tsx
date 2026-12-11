@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useEditParam } from '@/lib/use-edit-param'
@@ -148,8 +149,9 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
         ) : assigned.data.length === 0 ? (
           <p className="text-sm text-muted-foreground">No branches assigned.</p>
         ) : (
+          <Paged rows={assigned.data} size={10} hideSingle noun="branches">{(pageBranches) => (
           <ul className="divide-y">
-            {assigned.data.map((b) => (
+            {pageBranches.map((b) => (
               <li key={b.branchCode} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <span className="grid">
                   <Link href={`/branches/${b.branchCode}`} className="text-sm font-medium hover:text-primary hover:underline">
@@ -173,6 +175,7 @@ function BranchesCard({ user, canEdit }: { user: ManagedUser; canEdit: boolean }
               </li>
             ))}
           </ul>
+          )}</Paged>
         )}
         {canEdit && user.isActive && (
           <form

@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
@@ -72,8 +73,9 @@ export default function AccountPage() {
                 </p>
               </div>
               {me.data.branches.length > 0 && (
+                <Paged rows={me.data.branches} size={10} hideSingle noun="branches">{(pageBranches) => (
                 <ul className="divide-y">
-                  {me.data.branches.map((b) => (
+                  {pageBranches.map((b) => (
                     <li key={b.code} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                       <span className="grid">
                         <span className="text-sm font-medium">{b.name || b.code}</span>
@@ -92,6 +94,7 @@ export default function AccountPage() {
                     </li>
                   ))}
                 </ul>
+                )}</Paged>
               )}
             </CardContent>
           </Card>

@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useEditParam } from '@/lib/use-edit-param'
@@ -98,8 +99,9 @@ export default function CityPage() {
               ) : inCity.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No branches in this city yet.</p>
               ) : (
+                <Paged rows={inCity} size={10} hideSingle noun="branches">{(pageBranches) => (
                 <ul className="divide-y">
-                  {inCity.map((b) => (
+                  {pageBranches.map((b) => (
                     <li key={b.code} className="flex items-center justify-between py-2.5">
                       <Link href={`/branches/${b.code}`} className="text-sm font-medium hover:text-primary hover:underline">
                         {b.name || b.code}
@@ -108,6 +110,7 @@ export default function CityPage() {
                     </li>
                   ))}
                 </ul>
+                )}</Paged>
               )}
             </CardContent>
           </Card>

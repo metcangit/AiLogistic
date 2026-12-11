@@ -58,17 +58,16 @@ function UserList() {
           ))
         )}
       </Table>
-      {pages > 1 && (
-        <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">
-          <span className="text-muted-foreground">
-            {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
-          </span>
-          <span className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => go(page - 1)}>Previous</Button>
-            <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => go(page + 1)}>Next</Button>
-          </span>
-        </nav>
-      )}
+      <nav className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm" aria-label="Pages">
+        <span className="text-muted-foreground">
+          {total === 0 ? '0 users' : `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, total)} of ${total} users`}
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="text-muted-foreground">Page {page} of {pages}</span>
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => go(page - 1)}>Previous</Button>
+          <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => go(page + 1)}>Next</Button>
+        </span>
+      </nav>
     </>
   )
 }

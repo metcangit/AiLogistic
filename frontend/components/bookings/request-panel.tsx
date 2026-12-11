@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { offerWords } from '@/lib/wording'
 import { useState } from 'react'
 import { Copy, Loader2, Pencil, RadioTower } from 'lucide-react'
@@ -120,8 +121,9 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
       )}
 
       <SectionLabel>History</SectionLabel>
+      <Paged rows={r.history ?? []} size={10} hideSingle noun="steps">{(pageHistory) => (
       <ol className="grid gap-3">
-        {r.history?.map((h, i) => (
+        {pageHistory.map((h, i) => (
           <li key={i} className="relative pl-5">
             <span className="absolute left-0 top-1.5 size-2.5 rounded-full bg-primary" aria-hidden />
             <div className="text-sm">
@@ -133,6 +135,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
           </li>
         ))}
       </ol>
+      )}</Paged>
     </SidePanel>
   )
 }

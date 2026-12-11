@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { useState, type FormEvent } from 'react'
 import { Pencil, Plus } from 'lucide-react'
 import { Dialog, Note, problem, selectClass } from '@/components/bookings/parts'
@@ -86,10 +87,10 @@ export function AllocationRulesCard() {
         {notice && <Note tone="good">{notice}</Note>}
         {deactivate.isError && <Note tone="error">{problem(deactivate.error)}</Note>}
         {rules.isPending ? <LoadingRows /> : rules.isError ? <QueryError error={rules.error} what="load allocation rules" /> : (
+          <Paged rows={[...rules.data].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || Number(b.isActive !== false) - Number(a.isActive !== false))} size={10} hideSingle noun="rules">{(pageRows) => (
           <ul className="divide-y rounded-md border">
             {rules.data.length === 0 && <li className="p-3 text-sm text-muted-foreground">No allocation rules yet.</li>}
-            {[...rules.data].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || Number(b.isActive !== false) - Number(a.isActive !== false))
-              .map((r) => (
+            {pageRows.map((r) => (
                 <li key={r.code} className="flex flex-wrap items-start justify-between gap-3 p-3 text-sm">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -110,6 +111,7 @@ export function AllocationRulesCard() {
                 </li>
               ))}
           </ul>
+          )}</Paged>
         )}
         <Button type="button" variant="outline" className="w-fit" disabled={busy} onClick={() => open({ ...blank })}><Plus /> Add rule</Button>
       </CardContent>

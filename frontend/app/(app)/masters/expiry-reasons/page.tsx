@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Pencil } from 'lucide-react'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Dialog, Note } from '@/components/bookings/parts'
-import { EmptyRow, Table } from '@/components/list-toolbar'
+import { EmptyRow, Table, Paged } from '@/components/list-toolbar'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -68,9 +68,10 @@ export default function ExpiryReasonsPage() {
       </Dialog>
     )}
     {list.isPending ? <LoadingRows /> : list.isError ? <QueryError error={list.error} what="view expiry reasons" /> : (
+      <Paged rows={list.data} noun="reasons">{(pageRows) => (
       <Table head={columns}>
         {list.data.length === 0 && <EmptyRow cols={columns.length}>No expiry reasons set up.</EmptyRow>}
-        {list.data.map((x) => (
+        {pageRows.map((x) => (
           <tr key={x.code} className="hover:bg-muted/40">
             <td className="px-4 py-3">
               <span className="font-medium">{x.name}</span>
@@ -87,6 +88,7 @@ export default function ExpiryReasonsPage() {
           </tr>
         ))}
       </Table>
+      )}</Paged>
     )}
   </>
 }

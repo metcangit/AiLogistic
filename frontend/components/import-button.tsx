@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Upload } from 'lucide-react'
@@ -159,10 +160,12 @@ function ImportPanel<B>({ spec, onClose }: { spec: ImportSpec<B>; onClose: () =>
 
 function Problems({ items }: { items: { line: number; label: string; error?: string }[] }) {
   return (
-    <ul className="grid max-h-72 gap-1 overflow-y-auto rounded-md border p-2 text-xs">
-      {items.map((r) => (
+    <Paged rows={items} hideSingle noun="rows">{(pageItems) => (
+    <ul className="grid gap-1 rounded-md border p-2 text-xs">
+      {pageItems.map((r) => (
         <li key={r.line}><span className="font-medium">Row {r.line}</span> · {r.label}: <span className="text-destructive">{r.error}</span></li>
       ))}
     </ul>
+    )}</Paged>
   )
 }

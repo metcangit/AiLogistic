@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { AllocationCriteriaCard } from '@/components/allocation-criteria'
@@ -70,8 +71,9 @@ function PrioritySection({ manage }: { manage: boolean }) {
         <CardContent className="grid gap-4">
           {priorities.isPending ? <LoadingRows /> : priorities.isError ? <QueryError error={priorities.error} what="load carrier tiers" />
             : lanes.size === 0 ? <p className="text-sm text-muted-foreground">No active carrier priorities.</p> : (
-              <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
-                {[...lanes].map(([key, lane]) => (
+              <Paged rows={[...lanes]} size={10} hideSingle noun="lanes">{(pageRows) => (
+              <ul className="divide-y rounded-md border">
+                {pageRows.map(([key, lane]) => (
                   <li key={key} className="grid gap-2 p-3 text-sm">
                     <p className="font-medium">{lane.label}</p>
                     <ol className="grid gap-1 text-muted-foreground">
@@ -82,6 +84,7 @@ function PrioritySection({ manage }: { manage: boolean }) {
                   </li>
                 ))}
               </ul>
+              )}</Paged>
           )}
           <Button asChild variant="outline" className="w-fit"><Link href="/bid-priorities">Manage carrier priorities</Link></Button>
         </CardContent>

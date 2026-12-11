@@ -1,5 +1,6 @@
 'use client'
 
+import { Paged } from '@/components/list-toolbar'
 import { offerCode, offerWords } from '@/lib/wording'
 import { Fragment, useState } from 'react'
 import { History } from 'lucide-react'
@@ -27,6 +28,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
   return (
     <>
       {canApprove && <Note>Approve one accepted offer. All other open offers are rejected automatically.</Note>}
+      <Paged rows={bids} size={10} hideSingle noun="offers">{(pageBids) => (
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-xs text-muted-foreground">
@@ -40,7 +42,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
             </tr>
           </thead>
           <tbody>
-            {bids.map((b) => (
+            {pageBids.map((b) => (
               <Fragment key={b.code}>
               <tr className={cn('border-b last:border-0', b.isApproved && 'bg-success/8')}>
                 <td className="py-2.5 pr-2">
@@ -92,6 +94,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
           </tbody>
         </table>
       </div>
+      )}</Paged>
       {canApprove && !bids.some((b) => b.statusCode === 'BB_ACCEPTED') && <Note>No accepted offers yet.</Note>}
     </>
   )
@@ -101,8 +104,9 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
 function BidLog({ items }: { items: HistoryItem[] }) {
   if (items.length === 0) return <p className="text-xs text-muted-foreground">No history recorded for this offer.</p>
   return (
+    <Paged rows={items} size={10} hideSingle noun="steps">{(pageItems) => (
     <ol className="grid gap-2">
-      {items.map((h, i) => (
+      {pageItems.map((h, i) => (
         <li key={i} className="relative pl-4">
           <span className="absolute left-0 top-1.5 size-2 rounded-full bg-primary" aria-hidden />
           <div className="text-sm">{offerWords(h.text)}</div>
@@ -111,5 +115,6 @@ function BidLog({ items }: { items: HistoryItem[] }) {
         </li>
       ))}
     </ol>
+    )}</Paged>
   )
 }
