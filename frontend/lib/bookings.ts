@@ -86,6 +86,9 @@ export interface BookingRequest {
   /** Why the request closed without a booking (bid expiry reasons master). */
   expiryReasonCode?: string | null
   expiryReasonName?: string | null
+  allocationRuleCode?: string | null
+  /** The allocation rule that picks the carrier. */
+  allocationRuleName?: string | null
   vehicleTypeCode: string | null
   vehicleTypeName: string | null
   appointmentTime: string | null

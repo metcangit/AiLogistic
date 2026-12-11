@@ -8064,6 +8064,11 @@
           "expiryReasonName": {
             "type": "string",
             "nullable": true
+          },
+          "allocationRuleName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Name of the allocation rule the request uses."
           }
         },
         "required": [

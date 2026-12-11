@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { AllocationCriteriaCard } from '@/components/allocation-criteria'
+import { AllocationRulesCard } from '@/components/allocation-rules'
 import { NoAccess, PageHeader } from '@/components/app-shell'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
 import { LoadingRows, QueryError } from '@/components/query-state'
@@ -21,15 +22,16 @@ import { can } from '@/lib/permissions'
 export default function BidAllocationPage() {
   const { user } = useAuth()
   const manage = can(user?.role, 'bid_priorities:manage')
-  if (!can(user?.role, 'bid_priorities:read')) return <><PageHeader title="Bid allocation" /><NoAccess what="view bid allocation" /></>
+  if (!can(user?.role, 'bid_priorities:read')) return <><PageHeader title="Offer allocation" /><NoAccess what="view offer allocation" /></>
 
   return <>
-    <PageHeader title="Bid allocation" />
+    <PageHeader title="Offer allocation" />
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <PrioritySection manage={manage} />
       <div className="grid gap-4">
         <BroadcastSection manage={manage} />
         <CapacitySection />
+        {can(user?.role, 'bid_allocation_rules:manage') && <AllocationRulesCard />}
       </div>
     </div>
   </>
@@ -105,7 +107,7 @@ function BroadcastSection({ manage }: { manage: boolean }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Bid broadcast</CardTitle>
+        <CardTitle>Offer broadcast</CardTitle>
         <CardDescription>Set how new bookings send offers to eligible carriers.</CardDescription>
       </CardHeader>
       <CardContent>

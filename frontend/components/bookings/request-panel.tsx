@@ -74,6 +74,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
         ['Response mode', direct ? 'Direct allocation' : r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${r.maxBidResponses} rate updates` : ''}` : '-'],
         ['Customer', r.customerName],
+        ...(!direct && r.allocationRuleName ? [['Allocation rule', r.allocationRuleName] as [string, string]] : []),
         ...(r.expiryReasonName ? [['Closed because', r.expiryReasonName] as [string, string]] : []),
         ...(!direct ? [[bidding ? 'Offers close' : 'Offers closed', `${when(r.expiryDatetime)}${bidding ? ` · ${timeLeft(r.expiryDatetime)}` : ''}`] as [string, string]] : []),
         ...(bidding && r.currentPriority != null ? [['Asking priority', String(r.currentPriority)] as [string, string]] : []),

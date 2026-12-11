@@ -168,7 +168,7 @@ var requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destina
 	r.customer_code, COALESCE(cu.full_name, r.customer_name), r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate,
 	r.bid_mode, r.max_bid_responses, r.approval_mode, r.expiry_in_min, r.expiry_datetime, r.current_priority, r.vehicle_info_due_at, status_name(r.status_code), r.version,
 	r.created_by, r.created_at, r.additional_data, r.booking_type_code, r.booking_type_name, r.bid_expiry_in_min,
-	r.vehicle_details_required, r.vehicle_details_due_hours, r.special_instructions, r.allocation_rule_code, r.bid_broadcast_mode, r.support_bidding, r.expiry_reason_code,
+	r.vehicle_details_required, r.vehicle_details_due_hours, r.special_instructions, r.allocation_rule_code, (SELECT name FROM bid_allocation_rules ar WHERE ar.code = r.allocation_rule_code), r.bid_broadcast_mode, r.support_bidding, r.expiry_reason_code,
 	(SELECT name FROM bid_expiry_reasons er WHERE er.code = r.expiry_reason_code),
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code)::int,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)::int,
@@ -186,7 +186,7 @@ func scanRequestView(row pgx.Row) (BookingRequest, error) {
 		&v.CustomerCode, &v.CustomerName, &v.VehicleTypeCode, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
 		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.ExpiryInMin, &v.ExpiryDatetime, &v.CurrentPriority, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
 		&v.CreatedBy, &v.CreatedAt, &v.AdditionalData, &v.BookingTypeCode, &v.BookingTypeName, &v.BidExpiryInMin,
-		&v.VehicleDetailsRequired, &v.VehicleDetailsDueHours, &v.SpecialInstructions, &v.AllocationRuleCode, &v.BidBroadcastMode, &v.SupportBidding, &v.ExpiryReasonCode, &v.ExpiryReasonName, &bidCount, &acceptedCount, &v.BestRate)
+		&v.VehicleDetailsRequired, &v.VehicleDetailsDueHours, &v.SpecialInstructions, &v.AllocationRuleCode, &v.AllocationRuleName, &v.BidBroadcastMode, &v.SupportBidding, &v.ExpiryReasonCode, &v.ExpiryReasonName, &bidCount, &acceptedCount, &v.BestRate)
 	if err != nil {
 		return BookingRequest{}, fmt.Errorf("scan booking request view: %w", err)
 	}

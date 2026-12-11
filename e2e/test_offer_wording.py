@@ -16,7 +16,7 @@ with sync_playwright() as p:
         pg=br.new_page(viewport={'width':1440,'height':900})
         pg.goto(B+'/login'); scan(pg,'login'); pg.get_by_label('Email').fill(who); pg.get_by_label('Password').fill('demo-password-1'); pg.get_by_role('button',name='Sign in').click(); pg.wait_for_timeout(1500); return pg
     a=login('admin@demo.ailogistic.in')
-    for path in ['/bookings','/bookings?tab=CLOSED','/vehicle-capacity','/masters/vehicles','/masters/vehicle-types','/carriers','/carriers/CAR-000001','/bid-priorities','/masters/booking-types','/settings/booking-operations','/users','/users/USR-000002','/branches','/cities','/account']:
+    for path in ['/bookings','/bookings?tab=CLOSED','/vehicle-capacity','/masters/vehicles','/masters/vehicle-types','/carriers','/carriers/CAR-000001','/bid-priorities','/masters/booking-types','/settings/booking-operations','/settings/bid-allocation','/users','/users/USR-000002','/branches','/cities','/account']:
         a.goto(B+path); a.wait_for_load_state('networkidle'); a.wait_for_timeout(400); scan(a,path)
         if a.get_by_role('button',name='Import',exact=True).count():
             a.get_by_role('button',name='Import',exact=True).click(); a.wait_for_timeout(300); scan(a,path+' import'); a.get_by_label('Close panel').click()

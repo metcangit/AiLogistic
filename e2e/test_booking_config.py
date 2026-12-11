@@ -36,8 +36,9 @@ with sync_playwright() as p:
     dlg = d.get_by_role('dialog')
     dlg.get_by_label('Booking type').select_option(label='Competitive rates')
     rq, of = dlg.get_by_label('Request open for (minutes)'), dlg.get_by_label('Each offer open for (minutes)')
-    got = (dlg.get_by_label('Approval').input_value(), rq.input_value(), of.input_value(), rq.get_attribute('placeholder'), of.get_attribute('placeholder'))
-    ok('times start empty, showing the defaults', got == ('MANUAL', '', '', '60', '15'), got)
+    got = (rq.input_value(), of.input_value(), rq.get_attribute('placeholder'), of.get_attribute('placeholder'))
+    ok('times start empty, showing the defaults', got == ('', '', '60', '15'), got)
+    ok('no approval choice (the allocation rule decides)', dlg.get_by_label('Approval').count() == 0)
     ok('form explains the config', 'up to 2 can accept' in dlg.inner_text())
     for label, value in [('Origin branch', 'Delhi Hub'), ('Destination branch', 'Jaipur Depot'), ('Vehicle type', 'Tempo 14 ft'), ]:
         dlg.get_by_label(label).select_option(label=value)

@@ -110,6 +110,7 @@ type BookingRequest struct {
 	SupportBidding         *bool           `json:"supportBidding"`
 	BidBroadcastMode       *string         `json:"bidBroadcastMode"`
 	AllocationRuleCode     *string         `json:"allocationRuleCode"`
+	AllocationRuleName     *string         `json:"allocationRuleName,omitempty"` // the rule that picks the carrier
 	Code                   string          `json:"code"`
 	BookingTypeCode        *string         `json:"bookingTypeCode"`
 	BookingTypeName        *string         `json:"bookingTypeName"`

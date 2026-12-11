@@ -54,7 +54,7 @@ export default function BookingTypesPage() {
   const selectedValue = draft && selectedField ? valueFor(draft, selectedField) : undefined
   const settingPending = saveField.isPending || deleteField.isPending
   const system = useBidConfig().data
-  const columns = ['Name', 'Bidding', 'New requests', 'Status', ...(canManage ? ['Actions'] : [])]
+  const columns = ['Name', 'Offers', 'New requests', 'Status', ...(canManage ? ['Actions'] : [])]
 
   const openSettingDialog = (dialog: SettingDialog) => {
     saveField.reset()
@@ -136,8 +136,8 @@ export default function BookingTypesPage() {
           <Field id="name" label="Name" error={typeof nameError === 'string' ? nameError : undefined}>
             <Input ref={nameInput} value={draft.name} maxLength={100} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           </Field>
-          <SwitchField id="booking-type-support-bidding" label="Support bidding"
-            hint="When off, staff assigns a carrier directly."
+          <SwitchField id="booking-type-support-bidding" label="Send offers to carriers"
+            hint="When off, the dispatcher assigns a carrier directly."
             checked={draft.supportBidding !== false} onChange={(e) => {
               if (!e.target.checked && selectedField?.settingKey === 'allowVendorBidding') setFieldCode('')
               setDraft({ ...draft, supportBidding: e.target.checked })
