@@ -3,12 +3,13 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Database, LogOut, Menu, X, Truck, Inbox, CalendarRange, Settings } from 'lucide-react'
+import { Database, LogOut, Menu, X, Truck, Inbox, CalendarRange, Settings, ExternalLink } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { Logo } from './logo'
 import { SectionTabs, sectionOf, tabsFor } from './masters'
+import { ThemeToggle } from './theme-toggle'
 
 const NAV = [
   { href: '/bookings', label: 'Bookings', icon: Truck, permission: 'bookings:read' },
@@ -41,8 +42,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Staff work from Bookings; the vendor inbox is only for vendor accounts.
   const items = NAV.filter((n) => can(user.role, n.permission) && !('unless' in n && can(user.role, n.unless as string)))
   const section = sectionOf(pathname)
+  const fullHeight = pathname === '/twitter'
   if (tabsFor('/masters', user.role).length > 0) items.push({ href: '/masters', label: 'Masters', icon: Database, permission: '' })
   if (tabsFor('/settings', user.role).length > 0) items.push({ href: '/settings', label: 'Settings', icon: Settings, permission: '' })
+  items.push({ href: '/twitter', label: 'Twitter', icon: ExternalLink, permission: '' })
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-6 bg-sidebar p-4 text-sidebar-foreground">
@@ -86,6 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </ul>
       <div className="mt-auto grid gap-1 border-t border-white/10 pt-4">
+        <ThemeToggle />
         <Link
           href="/account"
           className={cn(
@@ -113,7 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[240px_1fr]">
+    <div className={cn('lg:grid lg:grid-cols-[240px_1fr]', fullHeight ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-dvh')}>
       <aside className="sticky top-0 hidden h-dvh lg:block">{sidebar}</aside>
 
       <header className="sticky top-0 z-30 flex items-center justify-between bg-sidebar px-4 py-3 lg:hidden">
@@ -134,7 +138,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main className="mx-auto w-full min-w-0 max-w-6xl p-4 sm:p-6 lg:p-8">
+      <main className={cn('w-full min-w-0', fullHeight
+        ? 'flex min-h-0 flex-1 flex-col'
+        : 'mx-auto max-w-6xl p-4 sm:p-6 lg:p-8')}>
         {section && <SectionTabs section={section} role={user.role} />}
         {children}
       </main>

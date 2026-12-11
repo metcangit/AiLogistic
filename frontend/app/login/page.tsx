@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
 import { Alert } from '@/components/ui/alert'
 import { Logo } from '@/components/logo'
+import { ThemeToggle } from '@/components/theme-toggle'
 
 const schema = z.object({
   email: z.string().trim().min(1, 'Enter your email').email('Enter a valid email address'),
@@ -80,7 +81,8 @@ export default function LoginPage() {
           Cities, branches and the people who run them, in one place for your operations team.
         </p>
       </section>
-      <section className="flex items-center justify-center p-6">
+      <section className="relative flex items-center justify-center px-6 py-16">
+        <div className="absolute right-4 top-4"><ThemeToggle /></div>
         <div className="grid w-full max-w-sm gap-6">
           <Logo className="lg:hidden" />
           <div className="grid gap-1">

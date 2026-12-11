@@ -4068,6 +4068,7 @@
           "Fleet"
         ],
         "summary": "Add a carrier to a lane at a priority",
+        "description": "The carrier must be active, allow the selected vehicle type and origin branch, and have an active vehicle of that type."
         "requestBody": {
           "required": true,
           "content": {
@@ -4125,7 +4126,8 @@
         "tags": [
           "Fleet"
         ],
-        "summary": "Change a priority or turn it off",
+        "summary": "Change or toggle a carrier priority",
+        "description": "Changing the priority or turning it on requires a carrier eligible for the lane. An ineligible priority can still be turned off."
         "parameters": [
           {
             "name": "code",

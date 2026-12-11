@@ -82,17 +82,8 @@ func (s *Service) CreatePriority(ctx context.Context, in PriorityInput) (BidPrio
 	case in.Priority < 1 || in.Priority > 99:
 		return BidPriority{}, invalid("priority must be between 1 and 99")
 	}
-	for _, c := range []struct{ table, field, code string }{
-		{"branches", "originBranchCode", in.OriginBranchCode}, {"branches", "destinationBranchCode", in.DestinationBranchCode},
-		{"vehicle_types", "vehicleTypeCode", in.VehicleTypeCode}, {"carriers", "carrierCode", in.CarrierCode},
-	} {
-		ok, err := s.repo.activeCount(ctx, c.table, c.code)
-		if err != nil {
-			return BidPriority{}, err
-		}
-		if !ok {
-			return BidPriority{}, invalid(c.field + " must identify an active record")
-		}
+	if err := s.validatePriorityLane(ctx, in.OriginBranchCode, in.DestinationBranchCode, in.VehicleTypeCode, in.CarrierCode); err != nil {
+		return BidPriority{}, err
 	}
 	active := true
 	p := BidPriority{OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode,
@@ -100,6 +91,37 @@ func (s *Service) CreatePriority(ctx context.Context, in PriorityInput) (BidPrio
 	p.Base = basemodel.NewAudit(basemodel.Actor(ctx))
 	out, err := s.repo.insertPriority(ctx, p)
 	return out, conflict(err, "this carrier already has a priority on the lane")
+}
+
+func (s *Service) validatePriorityLane(ctx context.Context, origin, destination, vehicleType, carrier string) error {
+	for _, c := range []struct{ table, field, code string }{
+		{"branches", "originBranchCode", origin}, {"branches", "destinationBranchCode", destination},
+		{"vehicle_types", "vehicleTypeCode", vehicleType},
+	} {
+		ok, err := s.repo.activeCount(ctx, c.table, c.code)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return invalid(c.field + " must identify an active record")
+		}
+	}
+	eligibility, err := s.repo.carrierEligibility(ctx, carrier, vehicleType, origin)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !eligibility.active:
+		return invalid("Choose an active carrier.")
+	case !eligibility.allowsType:
+		return invalid("Add the selected vehicle type to this carrier's allowed vehicle types before setting its priority.")
+	case !eligibility.servesOrigin:
+		return invalid("Add the origin branch to this carrier's served branches before setting its priority.")
+	case !eligibility.hasActiveVehicle:
+		return invalid("This carrier needs an active vehicle of the selected type before you can set its priority.")
+	default:
+		return nil
+	}
 }
 
 func (s *Service) UpdatePriority(ctx context.Context, code string, in PriorityUpdate) (BidPriority, error) {
@@ -111,6 +133,18 @@ func (s *Service) UpdatePriority(ctx context.Context, code string, in PriorityUp
 	}
 	if in.Priority != nil && (*in.Priority < 1 || *in.Priority > 99) {
 		return BidPriority{}, invalid("priority must be between 1 and 99")
+	}
+	if in.Priority != nil || (in.IsActive != nil && *in.IsActive) {
+		current, err := s.repo.getPriority(ctx, code)
+		if err != nil {
+			return BidPriority{}, notFound(err)
+		}
+		if current.OriginBranchCode == nil || current.DestinationBranchCode == nil || current.VehicleTypeCode == nil || current.CarrierCode == nil {
+			return BidPriority{}, invalid("This priority is missing its lane or carrier.")
+		}
+		if err := s.validatePriorityLane(ctx, *current.OriginBranchCode, *current.DestinationBranchCode, *current.VehicleTypeCode, *current.CarrierCode); err != nil {
+			return BidPriority{}, err
+		}
 	}
 	out, err := s.repo.updatePriority(ctx, code, in, basemodel.Actor(ctx))
 	return out, notFound(err)

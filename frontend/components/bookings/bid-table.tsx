@@ -44,7 +44,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
               <Fragment key={b.code}>
               <tr className={cn('border-b last:border-0', b.isApproved && 'bg-success/8')}>
                 <td className="py-2.5 pr-2">
-                  {b.rank != null ? <span className={cn('inline-grid size-6 place-items-center rounded-full text-xs font-semibold', b.rank === 1 ? 'bg-success text-white' : 'tone-info')}>{b.rank}</span> : <span className="text-muted-foreground">-</span>}
+                  {b.rank != null ? <span className={cn('inline-grid size-6 place-items-center rounded-full text-xs font-semibold', b.rank === 1 ? 'bg-success text-success-foreground' : 'tone-info')}>{b.rank}</span> : <span className="text-muted-foreground">-</span>}
                 </td>
                 <td className="py-2.5 pr-2">
                   <div className="font-medium">{b.vendorName}</div>

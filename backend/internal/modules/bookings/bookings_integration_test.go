@@ -27,6 +27,7 @@ import (
 	"logistics/internal/modules/fleet"
 	"logistics/internal/modules/locations"
 	"logistics/internal/rbac"
+	apperrors "logistics/internal/shared/errors"
 )
 
 // BOOKINGS_TEST_DATABASE_URL must point to a disposable, migrated PostgreSQL database.
@@ -581,6 +582,60 @@ func containsAll(list []string, want ...string) bool {
 		}
 	}
 	return true
+}
+
+func TestPriorityWriteChecksCarrierEligibility(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx, cancel := context.WithTimeout(f.dispatch(), 10*time.Second)
+	defer cancel()
+	priorities := bidpriorities.NewService(bidpriorities.NewRepository(f.pool))
+	input := bidpriorities.PriorityInput{OriginBranchCode: f.origin, DestinationBranchCode: f.dest, VehicleTypeCode: f.truck, Priority: 1}
+	_, err := f.pool.Exec(ctx, "UPDATE carriers SET vehicle_type_codes = ARRAY[$2::text] WHERE code = $1", f.carriers[0], f.reefer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.pool.Exec(ctx, "UPDATE carriers SET branch_codes = ARRAY[$2::text] WHERE code = $1", f.carriers[1], f.dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		carrier string
+		message string
+	}{
+		{f.carriers[0], "allowed vehicle types"},
+		{f.carriers[1], "served branches"},
+		{f.carriers[3], "needs an active vehicle"},
+	} {
+		input.CarrierCode = tc.carrier
+		_, err := priorities.CreatePriority(ctx, input)
+		if !errors.Is(err, apperrors.ErrValidation) || !strings.Contains(err.Error(), tc.message) {
+			t.Errorf("expected %q for carrier %s, got %v", tc.message, tc.carrier, err)
+		}
+	}
+
+	input.CarrierCode = f.carriers[2]
+	saved, err := priorities.CreatePriority(ctx, input)
+	if err != nil {
+		t.Fatalf("eligible carrier with empty type and branch lists: %v", err)
+	}
+	if _, err := priorities.UpdatePriority(ctx, saved.Code, bidpriorities.PriorityUpdate{Priority: ptr(2)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, "UPDATE vehicles SET is_active = false WHERE code = $1", f.vehicles[2][0]); err != nil {
+		t.Fatal(err)
+	}
+	_, err = priorities.UpdatePriority(ctx, saved.Code, bidpriorities.PriorityUpdate{Priority: ptr(3)})
+	if !errors.Is(err, apperrors.ErrValidation) {
+		t.Fatalf("ineligible priority change: %v", err)
+	}
+	disabled, err := priorities.UpdatePriority(ctx, saved.Code, bidpriorities.PriorityUpdate{IsActive: ptr(false)})
+	if err != nil || intv(disabled.Priority) != 2 || disabled.IsActive == nil || *disabled.IsActive {
+		t.Fatalf("disable should work without applying rejected priority: %+v, %v", disabled, err)
+	}
+	_, err = priorities.UpdatePriority(ctx, saved.Code, bidpriorities.PriorityUpdate{IsActive: ptr(true)})
+	if !errors.Is(err, apperrors.ErrValidation) {
+		t.Fatalf("ineligible reactivation: %v", err)
+	}
 }
 
 // TestPriorityEscalation: vendors on priority 1 are asked together; only when all of them expired or declined

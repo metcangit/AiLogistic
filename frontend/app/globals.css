@@ -1,8 +1,11 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 /* Operations console palette: cool paper, petrol sidebar, teal for actions. */
 :root {
+  color-scheme: light;
   --background: #f3f5f6;
   --foreground: #14232a;
   --card: #ffffff;
@@ -16,13 +19,41 @@
   --accent: #e9f2f1;
   --accent-foreground: #0b4f4c;
   --destructive: #b8332b;
+  --destructive-foreground: #ffffff;
   --success: #2c7d4a;
+  --success-foreground: #ffffff;
   --border: #dbe2e5;
   --input: #cfd8dc;
   --ring: #0b6e6a;
   --sidebar: #10262e;
   --sidebar-foreground: #c9d6da;
   --sidebar-active: #1b3a44;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #10191e;
+  --foreground: #e8f0f2;
+  --card: #17252c;
+  --card-foreground: #e8f0f2;
+  --primary: #77dbd1;
+  --primary-foreground: #10262e;
+  --secondary: #22343d;
+  --secondary-foreground: #e8f0f2;
+  --muted: #21323b;
+  --muted-foreground: #a2b5be;
+  --accent: #203d40;
+  --accent-foreground: #ace9e3;
+  --destructive: #ff9a92;
+  --destructive-foreground: #3a1411;
+  --success: #84daa7;
+  --success-foreground: #102c1b;
+  --border: #2d414b;
+  --input: #425b66;
+  --ring: #77dbd1;
+  --sidebar: #0c171d;
+  --sidebar-foreground: #c2d2d7;
+  --sidebar-active: #1c343d;
 }
 
 @theme inline {
@@ -39,7 +70,9 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -75,4 +108,11 @@
   .tone-good { background: #dff1e6; color: #236c45; }
   .tone-crit { background: #f8e3df; color: #a2382a; }
   .tone-mute { background: #eaedf0; color: #56606b; }
+
+  [data-theme="dark"] .tone-warn { background: #392d13; color: #f3d68a; }
+  [data-theme="dark"] .tone-info { background: #1d3252; color: #b4d1ff; }
+  [data-theme="dark"] .tone-violet { background: #31264c; color: #d7c3ff; }
+  [data-theme="dark"] .tone-good { background: #1a3829; color: #a7e6bd; }
+  [data-theme="dark"] .tone-crit { background: #492725; color: #ffc0b6; }
+  [data-theme="dark"] .tone-mute { background: #293742; color: #c1ced7; }
 }
