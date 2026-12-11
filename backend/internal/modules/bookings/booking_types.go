@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -25,13 +24,9 @@ type BookingType struct {
 }
 
 // RequestDefaults are what a booking config sets on each new request. A nil value means the system default.
+// (Approval, open times and the vehicle-details step come from the new-request form and system settings.)
 type RequestDefaults struct {
-	ApprovalMode           *string `json:"approvalMode"`
-	MaxBidResponses        *int    `json:"maxBidResponses"`
-	RequestExpiryMin       *int    `json:"requestExpiryMin"`
-	BidExpiryMin           *int    `json:"bidExpiryMin"`
-	VehicleDetailsRequired *bool   `json:"vehicleDetailsRequired"`
-	VehicleDetailsDueHours *int    `json:"vehicleDetailsDueHours"`
+	MaxBidResponses *int `json:"maxBidResponses"`
 }
 
 type BookingTypeInput struct {
@@ -53,29 +48,11 @@ func validateBookingType(in BookingTypeInput) (BookingTypeInput, error) {
 	if in.AllowVendorBidding == nil {
 		fields["allowVendorBidding"] = "choose whether vendors set their own rates"
 	}
-	if in.ApprovalMode != nil && *in.ApprovalMode == "" {
-		in.ApprovalMode = nil
-	}
-	if in.ApprovalMode != nil && !slices.Contains(approvalModes, *in.ApprovalMode) {
-		fields["approvalMode"] = "must be MANUAL, AUTO_FIRST_ACCEPT or AUTO_LOWEST_RATE"
-	}
 	if in.AllowVendorBidding != nil && !*in.AllowVendorBidding {
-		if in.ApprovalMode != nil && *in.ApprovalMode == ApprovalAutoLowestRate {
-			fields["approvalMode"] = "lowest-rate approval needs vendors to set their own rates"
-		}
 		in.MaxBidResponses = nil // a fixed rate goes to the first vendor who accepts
 	}
 	if outOf(in.MaxBidResponses, 1, 20) {
 		fields["maxBidResponses"] = "must be between 1 and 20"
-	}
-	if outOf(in.RequestExpiryMin, 1, maxExpiryMin) {
-		fields["requestExpiryMin"] = "must be between 1 and 10080"
-	}
-	if outOf(in.BidExpiryMin, 1, maxExpiryMin) {
-		fields["bidExpiryMin"] = "must be between 1 and 10080"
-	}
-	if outOf(in.VehicleDetailsDueHours, 1, 168) {
-		fields["vehicleDetailsDueHours"] = "must be between 1 and 168"
 	}
 	if len(fields) != 0 {
 		return BookingTypeInput{}, validation("Some fields need attention.", fields)
@@ -111,7 +88,7 @@ func (s *Service) SaveBookingType(ctx context.Context, code string, input Bookin
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.ConstraintName == "booking_types_name_key" {
-		return BookingType{}, &Error{Status: http.StatusConflict, Code: "CONFLICT", Message: "A booking config already has that name.",
+		return BookingType{}, &Error{Status: http.StatusConflict, Code: "CONFLICT", Message: "A booking type already has that name.",
 			Details: map[string]any{"name": "is already in use"}}
 	}
 	return row, err
@@ -146,13 +123,13 @@ func (s *Service) validateCustomBookingSettings(ctx context.Context, settings ma
 func (s *Service) bookingTypeForRequest(ctx context.Context, code string) (BookingType, error) {
 	row, err := s.repo.lockActiveBookingType(ctx, code)
 	if isNoRows(err) {
-		return BookingType{}, validation("Some fields need attention.", map[string]any{"bookingTypeCode": "choose an active booking config"})
+		return BookingType{}, validation("Some fields need attention.", map[string]any{"bookingTypeCode": "choose an active booking type"})
 	}
 	if err != nil {
 		return BookingType{}, err
 	}
 	if row.Name == nil || row.AllowVendorBidding == nil {
-		return BookingType{}, validation("Some fields need attention.", map[string]any{"bookingTypeCode": "this booking config has incomplete settings"})
+		return BookingType{}, validation("Some fields need attention.", map[string]any{"bookingTypeCode": "this booking type has incomplete settings"})
 	}
 	return row, nil
 }

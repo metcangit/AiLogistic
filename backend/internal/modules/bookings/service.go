@@ -96,8 +96,19 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	} else if in.DestinationBranchCode == in.OriginBranchCode {
 		fields["destinationBranchCode"] = "must differ from the origin branch"
 	}
-	if !codes.Validate(codes.USR, in.CustomerCode) {
+	in.CustomerCode = strings.TrimSpace(in.CustomerCode)
+	in.CustomerName = strings.Join(strings.Fields(in.CustomerName), " ")
+	in.SpecialInstructions = strings.TrimSpace(in.SpecialInstructions)
+	switch {
+	case in.CustomerCode == "" && in.CustomerName == "":
+		fields["customerName"] = "enter the customer"
+	case in.CustomerCode != "" && !codes.Validate(codes.USR, in.CustomerCode):
 		fields["customerCode"] = "choose a customer"
+	case in.CustomerCode == "" && utf8.RuneCountInString(in.CustomerName) > 120:
+		fields["customerName"] = "must be at most 120 characters"
+	}
+	if utf8.RuneCountInString(in.SpecialInstructions) > 1000 || strings.ContainsRune(in.SpecialInstructions, 0) {
+		fields["specialInstructions"] = "must be at most 1000 characters"
 	}
 	if !codes.Validate(codes.VTY, in.VehicleTypeCode) {
 		fields["vehicleTypeCode"] = "choose a vehicle type"
@@ -111,22 +122,6 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	}
 	if in.BaseRate == nil || !in.BaseRate.Positive() {
 		fields["baseRate"] = "must be above zero"
-	}
-	// A booking config fills the approval and times the form left empty; the system defaults fill the rest.
-	if codes.Validate(codes.BTY, in.BookingTypeCode) && (in.ApprovalMode == "" || in.ExpiryInMin == 0 || in.BidExpiryInMin == 0) {
-		if t, err := s.repo.bookingType(ctx, in.BookingTypeCode); err == nil {
-			if in.ApprovalMode == "" && t.ApprovalMode != nil {
-				in.ApprovalMode = *t.ApprovalMode
-			}
-			if in.ExpiryInMin == 0 && in.BidWindowHours == 0 && t.RequestExpiryMin != nil {
-				in.ExpiryInMin = *t.RequestExpiryMin
-			}
-			if in.BidExpiryInMin == 0 && t.BidExpiryMin != nil {
-				in.BidExpiryInMin = *t.BidExpiryMin
-			}
-		} else if !isNoRows(err) {
-			return BookingRequest{}, err
-		}
 	}
 	if in.ApprovalMode == "" {
 		in.ApprovalMode = ApprovalManual
@@ -150,7 +145,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 		fields["bidExpiryInMin"] = fmt.Sprintf("must be between 1 and %d", maxExpiryMin)
 	}
 	if in.BookingTypeCode != "" && !codes.Validate(codes.BTY, in.BookingTypeCode) {
-		fields["bookingTypeCode"] = "choose a booking config"
+		fields["bookingTypeCode"] = "choose a booking type"
 	}
 	if len(in.AdditionalData) > 0 && string(in.AdditionalData) != "null" {
 		var obj map[string]any
@@ -180,12 +175,6 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			if selected.MaxBidResponses != nil {
 				maxResp = *selected.MaxBidResponses
 			}
-			if selected.VehicleDetailsRequired != nil {
-				detailsRequired = selected.VehicleDetailsRequired
-			}
-			if selected.VehicleDetailsDueHours != nil {
-				dueHours = selected.VehicleDetailsDueHours
-			}
 			if !*selected.AllowVendorBidding {
 				if in.ApprovalMode == ApprovalAutoLowestRate {
 					return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
@@ -202,11 +191,13 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 				return err
 			}
 		}
-		if ok, err := s.repo.activeCustomer(ctx, in.CustomerCode); err != nil || !ok {
-			if err != nil {
-				return err
+		if in.CustomerCode != "" {
+			if ok, err := s.repo.activeCustomer(ctx, in.CustomerCode); err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				return validation("Some fields need attention.", map[string]any{"customerCode": "must be an active customer account"})
 			}
-			return validation("Some fields need attention.", map[string]any{"customerCode": "must be an active customer account"})
 		}
 		if ok, err := s.fleet.ActiveVehicleType(ctx, in.VehicleTypeCode); err != nil || !ok {
 			if err != nil {
@@ -232,7 +223,8 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 		code, err = s.repo.insertRequest(ctx, request{
 			BookingTypeCode: typeCode, BookingTypeName: typeName, BidExpiryInMin: &in.BidExpiryInMin,
 			VehicleDetailsRequired: detailsRequired, VehicleDetailsDueHours: dueHours,
-			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: &in.CustomerCode,
+			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: nonEmpty(in.CustomerCode),
+			CustomerName: nonEmpty(in.CustomerName), SpecialInstructions: nonEmpty(in.SpecialInstructions),
 			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
 			BaseRate: in.BaseRate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode,
 			ExpiryInMin: &in.ExpiryInMin, ExpiryDatetime: &expires, CurrentPriority: &group.Priority,

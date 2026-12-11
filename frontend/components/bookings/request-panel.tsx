@@ -64,7 +64,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
         </div>
       )}
       <Facts items={[
-        ...(r.bookingTypeName ? [['Booking config', r.bookingTypeName] as [string, string]] : []),
+        ...(r.bookingTypeName ? [['Booking type', r.bookingTypeName] as [string, string]] : []),
         ['Route', `${r.originBranchName} → ${r.destinationBranchName}`],
         ['Vehicle type', r.vehicleTypeName],
         ['Appointment', when(r.appointmentTime)],
@@ -76,6 +76,12 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
         ...(bidding && r.currentPriority != null ? [['Asking priority', String(r.currentPriority)] as [string, string]] : []),
         ...(r.vehicleInfoDueAt && r.statusCode === 'BR_VEHICLE_INFO_PENDING' ? [['Vehicle info due', when(r.vehicleInfoDueAt)] as [string, string]] : []),
       ]} />
+      {r.specialInstructions && (
+        <div className="mt-3 rounded-md border bg-muted/40 p-3 text-sm">
+          <div className="text-xs text-muted-foreground">Special instructions</div>
+          <p className="mt-0.5 whitespace-pre-line">{r.specialInstructions}</p>
+        </div>
+      )}
       </>
       )}
 

@@ -19,7 +19,7 @@ export const SECTIONS: { href: string; label: string; tabs: Tab[] }[] = [
       { href: '/masters/vehicles', label: 'Vehicles', icon: Truck, permission: 'carriers:read' },
       { href: '/masters/vehicle-types', label: 'Vehicle types', icon: Shapes, permission: 'vehicle_types:read' },
       { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'carriers:read' },
-      { href: '/masters/booking-types', label: 'Booking configs', icon: Settings2, permission: 'booking_types:read' },
+      { href: '/masters/booking-types', label: 'Booking types', icon: Settings2, permission: 'booking_types:read' },
       { href: '/bid-priorities', label: 'Carrier priorities', icon: ListOrdered, permission: 'bid_priorities:read' },
     ],
   },

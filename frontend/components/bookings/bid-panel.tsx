@@ -66,6 +66,12 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         ...(open ? [['Respond by', `${when(respondBy)} · ${timeLeft(respondBy)}`] as [string, string]] : []),
         ...(b.rate != null ? [['Your rate', <span key="r" className="font-mono">{inr(b.rate)}{b.rank != null && <span className="font-sans text-muted-foreground"> · rank {b.rank}</span>}</span>] as [string, ReactNode]] : []),
       ]} />
+      {r.specialInstructions && (
+        <div className="mt-3 rounded-md border bg-muted/40 p-3 text-sm">
+          <div className="text-xs text-muted-foreground">Special instructions from the dispatcher</div>
+          <p className="mt-0.5 whitespace-pre-line">{r.specialInstructions}</p>
+        </div>
+      )}
 
       <SectionLabel>Your response</SectionLabel>
       {b.statusCode === 'BB_PENDING' && open && (

@@ -153,22 +153,17 @@ func TestCustomBookingConfigSettings(t *testing.T) {
 func TestBookingConfigRequestDefaults(t *testing.T) {
 	f := newFixture(t, Config{})
 	ctx := f.dispatch()
-	_, err := f.svc.SaveBookingType(ctx, "", BookingTypeInput{Name: "Bad " + f.tag, AllowVendorBidding: ptr(false),
-		RequestDefaults: RequestDefaults{ApprovalMode: ptr(ApprovalAutoLowestRate)}})
-	wantCode(t, err, "VALIDATION_ERROR")
-	_, err = f.svc.SaveBookingType(ctx, "", BookingTypeInput{Name: "Bad " + f.tag, AllowVendorBidding: ptr(true),
-		RequestDefaults: RequestDefaults{MaxBidResponses: ptr(0), VehicleDetailsDueHours: ptr(200)}})
+	_, err := f.svc.SaveBookingType(ctx, "", BookingTypeInput{Name: "Bad " + f.tag, AllowVendorBidding: ptr(true),
+		RequestDefaults: RequestDefaults{MaxBidResponses: ptr(0)}})
 	wantCode(t, err, "VALIDATION_ERROR")
 
 	config, err := f.svc.SaveBookingType(ctx, "", BookingTypeInput{Name: "Express " + f.tag, AllowVendorBidding: ptr(true),
-		RequestDefaults: RequestDefaults{ApprovalMode: ptr(ApprovalManual), MaxBidResponses: ptr(2), RequestExpiryMin: ptr(45),
-			BidExpiryMin: ptr(12), VehicleDetailsRequired: ptr(false), VehicleDetailsDueHours: ptr(3)}})
-	if err != nil || intv(config.MaxBidResponses) != 2 || intv(config.RequestExpiryMin) != 45 || deref(config.ApprovalMode) != ApprovalManual {
+		RequestDefaults: RequestDefaults{MaxBidResponses: ptr(2)}})
+	if err != nil || intv(config.MaxBidResponses) != 2 {
 		t.Fatalf("saved config: %+v, %v", config, err)
 	}
 
 	now := time.Now().UTC()
-	// Approval and times left empty: the config fills them.
 	req, err := f.svc.CreateRequest(ctx, CreateRequestInput{
 		BookingTypeCode: config.Code, OriginBranchCode: f.origin, DestinationBranchCode: f.dest,
 		CustomerCode: f.customer, VehicleTypeCode: f.truck, BaseRate: rt("42000"),
@@ -177,23 +172,16 @@ func TestBookingConfigRequestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if intv(req.ExpiryInMin) != 45 || intv(req.Bids[0].ExpiryInMin) != 12 || intv(req.MaxBidResponses) != 2 ||
-		deref(req.ApprovalMode) != ApprovalManual || req.VehicleDetailsRequired == nil || *req.VehicleDetailsRequired {
-		t.Fatalf("request did not take the config defaults: %+v", req)
-	}
-	bid := f.bidFor(req, 0)
-	if _, err := f.svc.Accept(f.vendor(0), bid, StatusInput{Status: "ACCEPTED", Rate: rt("41000")}); err != nil {
-		t.Fatal(err)
-	}
-	out, err := f.svc.Approve(ctx, bid, "")
-	if err != nil || out.Request.StatusCode != BRConfirmed {
-		t.Fatalf("vehicle details not required: approval should confirm the booking: %+v, %v", out, err)
+	// The config sets how many vendors can accept; approval, times and vehicle details use the system defaults.
+	if intv(req.MaxBidResponses) != 2 || deref(req.ApprovalMode) != ApprovalManual || intv(req.ExpiryInMin) != 60 ||
+		intv(req.Bids[0].ExpiryInMin) != 15 || req.VehicleDetailsRequired == nil || !*req.VehicleDetailsRequired {
+		t.Fatalf("request: %+v", req)
 	}
 
-	// A fixed-rate config ignores a max-offers value; editing back to defaults clears them.
+	// A fixed-rate config ignores a max-accepts value.
 	fixed, err := f.svc.SaveBookingType(ctx, config.Code, BookingTypeInput{Name: "Express " + f.tag, AllowVendorBidding: ptr(false),
 		RequestDefaults: RequestDefaults{MaxBidResponses: ptr(5)}})
-	if err != nil || fixed.MaxBidResponses != nil || fixed.RequestExpiryMin != nil || fixed.VehicleDetailsRequired != nil {
+	if err != nil || fixed.MaxBidResponses != nil {
 		t.Fatalf("fixed-rate config: %+v, %v", fixed, err)
 	}
 }

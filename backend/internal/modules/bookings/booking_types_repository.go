@@ -8,14 +8,12 @@ import (
 )
 
 const bookingTypeColumns = `id::text, code, name, allow_vendor_bidding, is_active, custom_settings,
-	approval_mode, max_bid_responses, request_expiry_min, bid_expiry_min, vehicle_details_required, vehicle_details_due_hours,
-	created_by, updated_by, created_at, updated_at`
+	max_bid_responses, created_by, updated_by, created_at, updated_at`
 
 func scanBookingType(row pgx.Row) (BookingType, error) {
 	var t BookingType
 	if err := row.Scan(&t.ID, &t.Code, &t.Name, &t.AllowVendorBidding, &t.IsActive, &t.CustomSettings,
-		&t.ApprovalMode, &t.MaxBidResponses, &t.RequestExpiryMin, &t.BidExpiryMin, &t.VehicleDetailsRequired, &t.VehicleDetailsDueHours,
-		&t.CreatedBy, &t.UpdatedBy, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		&t.MaxBidResponses, &t.CreatedBy, &t.UpdatedBy, &t.CreatedAt, &t.UpdatedAt); err != nil {
 		return BookingType{}, fmt.Errorf("scan booking config: %w", err)
 	}
 	t.CreatedAt, t.UpdatedAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC()
@@ -51,19 +49,19 @@ func (r *Repository) saveBookingType(ctx context.Context, code string, in Bookin
 	if code == "" {
 		return scanBookingType(r.db(ctx).QueryRow(ctx, `
 			INSERT INTO booking_types (name, allow_vendor_bidding, is_active, custom_settings, created_by, updated_by,
-				allocation_mode, approval_mode, max_bid_responses, request_expiry_min, bid_expiry_min, vehicle_details_required, vehicle_details_due_hours)
+				allocation_mode, max_bid_responses)
 			VALUES ($1, $2, COALESCE($3, true), COALESCE($4, '{}'::jsonb), NULLIF($5, ''), NULLIF($5, ''),
-				CASE WHEN $2 THEN 'ACCEPT_WITH_RATE' ELSE 'ACCEPT_ONLY' END, $6, $7, $8, $9, $10, $11)
-			RETURNING `+bookingTypeColumns, in.Name, in.AllowVendorBidding, in.IsActive, settings, actor,
-			d.ApprovalMode, d.MaxBidResponses, d.RequestExpiryMin, d.BidExpiryMin, d.VehicleDetailsRequired, d.VehicleDetailsDueHours))
+				CASE WHEN $2 THEN 'ACCEPT_WITH_RATE' ELSE 'ACCEPT_ONLY' END, $6)
+			RETURNING `+bookingTypeColumns, in.Name, in.AllowVendorBidding, in.IsActive, settings, actor, d.MaxBidResponses))
 	}
 	return scanBookingType(r.db(ctx).QueryRow(ctx, `
 		UPDATE booking_types SET name = $1, allow_vendor_bidding = $2,
 			is_active = COALESCE($3, is_active), custom_settings = COALESCE($4, custom_settings),
 			updated_by = NULLIF($5, ''), updated_at = statement_timestamp(),
 			allocation_mode = CASE WHEN $2 THEN 'ACCEPT_WITH_RATE' ELSE 'ACCEPT_ONLY' END,
-			approval_mode = $7, max_bid_responses = $8, request_expiry_min = $9, bid_expiry_min = $10,
-			vehicle_details_required = $11, vehicle_details_due_hours = $12
-		WHERE code = $6 RETURNING `+bookingTypeColumns, in.Name, in.AllowVendorBidding, in.IsActive, settings, actor, code,
-		d.ApprovalMode, d.MaxBidResponses, d.RequestExpiryMin, d.BidExpiryMin, d.VehicleDetailsRequired, d.VehicleDetailsDueHours))
+			max_bid_responses = $7,
+			-- No longer set per config: cleared when a config is saved.
+			approval_mode = NULL, request_expiry_min = NULL, bid_expiry_min = NULL,
+			vehicle_details_required = NULL, vehicle_details_due_hours = NULL
+		WHERE code = $6 RETURNING `+bookingTypeColumns, in.Name, in.AllowVendorBidding, in.IsActive, settings, actor, code, d.MaxBidResponses))
 }

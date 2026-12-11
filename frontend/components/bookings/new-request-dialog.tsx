@@ -25,7 +25,8 @@ const schema = z
     destinationBranchCode: z.string().min(1, 'Choose the destination branch'),
     vehicleTypeCode: z.string().min(1, 'Choose a vehicle type'),
     baseRate: z.string().refine((v) => toRate(v) != null, 'Enter a base rate above zero, with at most two decimals'),
-    customerCode: z.string().min(1, 'Choose the customer'),
+    customer: z.string().trim().min(1, 'Enter the customer').max(120, 'Keep the customer name under 120 characters'),
+    specialInstructions: z.string().max(1000, 'Keep the instructions under 1000 characters'),
     appointmentTime: z.string().min(1, 'Set the appointment time'),
     deliveryTime: z.string().min(1, 'Set the delivery time'),
     approvalMode: z.enum(['MANUAL', 'AUTO_FIRST_ACCEPT', 'AUTO_LOWEST_RATE']),
@@ -41,7 +42,7 @@ const schema = z
   .refine((v) => new Date(v.deliveryTime) > new Date(v.appointmentTime), { path: ['deliveryTime'], message: 'Must be after the appointment time' })
 type Values = z.infer<typeof schema>
 
-const FIELDS = ['bookingTypeCode', 'originBranchCode', 'destinationBranchCode', 'vehicleTypeCode', 'baseRate', 'customerCode', 'appointmentTime', 'deliveryTime', 'approvalMode', 'expiryInMin', 'bidExpiryInMin'] as const
+const FIELDS = ['bookingTypeCode', 'originBranchCode', 'destinationBranchCode', 'vehicleTypeCode', 'baseRate', 'customer', 'specialInstructions', 'appointmentTime', 'deliveryTime', 'approvalMode', 'expiryInMin', 'bidExpiryInMin'] as const
 
 /** The form filled from an earlier request. Times keep their length and time of day; a pickup already past moves
  * to the next day at the same time, so the copy can be sent as it stands. */
@@ -53,7 +54,7 @@ function copied(r: BookingRequest, now: number, bidExpiryMin: number): Values {
   return {
     bookingTypeCode: r.bookingTypeCode ?? '',
     originBranchCode: r.originBranchCode ?? '', destinationBranchCode: r.destinationBranchCode ?? '', vehicleTypeCode: r.vehicleTypeCode ?? '',
-    baseRate: r.baseRate ? r.baseRate.replace(/\.00$/, '') : '', customerCode: r.customerCode ?? '',
+    baseRate: r.baseRate ? r.baseRate.replace(/\.00$/, '') : '', customer: r.customerName ?? '', specialInstructions: r.specialInstructions ?? '',
     appointmentTime: localInput(pickup), deliveryTime: localInput(pickup + span),
     approvalMode: r.approvalMode ?? 'MANUAL', expiryInMin: String(r.expiryInMin ?? 60), bidExpiryInMin: String(r.bidExpiryInMin ?? bidExpiryMin),
   }
@@ -73,7 +74,7 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
     resolver: zodResolver(schema),
     defaultValues: copyFrom ? copied(copyFrom, start, cfg?.bidExpiryMin ?? 15) : {
       bookingTypeCode: '',
-      originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', baseRate: '', customerCode: '',
+      originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', baseRate: '', customer: '', specialInstructions: '',
       appointmentTime: localInput(start + 24 * 3600e3), deliveryTime: localInput(start + 34 * 3600e3),
       approvalMode: 'MANUAL', expiryInMin: String(cfg?.requestExpiryMin ?? 60), bidExpiryInMin: String(cfg?.bidExpiryMin ?? 15),
     },
@@ -95,15 +96,27 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
     : activeBranches
   const activeTypes = (types.data ?? []).filter((t) => t.isActive !== false)
 
+  const account = (name: string) => {
+    const n = name.trim().toLowerCase()
+    return (customers.data ?? []).find((c) => (c.name ?? '').trim().toLowerCase() === n)
+  }
+
+  const typedCustomer = form.watch('customer') ?? ''
+  const customerHint = !typedCustomer.trim() ? 'Pick a customer account from the list or type any name.'
+    : account(typedCustomer) ? 'Customer account.' : 'No account with this name: it is saved as typed.'
+
   async function submit(v: Values) {
     setFailure(null)
     if (v.bookingTypeCode && !selectedType) {
-      form.setError('bookingTypeCode', { message: 'Choose an available booking config or System defaults.' })
+      form.setError('bookingTypeCode', { message: 'Choose an available booking type or System defaults.' })
       return
     }
     try {
       const r = await create.mutateAsync({
-        originBranchCode: v.originBranchCode, destinationBranchCode: v.destinationBranchCode, customerCode: v.customerCode,
+        originBranchCode: v.originBranchCode, destinationBranchCode: v.destinationBranchCode,
+        // A name that matches a customer account uses the account; any other name is kept as typed.
+        ...(account(v.customer) ? { customerCode: account(v.customer)!.code } : { customerName: v.customer.trim() }),
+        ...(v.specialInstructions.trim() ? { specialInstructions: v.specialInstructions.trim() } : {}),
         vehicleTypeCode: v.vehicleTypeCode, baseRate: toRate(v.baseRate)!,
         ...(selectedType ? { bookingTypeCode: selectedType.code } : {}),
         approvalMode: v.approvalMode as ApprovalMode, expiryInMin: Number(v.expiryInMin), bidExpiryInMin: Number(v.bidExpiryInMin),
@@ -114,9 +127,11 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
       // Field errors come back keyed by field name; show them in place.
       const details = e instanceof ApiError ? e.details : undefined
       let placed = false
+      // The API names the customer field customerCode or customerName; the form has one box.
+      const fromApi = (f: string) => details?.[f] ?? (f === 'customer' ? details?.customerCode ?? details?.customerName : undefined)
       for (const f of FIELDS) {
-        if (details && typeof details[f] === 'string') {
-          form.setError(f, { message: String(details[f]).replace(/^./, (c) => c.toUpperCase()) })
+        if (details && typeof fromApi(f) === 'string') {
+          form.setError(f, { message: String(fromApi(f)).replace(/^./, (c) => c.toUpperCase()) })
           placed = true
         }
       }
@@ -132,15 +147,13 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
     <Dialog title={copyFrom ? `New booking request (copy of ${copyFrom.code})` : 'New booking request'} onClose={onClose}>
       <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
         {failure && <Note tone="error">{failure}</Note>}
-        <Field id="nr-booking-type" label="Booking config" error={errors.bookingTypeCode?.message}>
+        <Field id="nr-booking-type" label="Booking type" error={errors.bookingTypeCode?.message}>
           <select className={selectClass} {...form.register('bookingTypeCode', {
             onChange: (e) => {
               const config = bookingTypes.data?.find((item) => item.code === e.target.value)
-              // The config's own defaults fill the form; the user can still change them for this request.
-              const approval = config?.approvalMode ?? 'MANUAL'
-              form.setValue('approvalMode', config && !config.allowVendorBidding && approval === 'AUTO_LOWEST_RATE' ? 'MANUAL' : approval)
-              form.setValue('expiryInMin', String(config?.requestExpiryMin ?? cfg?.requestExpiryMin ?? 60))
-              form.setValue('bidExpiryInMin', String(config?.bidExpiryMin ?? cfg?.bidExpiryMin ?? 15))
+              if (config && !config.allowVendorBidding && form.getValues('approvalMode') === 'AUTO_LOWEST_RATE') {
+                form.setValue('approvalMode', 'MANUAL')
+              }
             },
           })}>
             <option value="">System defaults</option>
@@ -148,7 +161,7 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
             {bookingTypes.data?.map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
           </select>
         </Field>
-        {bookingTypes.isError && <Note tone="error">Booking configs could not be loaded.</Note>}
+        {bookingTypes.isError && <Note tone="error">Booking types could not be loaded.</Note>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="nr-origin" label="Origin branch" hint={isDispatcher ? 'Choose one of your active assigned branches.' : undefined} error={errors.originBranchCode?.message}>
             <select className={selectClass} {...form.register('originBranchCode')}>{opts(originBranches, 'Choose a branch')}</select>
@@ -162,10 +175,6 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
           <Field id="nr-rate" label="Base rate (INR)" error={errors.baseRate?.message}>
             <Input inputMode="decimal" placeholder="e.g. 42000" {...form.register('baseRate')} />
           </Field>
-          <Field id="nr-customer" label="Customer" error={errors.customerCode?.message}>
-            <select className={selectClass} {...form.register('customerCode')}>{opts(customers.data ?? [], 'Choose a customer')}</select>
-          </Field>
-          <div className="hidden sm:block" />
           <Field id="nr-appt" label="Appointment time" error={errors.appointmentTime?.message}>
             <Input type="datetime-local" {...form.register('appointmentTime')} />
           </Field>
@@ -173,14 +182,18 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
             <Input type="datetime-local" {...form.register('deliveryTime')} />
           </Field>
         </div>
+        <Field id="nr-instructions" label="Special instructions (optional)" hint="Every carrier that gets the offer sees this."
+          error={errors.specialInstructions?.message}>
+          <textarea rows={3} maxLength={1000} placeholder="e.g. Call Mr. Rao 30 minutes before pickup. Fragile goods."
+            className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+            {...form.register('specialInstructions')} />
+        </Field>
         {responseMode && (
           <Note>
             {selectedType
               ? [selectedType.allowVendorBidding
                 ? `Vendors can submit and update their own rates${selectedType.maxBidResponses ? `; up to ${selectedType.maxBidResponses} can accept` : ''}.`
-                : 'Vendors can accept or decline the fixed-rate offer.',
-                selectedType.vehicleDetailsRequired === false ? 'The booking is confirmed at approval, with no vehicle details step.'
-                  : selectedType.vehicleDetailsDueHours ? `Vehicle details are due ${selectedType.vehicleDetailsDueHours} h after approval.` : ''].join(' ').trim()
+                : 'Vendors can accept or decline the fixed-rate offer.'].join(' ')
               : `System response mode: ${MODE_LABEL[responseMode]}.`}
           </Note>
         )}
@@ -206,6 +219,13 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
             Keep the request open for at least {groups * bidMin} minutes, or shorten each offer.
           </Note>
         )}
+        {/* Last, as the dispatcher fills it after the trip details. */}
+        <Field id="nr-customer" label="Customer" error={errors.customer?.message} hint={customerHint}>
+          <Input list="nr-customer-list" autoComplete="off" placeholder="Type a name" {...form.register('customer')} />
+        </Field>
+        <datalist id="nr-customer-list">
+          {(customers.data ?? []).map((c) => <option key={c.code} value={c.name ?? c.code} />)}
+        </datalist>
         <div className="flex gap-2 pt-1">
           <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and send offers</Button>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

@@ -53,9 +53,9 @@ with sync_playwright() as p:
     m.goto(B + '/bookings'); m.wait_for_load_state('networkidle')
     m.get_by_role('button', name='New booking request').click()
     d = m.get_by_role('dialog')
-    for label, value in [('Origin branch', 'Delhi Hub'), ('Destination branch', 'Jaipur Depot'), ('Vehicle type', 'Tempo 14 ft'), ('Customer', 'Meridian Foods')]:
+    for label, value in [('Origin branch', 'Delhi Hub'), ('Destination branch', 'Jaipur Depot'), ('Vehicle type', 'Tempo 14 ft'), ]:
         d.get_by_label(label).select_option(label=value)
-    d.get_by_label('Base rate (INR)').fill('18000')
+    d.get_by_label('Customer').fill('Meridian Foods'); d.get_by_label('Base rate (INR)').fill('18000')
     d.get_by_role('button', name=re.compile('Create and send')).click()
     msg = m.get_by_text(re.compile(r'BKR-\d+ created and sent')); expect(msg).to_be_visible()
     code = re.search(r'BKR-\d+', msg.inner_text()).group(0)

@@ -18,7 +18,7 @@ import {
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { APPROVAL_LABEL, type ApprovalMode, type BidConfig } from '@/lib/bookings'
+import { type BidConfig } from '@/lib/bookings'
 import { useBidConfig } from '@/hooks/use-bookings'
 
 const empty: BookingTypeInput = { name: '', allowVendorBidding: true, isActive: true, customSettings: {} }
@@ -71,12 +71,12 @@ export default function BookingTypesPage() {
     requestAnimationFrame(() => nameInput.current?.focus())
   }
 
-  if (!canRead) return <><PageHeader title="Booking configs" /><NoAccess what="view booking configs" /></>
+  if (!canRead) return <><PageHeader title="Booking types" /><NoAccess what="view booking types" /></>
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!draft || save.isPending || settingPending) return
-    save.mutate(draft, { onSuccess: () => { setDraft(null); setNotice('Booking config saved.') } })
+    save.mutate(draft, { onSuccess: () => { setDraft(null); setNotice('Booking type saved.') } })
   }
 
   function submitField(e: FormEvent) {
@@ -123,14 +123,14 @@ export default function BookingTypesPage() {
   }
 
   return <>
-    <PageHeader title="Booking configs" actions={canManage && (
-      <Button onClick={() => start(empty)} disabled={save.isPending || settingPending}><Plus /> Add config</Button>
+    <PageHeader title="Booking types" actions={canManage && (
+      <Button onClick={() => start(empty)} disabled={save.isPending || settingPending}><Plus /> Add booking type</Button>
     )} />
     {notice && <Note tone="good">{notice}</Note>}
     {draft && (
       <Card className="mb-4 max-w-2xl"><CardContent className="grid gap-4">
-        <h2 className="font-semibold">{draft.code ? 'Edit booking config' : 'New booking config'}</h2>
-        {save.isError && <Note tone="error">{error?.message ?? 'Could not save the booking config.'}</Note>}
+        <h2 className="font-semibold">{draft.code ? 'Edit booking type' : 'New booking type'}</h2>
+        {save.isError && <Note tone="error">{error?.message ?? 'Could not save the booking type.'}</Note>}
         <form onSubmit={submit} className="grid gap-4">
           <Field id="name" label="Name" error={typeof nameError === 'string' ? nameError : undefined}>
             <Input ref={nameInput} value={draft.name} maxLength={100} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -163,8 +163,8 @@ export default function BookingTypesPage() {
               })}>Delete setting</Button>
             </div>
           )}
-          <dl className="divide-y rounded-md border">
-            {definitions.filter((field) => valueFor(draft, field) !== undefined).map((field) => (
+          {definitions.some((field) => !field.settingKey && valueFor(draft, field) !== undefined) && <dl className="divide-y rounded-md border">
+            {definitions.filter((field) => !field.settingKey && valueFor(draft, field) !== undefined).map((field) => (
               <div key={field.code} className="flex min-h-10 items-center justify-between gap-3 px-3 py-1 text-sm">
                 <dt>{field.name}</dt>
                 <dd className="flex items-center gap-2">
@@ -174,10 +174,10 @@ export default function BookingTypesPage() {
                 </dd>
               </div>
             ))}
-          </dl>
+          </dl>}
           <RequestDefaultsFields draft={draft} system={system} onChange={(d) => setDraft({ ...draft, ...d })} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={save.isPending || settingPending || !draft.name.trim()}>{save.isPending ? 'Saving…' : 'Save config'}</Button>
+            <Button type="submit" disabled={save.isPending || settingPending || !draft.name.trim()}>{save.isPending ? 'Saving…' : 'Save booking type'}</Button>
             <Button type="button" variant="outline" disabled={save.isPending || settingPending} onClick={() => setDraft(null)}>Cancel</Button>
             <Button type="button" variant="outline" disabled={save.isPending} onClick={() => openSettingDialog({ action: 'save', name: '' })}><Plus /> Add custom setting</Button>
           </div>
@@ -191,7 +191,7 @@ export default function BookingTypesPage() {
             <Input id="custom-setting-name" value={settingDialog.name} maxLength={100} required autoFocus
               onChange={(e) => setSettingDialog({ ...settingDialog, name: e.target.value })} />
           </Field>
-          {settingDialog.code && <p className="text-sm text-muted-foreground">The new name appears in every booking config that uses this setting.</p>}
+          {settingDialog.code && <p className="text-sm text-muted-foreground">The new name appears in every booking type that uses this setting.</p>}
           {saveField.isError && <Note tone="error">{saveField.error.message}</Note>}
           <div className="flex gap-2">
             <Button disabled={settingPending || save.isPending || !settingDialog.name.trim()}>{settingDialog.code ? 'Save setting' : 'Add setting'}</Button>
@@ -210,10 +210,10 @@ export default function BookingTypesPage() {
         </div>
       </Dialog>
     )}
-    {list.isPending ? <LoadingRows /> : list.isError ? <QueryError error={list.error} what="view booking configs" /> : (
-      <Paged rows={list.data} noun="configs">{(pageRows) => (
+    {list.isPending ? <LoadingRows /> : list.isError ? <QueryError error={list.error} what="view booking types" /> : (
+      <Paged rows={list.data} noun="booking types">{(pageRows) => (
       <Table head={columns}>
-        {list.data.length === 0 && <EmptyRow cols={columns.length}>No booking configs available.</EmptyRow>}
+        {list.data.length === 0 && <EmptyRow cols={columns.length}>No booking types available.</EmptyRow>}
         {pageRows.map((config) => (
           <tr key={config.code} className="hover:bg-muted/40">
             <td className="px-4 py-3">
@@ -246,12 +246,7 @@ const num = (v: string) => (v.trim() === '' ? null : Number(v))
 /** Short list of what a config changes on new requests, for the table. */
 function defaultsSummary(c: RequestDefaults & { allowVendorBidding: boolean }) {
   const out: string[] = []
-  if (c.approvalMode) out.push(APPROVAL_LABEL[c.approvalMode])
   if (c.allowVendorBidding && c.maxBidResponses) out.push(`up to ${c.maxBidResponses} accepts`)
-  if (c.requestExpiryMin) out.push(`open ${c.requestExpiryMin} min`)
-  if (c.bidExpiryMin) out.push(`each offer ${c.bidExpiryMin} min`)
-  if (c.vehicleDetailsRequired === false) out.push('confirmed at approval')
-  else if (c.vehicleDetailsDueHours) out.push(`vehicle details within ${c.vehicleDetailsDueHours} h`)
   return out
 }
 
@@ -259,50 +254,15 @@ function RequestDefaultsFields({ draft, system, onChange }: {
   draft: BookingTypeInput; system?: BidConfig; onChange: (d: RequestDefaults) => void
 }) {
   const sys = (v?: number) => (v ? `System default: ${v}` : 'Empty uses the system default')
-  const details = draft.vehicleDetailsRequired == null ? '' : String(draft.vehicleDetailsRequired)
   return (
     <fieldset className="grid gap-3 rounded-md border p-3">
-      <legend className="px-1 text-sm font-medium">New requests with this config</legend>
-      <p className="text-sm text-muted-foreground">These fill the new request form. Leave a field empty to use the system default.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field id="bt-approval" label="Approval">
-          <select className={selectClass} value={draft.approvalMode ?? ''}
-            onChange={(e) => onChange({ approvalMode: (e.target.value || null) as ApprovalMode | null })}>
-            <option value="">System default (manual)</option>
-            {(Object.keys(APPROVAL_LABEL) as ApprovalMode[])
-              .filter((m) => draft.allowVendorBidding || m !== 'AUTO_LOWEST_RATE')
-              .map((m) => <option key={m} value={m}>{APPROVAL_LABEL[m]}</option>)}
-          </select>
+      <legend className="px-1 text-sm font-medium">New requests of this type</legend>
+      {draft.allowVendorBidding ? (
+        <Field id="bt-max" label="Most vendors who can accept" hint={sys(system?.maxBidResponses)}>
+          <Input type="number" min="1" max="20" inputMode="numeric" value={draft.maxBidResponses ?? ''}
+            onChange={(e) => onChange({ maxBidResponses: num(e.target.value) })} />
         </Field>
-        {draft.allowVendorBidding ? (
-          <Field id="bt-max" label="Most vendors who can accept" hint={sys(system?.maxBidResponses)}>
-            <Input type="number" min="1" max="20" inputMode="numeric" value={draft.maxBidResponses ?? ''}
-              onChange={(e) => onChange({ maxBidResponses: num(e.target.value) })} />
-          </Field>
-        ) : <p className="self-end pb-2 text-sm text-muted-foreground">Fixed rate: the first vendor who accepts gets it.</p>}
-        <Field id="bt-request-min" label="Request open for (minutes)" hint={sys(system?.requestExpiryMin)}>
-          <Input type="number" min="1" max="10080" inputMode="numeric" value={draft.requestExpiryMin ?? ''}
-            onChange={(e) => onChange({ requestExpiryMin: num(e.target.value) })} />
-        </Field>
-        <Field id="bt-offer-min" label="Each offer open for (minutes)" hint={sys(system?.bidExpiryMin)}>
-          <Input type="number" min="1" max="10080" inputMode="numeric" value={draft.bidExpiryMin ?? ''}
-            onChange={(e) => onChange({ bidExpiryMin: num(e.target.value) })} />
-        </Field>
-        <Field id="bt-details" label="Vehicle details after approval">
-          <select className={selectClass} value={details}
-            onChange={(e) => onChange({ vehicleDetailsRequired: e.target.value === '' ? null : e.target.value === 'true' })}>
-            <option value="">System default (required)</option>
-            <option value="true">Required</option>
-            <option value="false">Not needed: confirm at approval</option>
-          </select>
-        </Field>
-        {draft.vehicleDetailsRequired !== false && (
-          <Field id="bt-due" label="Vehicle details due within (hours)" hint={sys(system?.vehicleInfoHours)}>
-            <Input type="number" min="1" max="168" inputMode="numeric" value={draft.vehicleDetailsDueHours ?? ''}
-              onChange={(e) => onChange({ vehicleDetailsDueHours: num(e.target.value) })} />
-          </Field>
-        )}
-      </div>
+      ) : <p className="text-sm text-muted-foreground">Fixed rate: the first vendor who accepts gets it.</p>}
     </fieldset>
   )
 }

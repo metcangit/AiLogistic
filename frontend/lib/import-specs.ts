@@ -289,7 +289,8 @@ export const requestImport = (
     columns: [
       { header: 'From', required: true, help: 'Origin branch.', example: 'Delhi Hub' },
       { header: 'To', required: true, help: 'Destination branch.', example: 'Jaipur Depot' },
-      { header: 'Customer', required: true, example: 'Aarav Retail' },
+      { header: 'Customer', required: true, help: 'A customer account, or any name for a customer without one.', example: 'Aarav Retail' },
+      { header: 'Special instructions', help: 'Shown to the carriers. Optional.', example: 'Call 30 min before pickup' },
       { header: 'Vehicle type', required: true, example: 'Tempo 14 ft' },
       { header: 'Pickup', required: true, help: 'Date and time.', example: '2026-12-15 10:30' },
       { header: 'Delivery', required: true, help: 'After the pickup.', example: '2026-12-15 20:00' },
@@ -301,18 +302,22 @@ export const requestImport = (
     label: (r) => `${r.From} → ${r.To}`,
     parse: (r) => {
       const v = all({
-        originBranchCode: branch(r.From), destinationBranchCode: branch(r.To), customerCode: customer(r.Customer), vehicleTypeCode: type(r['Vehicle type']),
+        originBranchCode: branch(r.From), destinationBranchCode: branch(r.To), vehicleTypeCode: type(r['Vehicle type']),
         appointmentTime: moment(r.Pickup, 'Pickup'), deliveryTime: moment(r.Delivery, 'Delivery'),
         approvalMode: r.Approval ? approval(r.Approval) : 'MANUAL',
         expiryInMin: num(r['Request open for (minutes)'], 'Request open for', { min: 1, whole: true }),
         bidExpiryInMin: num(r['Each offer open for (minutes)'], 'Each offer open for', { min: 1, whole: true }),
       })
       if (typeof v === 'string') return v
+      // A name that matches a customer account uses the account; any other name is kept as typed.
+      const account = customer(r.Customer)
+      const who = typeof account === 'string' ? { customerCode: account } : { customerName: r.Customer.trim() }
+      const instructions = opt(r['Special instructions'] ?? '')
       const baseRate = toRate(r['Base rate (₹)'].replace(/[₹,\s]/g, ''))
       if (!baseRate) return 'Base rate must be an amount above zero, with at most two decimals.'
       if (v.deliveryTime <= v.appointmentTime) return 'Delivery must be after the pickup.'
       return {
-        ...v, baseRate, approvalMode: v.approvalMode as ApprovalMode,
+        ...v, ...who, ...(instructions ? { specialInstructions: instructions } : {}), baseRate, approvalMode: v.approvalMode as ApprovalMode,
         expiryInMin: v.expiryInMin ?? defaults?.requestExpiryMin ?? 60, bidExpiryInMin: v.bidExpiryInMin ?? defaults?.bidExpiryMin ?? 15,
       }
     },

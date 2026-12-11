@@ -7448,7 +7448,8 @@
           },
           "customerName": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "The customer account name, or the name typed in for a customer without an account. Hidden from carriers."
           },
           "vehicleTypeCode": {
             "type": "string",
@@ -7607,6 +7608,10 @@
           "vehicleDetailsDueHours": {
             "type": "integer",
             "nullable": true
+          },
+          "specialInstructions": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -7635,7 +7640,8 @@
           "customerCode": {
             "type": "string",
             "pattern": "^USR-[0-9]{6,}$",
-            "example": "USR-000001"
+            "example": "USR-000001",
+            "description": "A customer account. Give this or customerName."
           },
           "vehicleTypeCode": {
             "type": "string",
@@ -7686,12 +7692,23 @@
             "pattern": "^BTY-[0-9]{6,}$",
             "example": "BTY-000001",
             "description": "Optional active booking config. It controls whether vendors can submit their own rates."
+          },
+          "customerName": {
+            "type": "string",
+            "maxLength": 120,
+            "example": "Shree Ganesh Traders",
+            "description": "A customer without an account, typed in. Used when customerCode is empty."
+          },
+          "specialInstructions": {
+            "type": "string",
+            "maxLength": 1000,
+            "example": "Call Mr. Rao 30 minutes before pickup.",
+            "description": "Shown to the dispatcher and to every carrier that gets the offer."
           }
         },
         "required": [
           "originBranchCode",
           "destinationBranchCode",
-          "customerCode",
           "vehicleTypeCode",
           "appointmentTime",
           "deliveryTime",
@@ -8427,49 +8444,12 @@
             },
             "description": "Custom Yes/No values keyed by BCF code. Omit to preserve saved values, or use an empty object to clear them."
           },
-          "approvalMode": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "MANUAL",
-              "AUTO_FIRST_ACCEPT",
-              "AUTO_LOWEST_RATE",
-              null
-            ],
-            "description": "Approval used when a new request leaves it empty. Null uses MANUAL. AUTO_LOWEST_RATE needs allowVendorBidding."
-          },
           "maxBidResponses": {
             "type": "integer",
             "nullable": true,
             "minimum": 1,
             "maximum": 20,
             "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
-          },
-          "requestExpiryMin": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 1,
-            "maximum": 10080,
-            "description": "Request open time used when a new request leaves expiryInMin empty."
-          },
-          "bidExpiryMin": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 1,
-            "maximum": 10080,
-            "description": "Offer open time used when a new request leaves bidExpiryInMin empty."
-          },
-          "vehicleDetailsRequired": {
-            "type": "boolean",
-            "nullable": true,
-            "description": "False confirms the booking at approval. Null means required."
-          },
-          "vehicleDetailsDueHours": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 1,
-            "maximum": 168,
-            "description": "Hours the carrier has to send vehicle details after approval."
           }
         },
         "required": [
@@ -8520,49 +8500,12 @@
             },
             "description": "Custom Yes/No values keyed by BCF code."
           },
-          "approvalMode": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "MANUAL",
-              "AUTO_FIRST_ACCEPT",
-              "AUTO_LOWEST_RATE",
-              null
-            ],
-            "description": "Approval used when a new request leaves it empty. Null uses MANUAL. AUTO_LOWEST_RATE needs allowVendorBidding."
-          },
           "maxBidResponses": {
             "type": "integer",
             "nullable": true,
             "minimum": 1,
             "maximum": 20,
             "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
-          },
-          "requestExpiryMin": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 1,
-            "maximum": 10080,
-            "description": "Request open time used when a new request leaves expiryInMin empty."
-          },
-          "bidExpiryMin": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 1,
-            "maximum": 10080,
-            "description": "Offer open time used when a new request leaves bidExpiryInMin empty."
-          },
-          "vehicleDetailsRequired": {
-            "type": "boolean",
-            "nullable": true,
-            "description": "False confirms the booking at approval. Null means required."
-          },
-          "vehicleDetailsDueHours": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 1,
-            "maximum": 168,
-            "description": "Hours the carrier has to send vehicle details after approval."
           }
         },
         "required": [

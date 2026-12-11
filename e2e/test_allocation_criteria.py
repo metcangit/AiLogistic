@@ -36,9 +36,9 @@ with sync_playwright() as p:
     def new_request(origin, dest, vtype):
         d.goto(B + '/bookings'); d.wait_for_load_state('networkidle')
         d.get_by_role('button', name='New booking request').click(); dlg = d.get_by_role('dialog')
-        for label, value in [('Origin branch', origin), ('Destination branch', dest), ('Vehicle type', vtype), ('Customer', 'Meridian Foods')]:
+        for label, value in [('Origin branch', origin), ('Destination branch', dest), ('Vehicle type', vtype), ]:
             dlg.get_by_label(label).select_option(label=value)
-        dlg.get_by_label('Base rate (INR)').fill('40000')
+        dlg.get_by_label('Customer').fill('Meridian Foods'); dlg.get_by_label('Base rate (INR)').fill('40000')
         dlg.get_by_role('button', name=re.compile('Create and send')).click()
         return dlg
     new_request('Mumbai Hub', 'Pune Hub', 'Truck 20 ft')

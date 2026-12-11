@@ -77,6 +77,7 @@ export interface BookingRequest {
   destinationBranchName: string | null
   customerCode?: string | null
   customerName?: string | null
+  specialInstructions?: string | null
   vehicleTypeCode: string | null
   vehicleTypeName: string | null
   appointmentTime: string | null
@@ -115,7 +116,10 @@ export interface CreateRequestBody {
   bookingTypeCode?: string
   originBranchCode: string
   destinationBranchCode: string
-  customerCode: string
+  /** A customer account, or customerName for a customer typed in. */
+  customerCode?: string
+  customerName?: string
+  specialInstructions?: string
   vehicleTypeCode: string
   appointmentTime: string
   deliveryTime: string

@@ -65,7 +65,7 @@ func (s *Service) DeleteBookingConfigField(ctx context.Context, code string) err
 		}
 		if used {
 			return &Error{Status: http.StatusConflict, Code: "CONFLICT",
-				Message: "Remove this setting from every booking config and save those configs before deleting it."}
+				Message: "Remove this setting from every booking type and save those types before deleting it."}
 		}
 		return s.repo.deleteBookingConfigField(ctx, code)
 	})

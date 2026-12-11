@@ -59,6 +59,8 @@ type request struct {
 	OriginBranchCode       *string
 	DestinationBranchCode  *string
 	CustomerCode           *string
+	CustomerName           *string // typed in when the customer has no account
+	SpecialInstructions    *string
 	VehicleTypeCode        *string
 	AppointmentTime        *time.Time
 	DeliveryTime           *time.Time
@@ -112,6 +114,7 @@ type BookingRequest struct {
 	DestinationBranchName  *string         `json:"destinationBranchName"`
 	CustomerCode           *string         `json:"customerCode"`
 	CustomerName           *string         `json:"customerName"`
+	SpecialInstructions    *string         `json:"specialInstructions"`
 	VehicleTypeCode        *string         `json:"vehicleTypeCode"`
 	VehicleTypeName        *string         `json:"vehicleTypeName"`
 	AppointmentTime        *time.Time      `json:"appointmentTime"`
@@ -226,6 +229,8 @@ type CreateRequestInput struct {
 	OriginBranchCode      string          `json:"originBranchCode"`
 	DestinationBranchCode string          `json:"destinationBranchCode"`
 	CustomerCode          string          `json:"customerCode"`
+	CustomerName          string          `json:"customerName"` // instead of customerCode: a customer without an account
+	SpecialInstructions   string          `json:"specialInstructions"`
 	VehicleTypeCode       string          `json:"vehicleTypeCode"`
 	AppointmentTime       time.Time       `json:"appointmentTime"`
 	DeliveryTime          time.Time       `json:"deliveryTime"`
