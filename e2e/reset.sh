@@ -9,7 +9,7 @@ PASSWORD="${E2E_PASSWORD:-demo-password-1}"
 LOG="${E2E_API_LOG:-/tmp/e2e-api.log}"
 
 pkill -f "$E2E_BIN/api" 2>/dev/null || true
-psql "$E2E_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null
+psql "$E2E_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null
 for f in $(ls "$ROOT"/backend/internal/database/migrations/*.up.sql | sort); do
   psql "$E2E_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null
 done

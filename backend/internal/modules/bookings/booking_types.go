@@ -36,7 +36,7 @@ func validateBookingType(in BookingTypeInput) (BookingTypeInput, error) {
 		fields["name"] = "must be between 1 and 100 characters"
 	}
 	if in.AllowVendorBidding == nil {
-		fields["allowVendorBidding"] = "choose whether vendors can submit a bid rate"
+		fields["allowVendorBidding"] = "choose whether vendors set their own rates"
 	}
 	if len(fields) != 0 {
 		return BookingTypeInput{}, validation("Some fields need attention.", fields)

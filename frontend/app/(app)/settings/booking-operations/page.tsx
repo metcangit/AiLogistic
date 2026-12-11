@@ -93,7 +93,7 @@ function RebroadcastRequest() {
             <span>{booking.originBranchName} → {booking.destinationBranchName}</span>
             <StatusPill code={booking.statusCode} />
           </div>
-          {!open && <Note>Rebroadcast is available while bidding is open.</Note>}
+          {!open && <Note>Rebroadcast is available while offers are open.</Note>}
           {rebroadcast.isError && <Note tone="error">{problem(rebroadcast.error)}</Note>}
           {sent !== undefined && <Note tone="good">{sent === 0
             ? 'No new eligible carriers at this priority.'

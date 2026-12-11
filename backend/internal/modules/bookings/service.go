@@ -160,7 +160,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			mode = ModeAcceptWithRate
 			if !*selected.AllowVendorBidding {
 				if in.ApprovalMode == ApprovalAutoLowestRate {
-					return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval requires vendor bidding"})
+					return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
 				}
 				mode, maxResp = ModeAcceptOnly, 1
 			}
@@ -367,7 +367,7 @@ func (s *Service) UpdateRequest(ctx context.Context, code string, in UpdateReque
 		}
 		if in.ApprovalMode != nil {
 			if q.BookingTypeCode != nil && deref(q.BidMode) == ModeAcceptOnly && *in.ApprovalMode == ApprovalAutoLowestRate {
-				return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval requires vendor bidding"})
+				return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
 			}
 			q.ApprovalMode = in.ApprovalMode
 		}

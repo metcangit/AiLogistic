@@ -50,7 +50,7 @@ export default function BookingTypesPage() {
   const selectedCustomField = selectedField && !selectedField.settingKey ? selectedField : null
   const selectedValue = draft && selectedField ? valueFor(draft, selectedField) : undefined
   const settingPending = saveField.isPending || deleteField.isPending
-  const columns = ['Name', 'Vendor bidding', 'Status', ...(canManage ? ['Actions'] : [])]
+  const columns = ['Name', 'Vendor rates', 'Status', ...(canManage ? ['Actions'] : [])]
 
   const openSettingDialog = (dialog: SettingDialog) => {
     saveField.reset()
@@ -219,7 +219,7 @@ export default function BookingTypesPage() {
                 </div>
               ))}
             </td>
-            <td className="px-4 py-3">{config.allowVendorBidding ? 'Allowed' : 'Off'}</td>
+            <td className="px-4 py-3">{config.allowVendorBidding ? 'Vendors set rates' : 'Fixed rate'}</td>
             <td className="px-4 py-3"><StatusBadge active={config.isActive} /></td>
             {canManage && (
               <td className="px-4 py-3">
