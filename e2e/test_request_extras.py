@@ -1,4 +1,4 @@
-"""New request: customer typed in (account or any name), special instructions for carriers, and "Booking type" wording."""
+"""New request: customer typed in, special instructions for carriers, and the Support bidding switch."""
 from common import BASE, SHOTS, TMP, finish, sql  # noqa: F401
 import re
 from playwright.sync_api import sync_playwright, expect
@@ -26,7 +26,8 @@ with sync_playwright() as p:
         dlg.get_by_label('Base rate (INR)').fill('15000')
         return dlg, hint
     dlg, hint = new_request('')
-    ok('the form says "Booking type"', dlg.get_by_label('Booking type').count() == 1 and dlg.get_by_label('Booking config').count() == 0)
+    ok('the form offers Support bidding', dlg.get_by_role('switch', name='Support bidding').is_checked()
+       and dlg.get_by_label('Booking type').count() == 0)
     dlg.get_by_role('button', name=re.compile('Create and send')).click()
     ok('customer is required', dlg.get_by_text('Enter the customer').count() == 1)
 

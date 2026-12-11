@@ -83,7 +83,9 @@ func run() int {
 	bookingHandler := bookings.NewHandler(bookingService, logger, protected, cfg.InternalSecret)
 	capacityHandler := vehiclecapacities.NewHandler(
 		vehiclecapacities.NewService(vehiclecapacities.NewRepository(pool), cfg.BusinessLocation), logger, protected)
-	go runExpiry(ctx, bookingService, cfg.Bid.ExpiryEvery, logger)
+	if cfg.Bid.ExpiryEvery > 0 {
+		go runExpiry(ctx, bookingService, cfg.Bid.ExpiryEvery, logger)
+	}
 
 	if err := server.Run(ctx, cfg.Port, server.NewRouter(logger, cfg.CORSOrigins, authHandler, usersHandler, locationsHandler, assignmentsHandler, fleetHandler, bookingHandler, priorityHandler, addressesHandler, statusesHandler, capacityHandler), logger); err != nil {
 		logger.Error("HTTP server failed", "error", err)

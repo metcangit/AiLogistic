@@ -1,0 +1,2 @@
+# Install in the API host user's crontab after setting the absolute path.
+* * * * * /bin/sh "/absolute/path/to/project/backend/deploy/cron/booking-expiry.sh"

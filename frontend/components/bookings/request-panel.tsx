@@ -29,7 +29,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
     return <SidePanel title={code} onClose={onClose}>{error ? <Note tone="error">{problem(error)}</Note> : <p className="text-sm text-muted-foreground">Loading…</p>}</SidePanel>
   }
   const rateMode = r.bidMode === 'ACCEPT_WITH_RATE'
-  const direct = r.supportBidding === false
+  const direct = r.supportBidding === false && !r.bidMode
   const canAssign = r.statusCode === 'BR_PENDING_ALLOCATION' && can(user?.role, 'bookings:approve')
   const canCancel = ['BR_PENDING_ALLOCATION', 'BR_PENDING_BID', 'BR_PENDING_APPROVAL', 'BR_VEHICLE_INFO_PENDING'].includes(r.statusCode ?? '') && can(user?.role, 'bookings:cancel')
   const bidding = isBidding(r.statusCode)

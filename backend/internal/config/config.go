@@ -104,6 +104,9 @@ func Load() (Config, error) {
 	if cfg.InternalSecret != "" && utf8.RuneCountInString(cfg.InternalSecret) < 24 {
 		return Config{}, errors.New("INTERNAL_SECRET must be at least 24 characters when set")
 	}
+	if cfg.Bid.ExpiryEvery == 0 && cfg.InternalSecret == "" {
+		return Config{}, errors.New("INTERNAL_SECRET is required when BID_EXPIRY_EVERY=0")
+	}
 	return cfg, nil
 }
 
@@ -130,6 +133,10 @@ func loadBidConfig() (BidConfig, error) {
 	}
 	if bid.BidMode == "ACCEPT_ONLY" {
 		bid.MaxBidResponses = 1
+	}
+	if os.Getenv("BID_EXPIRY_EVERY") == "0" {
+		bid.ExpiryEvery = 0
+		return bid, nil
 	}
 	var err error
 	if bid.ExpiryEvery, err = loadDuration("BID_EXPIRY_EVERY", time.Minute); err != nil {

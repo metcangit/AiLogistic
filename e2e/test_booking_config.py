@@ -15,7 +15,7 @@ with sync_playwright() as p:
 
     a = page('admin@demo.ailogistic.in')
     a.goto(B + '/masters/booking-types'); a.wait_for_load_state('networkidle')
-    a.get_by_role('button', name='Edit Competitive rates').click()
+    a.get_by_role('button', name='Edit Vendor-priced offers').click()
     form = a.locator('form').first
     gone = [l for l in ['Approval', 'Request open for (minutes)', 'Each offer open for (minutes)', 'Vehicle details after approval', 'Vehicle details due within (hours)']
             if form.get_by_label(l, exact=True).count()]
@@ -24,29 +24,31 @@ with sync_playwright() as p:
     a.get_by_label('Most vendors who can accept').fill('2')
     a.get_by_role('button', name='Save booking type').click()
     expect(a.get_by_text('Booking type saved.')).to_be_visible()
-    row = a.locator('main tr', has_text='Competitive rates').inner_text()
+    row = a.locator('main tr', has_text='Vendor-priced offers').inner_text()
     ok('table shows max accepts only', 'up to 2 accepts' in row and 'open 60 min' not in row, row.replace('\n', ' | '))
     ok('saved; old per-config values cleared', sql("select max_bid_responses||' '||coalesce(approval_mode,'-')||' '||coalesce(request_expiry_min::text,'-') "
-                                                   "from booking_types where name='Competitive rates'") == '2 - -')
+                                                   "from booking_types where name='Vendor-priced offers'") == '2 - -')
     a.screenshot(path=SHOTS + '/booking-config-form.png', full_page=True)
 
     d = page('dispatcher@demo.ailogistic.in')
     d.goto(B + '/bookings'); d.wait_for_load_state('networkidle')
     d.get_by_role('button', name='New booking request').click()
     dlg = d.get_by_role('dialog')
-    dlg.get_by_label('Booking type').select_option(label='Competitive rates')
+    ok('new bookings use the bidding toggle', dlg.get_by_role('switch', name='Support bidding').is_checked()
+       and dlg.get_by_label('Booking type').count() == 0)
     rq, of = dlg.get_by_label('Request open for (minutes)'), dlg.get_by_label('Each offer open for (minutes)')
     got = (rq.input_value(), of.input_value(), rq.get_attribute('placeholder'), of.get_attribute('placeholder'))
     ok('times start empty, showing the defaults', got == ('', '', '60', '15'), got)
     ok('no approval choice (the allocation rule decides)', dlg.get_by_label('Approval').count() == 0)
-    ok('form explains the config', 'up to 2 can accept' in dlg.inner_text())
     for label, value in [('Origin branch', 'Delhi Hub'), ('Destination branch', 'Jaipur Depot'), ('Vehicle type', 'Tempo 14 ft'), ]:
         dlg.get_by_label(label).select_option(label=value)
     dlg.get_by_label('Customer').fill('Meridian Foods'); dlg.get_by_label('Base rate (INR)').fill('18000')
     dlg.get_by_role('button', name=re.compile('Create and send')).click()
     msg = d.get_by_text(re.compile(r'BKR-\d+ created and sent')); expect(msg).to_be_visible()
     code = re.search(r'BKR-\d+', msg.inner_text()).group(0)
-    ok('request saved with the config max accepts and default times', sql(f"select max_bid_responses||' '||vehicle_details_required||' '||expiry_in_min||' '||bid_expiry_in_min from booking_requests where code='{code}'") == '2 true 60 15', code)
+    ok('request saved without a booking type and with default times', sql(
+        f"select (booking_type_code is null)||' '||vehicle_details_required||' '||expiry_in_min||' '||bid_expiry_in_min "
+        f"from booking_requests where code='{code}'") == 'true true 60 15', code)
     ok('no browser errors', not errs, errs[:3]); br.close()
 print(f'{sum(res)}/{len(res)} passed')
 finish(all(res))

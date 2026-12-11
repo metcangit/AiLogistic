@@ -244,6 +244,7 @@ type ListFilter struct {
 // ---- inputs ----
 
 type CreateRequestInput struct {
+	SupportBidding        *bool           `json:"supportBidding"`
 	BookingTypeCode       string          `json:"bookingTypeCode"`
 	OriginBranchCode      string          `json:"originBranchCode"`
 	DestinationBranchCode string          `json:"destinationBranchCode"`

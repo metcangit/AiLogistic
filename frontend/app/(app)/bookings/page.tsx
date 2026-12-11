@@ -142,7 +142,7 @@ function Board() {
         <NewRequestDialog key={copyCode ?? 'new'} copyFrom={copy.data} onClose={() => go({ new: null, copy: null })}
           onCreated={(request) => {
             const vendors = request.bids?.length ?? 0
-            setFlash(request.supportBidding === false
+            setFlash(request.statusCode === 'BR_PENDING_ALLOCATION'
               ? `${request.code} created and ready for allocation.`
               : `${request.code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`)
             go({ new: null, copy: null, request: request.code, tab: null, page: null })

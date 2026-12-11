@@ -169,7 +169,6 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			return err
 		}
 		mode, maxResp := s.cfg.BidMode, s.cfg.MaxBidResponses
-		supportBidding := true
 		detailsRequired, dueHours := ptr(true), ptr(s.cfg.VehicleInfoHours)
 		var typeCode, typeName *string
 		if in.BookingTypeCode != "" {
@@ -178,14 +177,23 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 				return err
 			}
 			typeCode, typeName = &selected.Code, selected.Name
-			supportBidding = selected.SupportBidding == nil || *selected.SupportBidding
 			mode = ModeAcceptWithRate
 			if selected.MaxBidResponses != nil {
 				maxResp = *selected.MaxBidResponses
 			}
-			if !*selected.AllowVendorBidding {
-				mode, maxResp = ModeAcceptOnly, 1
+			if !*selected.AllowVendorBidding || (selected.SupportBidding != nil && !*selected.SupportBidding) {
+				mode = ModeAcceptOnly
 			}
+		}
+		if in.SupportBidding != nil {
+			mode = ModeAcceptOnly
+			if *in.SupportBidding {
+				mode = ModeAcceptWithRate
+			}
+		}
+		supportBidding := mode == ModeAcceptWithRate
+		if !supportBidding {
+			maxResp = 1
 		}
 		for _, f := range []struct{ key, code string }{{"originBranchCode", in.OriginBranchCode}, {"destinationBranchCode", in.DestinationBranchCode}} {
 			active, err := s.branches.LockAssignmentBranch(ctx, f.code)
@@ -222,17 +230,12 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
 			BaseRate: in.BaseRate, AdditionalData: in.AdditionalData,
 		}
-		if !supportBidding {
-			q.StatusCode = ptr(BRPendingAllocation)
-			code, err = s.repo.insertRequest(ctx, q, actor)
-			if err != nil {
-				return err
-			}
-			return s.repo.addHistory(ctx, code, nil, BRPendingAllocation, "Request created; ready for allocation", "", actor)
-		}
 		approvalMode := approvalForStrategy(deref(rule.Strategy))
-		if typeCode != nil && mode == ModeAcceptOnly && approvalMode == ApprovalAutoLowestRate {
-			return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
+		if !supportBidding && approvalMode == ApprovalAutoLowestRate {
+			if in.ApprovalMode == ApprovalAutoLowestRate {
+				return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
+			}
+			approvalMode = ApprovalManual
 		}
 		broadcast, err := s.allocator.BroadcastSettings(ctx)
 		if err != nil {
@@ -252,7 +255,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 				return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR",
 					fmt.Sprintf("No carrier on this lane has a free vehicle that day (%s). Choose another day, or switch off the \"Free vehicle on the pickup day\" allocation criteria.", group.Skipped[0].Reason))
 			}
-			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier is set up for this lane and vehicle type with an active vehicle, so nobody could bid.")
+			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier with an active vehicle is set up to receive offers for this lane and vehicle type.")
 		}
 		expires := now.Add(time.Duration(in.ExpiryInMin) * time.Minute)
 		q.BidExpiryInMin, q.BidBroadcastMode = &in.BidExpiryInMin, ptr(string(broadcast.Mode))
@@ -460,7 +463,7 @@ func (s *Service) UpdateRequest(ctx context.Context, code string, in UpdateReque
 			q.BaseRate = in.BaseRate
 		}
 		if in.ApprovalMode != nil {
-			if q.BookingTypeCode != nil && deref(q.BidMode) == ModeAcceptOnly && *in.ApprovalMode == ApprovalAutoLowestRate {
+			if deref(q.BidMode) == ModeAcceptOnly && *in.ApprovalMode == ApprovalAutoLowestRate {
 				return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
 			}
 			q.ApprovalMode = in.ApprovalMode

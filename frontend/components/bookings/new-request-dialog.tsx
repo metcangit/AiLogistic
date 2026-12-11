@@ -8,7 +8,6 @@ import { Loader2 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import { localInput, MODE_LABEL, toRate, type BookingRequest } from '@/lib/bookings'
 import { useBidConfig, useCreateRequest, useCustomers, useVehicleTypes } from '@/hooks/use-bookings'
-import { useBookingTypes } from '@/hooks/use-booking-types'
 import { useBranches } from '@/hooks/use-locations'
 import { useLanePriorities } from '@/hooks/use-priorities'
 import { useAuth } from '@/lib/auth'
@@ -16,11 +15,11 @@ import { can } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
+import { SwitchField } from '@/components/ui/switch-field'
 import { Dialog, Note, problem, selectClass } from './parts'
 
 const schema = z
   .object({
-    bookingTypeCode: z.string(),
     originBranchCode: z.string().min(1, 'Choose the origin branch'),
     destinationBranchCode: z.string().min(1, 'Choose the destination branch'),
     vehicleTypeCode: z.string().min(1, 'Choose a vehicle type'),
@@ -41,7 +40,7 @@ const schema = z
   .refine((v) => new Date(v.deliveryTime) > new Date(v.appointmentTime), { path: ['deliveryTime'], message: 'Must be after the appointment time' })
 type Values = z.infer<typeof schema>
 
-const FIELDS = ['bookingTypeCode', 'originBranchCode', 'destinationBranchCode', 'vehicleTypeCode', 'baseRate', 'customer', 'specialInstructions', 'appointmentTime', 'deliveryTime', 'expiryInMin', 'bidExpiryInMin'] as const
+const FIELDS = ['originBranchCode', 'destinationBranchCode', 'vehicleTypeCode', 'baseRate', 'customer', 'specialInstructions', 'appointmentTime', 'deliveryTime', 'expiryInMin', 'bidExpiryInMin'] as const
 
 /** The form filled from an earlier request. Times keep their length and time of day; a pickup already past moves
  * to the next day at the same time, so the copy can be sent as it stands. */
@@ -51,7 +50,6 @@ function copied(r: BookingRequest, now: number, bidExpiryMin: number): Values {
   const span = r.deliveryTime && r.appointmentTime ? Math.max(3600e3, new Date(r.deliveryTime).getTime() - new Date(r.appointmentTime).getTime()) : 10 * 3600e3
   while (pickup <= now + 3600e3) pickup += day
   return {
-    bookingTypeCode: r.bookingTypeCode ?? '',
     originBranchCode: r.originBranchCode ?? '', destinationBranchCode: r.destinationBranchCode ?? '', vehicleTypeCode: r.vehicleTypeCode ?? '',
     baseRate: r.baseRate ? r.baseRate.replace(/\.00$/, '') : '', customer: r.customerName ?? '', specialInstructions: r.specialInstructions ?? '',
     appointmentTime: localInput(pickup), deliveryTime: localInput(pickup + span),
@@ -62,30 +60,24 @@ function copied(r: BookingRequest, now: number, bidExpiryMin: number): Values {
 export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: () => void; onCreated: (request: BookingRequest) => void; copyFrom?: BookingRequest }) {
   const { user, branches: assignedBranches } = useAuth()
   const cfg = useBidConfig().data
-  const bookingTypes = useBookingTypes(true, can(user?.role, 'booking_types:read'))
   const branches = useBranches()
   const customers = useCustomers()
   const types = useVehicleTypes()
   const create = useCreateRequest()
   const [failure, setFailure] = useState<string | null>(null)
+  const [bidding, setBidding] = useState(copyFrom?.bidMode ? copyFrom.bidMode === 'ACCEPT_WITH_RATE' : copyFrom?.supportBidding !== false)
   const start = useMemo(() => Date.now(), [])
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: copyFrom ? copied(copyFrom, start, cfg?.bidExpiryMin ?? 15) : {
-      bookingTypeCode: '',
       originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', baseRate: '', customer: '', specialInstructions: '',
       appointmentTime: localInput(start + 24 * 3600e3), deliveryTime: localInput(start + 34 * 3600e3),
       expiryInMin: '', bidExpiryInMin: '',
     },
   })
   const { errors, isSubmitting } = form.formState
-  const { resetField } = form
   // Warn when the request closes before every priority group on the lane can be asked.
-  const bookingTypeCode = form.watch('bookingTypeCode')
-  const selectedType = bookingTypes.data?.find((type) => type.code === bookingTypeCode)
-  const bidding = selectedType?.supportBidding !== false
-  const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), bidding && can(user?.role, 'bid_priorities:read'))
-  const responseMode = selectedType ? selectedType.allowVendorBidding ? 'ACCEPT_WITH_RATE' : 'ACCEPT_ONLY' : cfg?.bidMode
+  const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), can(user?.role, 'bid_priorities:read'))
   const groups = new Set((lane.data ?? []).filter((p) => p.isActive !== false).map((p) => p.priority)).size
   const defaultRequestMin = cfg?.requestExpiryMin ?? 60, defaultBidMin = cfg?.bidExpiryMin ?? 15
   const requestMin = Number(form.watch('expiryInMin')) || defaultRequestMin
@@ -109,10 +101,6 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
 
   async function submit(v: Values) {
     setFailure(null)
-    if (v.bookingTypeCode && !selectedType) {
-      form.setError('bookingTypeCode', { message: 'Choose an available booking type or System defaults.' })
-      return
-    }
     try {
       const r = await create.mutateAsync({
         originBranchCode: v.originBranchCode, destinationBranchCode: v.destinationBranchCode,
@@ -120,9 +108,9 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
         ...(account(v.customer) ? { customerCode: account(v.customer)!.code } : { customerName: v.customer.trim() }),
         ...(v.specialInstructions.trim() ? { specialInstructions: v.specialInstructions.trim() } : {}),
         vehicleTypeCode: v.vehicleTypeCode, baseRate: toRate(v.baseRate)!,
-        ...(selectedType ? { bookingTypeCode: selectedType.code } : {}),
-        ...(bidding && v.expiryInMin.trim() ? { expiryInMin: Number(v.expiryInMin) } : {}),
-        ...(bidding && v.bidExpiryInMin.trim() ? { bidExpiryInMin: Number(v.bidExpiryInMin) } : {}),
+        supportBidding: bidding,
+        ...(v.expiryInMin.trim() ? { expiryInMin: Number(v.expiryInMin) } : {}),
+        ...(v.bidExpiryInMin.trim() ? { bidExpiryInMin: Number(v.bidExpiryInMin) } : {}),
         appointmentTime: new Date(v.appointmentTime).toISOString(), deliveryTime: new Date(v.deliveryTime).toISOString(),
       })
       onCreated(r)
@@ -138,7 +126,7 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
           placed = true
         }
       }
-      if (typeof details?.approvalMode === 'string') setFailure(`Booking type approval: ${details.approvalMode}`)
+      if (typeof details?.approvalMode === 'string') setFailure(details.approvalMode.replace(/^./, (c) => c.toUpperCase()))
       else if (!placed) setFailure(problem(e))
     }
   }
@@ -151,22 +139,11 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
     <Dialog title={copyFrom ? `New booking request (copy of ${copyFrom.code})` : 'New booking request'} onClose={onClose}>
       <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
         {failure && <Note tone="error">{failure}</Note>}
-        <Field id="nr-booking-type" label="Booking type" error={errors.bookingTypeCode?.message}>
-          <select className={selectClass} {...form.register('bookingTypeCode', {
-            onChange: (event) => {
-              const type = bookingTypes.data?.find((item) => item.code === event.target.value)
-              if (type?.supportBidding === false) {
-                resetField('expiryInMin', { defaultValue: '' })
-                resetField('bidExpiryInMin', { defaultValue: '' })
-              }
-            },
-          })}>
-            <option value="">System defaults</option>
-            {bookingTypeCode && !selectedType && <option value={bookingTypeCode} disabled>{copyFrom?.bookingTypeName ?? bookingTypeCode} (unavailable)</option>}
-            {bookingTypes.data?.map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
-          </select>
-        </Field>
-        {bookingTypes.isError && <Note tone="error">Booking types could not be loaded.</Note>}
+        <SwitchField id="nr-support-bidding" label="Support bidding" aria-label="Support bidding"
+          hint={bidding
+            ? `${MODE_LABEL.ACCEPT_WITH_RATE} · Vendors can submit their own rate.`
+            : `${MODE_LABEL.ACCEPT_ONLY} · Vendors can accept or reject the fixed rate.`}
+          checked={bidding} disabled={isSubmitting} onChange={(event) => setBidding(event.target.checked)} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="nr-origin" label="Origin branch" hint={isDispatcher ? 'Choose one of your active assigned branches.' : undefined} error={errors.originBranchCode?.message}>
             <select className={selectClass} {...form.register('originBranchCode')}>{opts(originBranches, 'Choose a branch')}</select>
@@ -174,7 +151,7 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
           <Field id="nr-dest" label="Destination branch" error={errors.destinationBranchCode?.message}>
             <select className={selectClass} {...form.register('destinationBranchCode')}>{opts(activeBranches, 'Choose a branch')}</select>
           </Field>
-          <Field id="nr-type" label="Vehicle type" hint={bidding ? "The lane and vehicle type determine eligible carriers." : undefined} error={errors.vehicleTypeCode?.message}>
+          <Field id="nr-type" label="Vehicle type" hint="The lane and vehicle type determine eligible carriers." error={errors.vehicleTypeCode?.message}>
             <select className={selectClass} {...form.register('vehicleTypeCode')}>{opts(activeTypes, 'Choose a vehicle type')}</select>
           </Field>
           <Field id="nr-rate" label="Base rate (INR)" error={errors.baseRate?.message}>
@@ -187,30 +164,21 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
             <Input type="datetime-local" {...form.register('deliveryTime')} />
           </Field>
         </div>
-        <Field id="nr-instructions" label="Special instructions (optional)" hint={bidding ? "Every carrier that gets the offer sees this." : "The assigned carrier can see this."}
+        <Field id="nr-instructions" label="Special instructions (optional)" hint="Every carrier that gets the offer sees this."
           error={errors.specialInstructions?.message}>
           <textarea rows={3} maxLength={1000} placeholder="e.g. Call Mr. Rao 30 minutes before pickup. Fragile goods."
             className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
             {...form.register('specialInstructions')} />
         </Field>
-        {!bidding ? <Note>This booking will be ready for staff allocation.</Note> : responseMode && (
-          <Note>
-            {selectedType
-              ? [selectedType.allowVendorBidding
-                ? `Vendors can submit and update their own rates${selectedType.maxBidResponses ? `; up to ${selectedType.maxBidResponses} can accept` : ''}.`
-                : 'Vendors can accept or decline the fixed-rate offer.'].join(' ')
-              : `System response mode: ${MODE_LABEL[responseMode]}.`}
-          </Note>
-        )}
-        {bidding && <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field id="nr-expiry" label="Request open for (minutes)" hint={`Left empty: ${defaultRequestMin}.`} error={errors.expiryInMin?.message}>
             <Input type="number" min="1" inputMode="numeric" placeholder={String(defaultRequestMin)} {...form.register('expiryInMin')} />
           </Field>
           <Field id="nr-bid-expiry" label="Each offer open for (minutes)" hint={`Then the next priority is asked. Left empty: ${defaultBidMin}.`} error={errors.bidExpiryInMin?.message}>
             <Input type="number" min="1" inputMode="numeric" placeholder={String(defaultBidMin)} {...form.register('bidExpiryInMin')} />
           </Field>
-        </div>}
-        {bidding && cfg?.broadcastMode !== 'ALL_AT_ONCE' && groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
+        </div>
+        {cfg?.broadcastMode !== 'ALL_AT_ONCE' && groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
           <Note tone="error">
             This lane has {groups} priority groups. With {bidMin}-minute offers, only the first {reachable} can be asked before the request closes after {requestMin} minutes.
             Keep the request open for at least {groups * bidMin} minutes, or shorten each offer.
@@ -224,7 +192,7 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
           {(customers.data ?? []).map((c) => <option key={c.code} value={c.name ?? c.code} />)}
         </datalist>
         <div className="flex gap-2 pt-1">
-          <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}{bidding ? 'Create and send offers' : 'Create booking'}</Button>
+          <Button type="submit" disabled={isSubmitting}>{isSubmitting && <Loader2 className="animate-spin" />}Create and send offers</Button>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         </div>
       </form>

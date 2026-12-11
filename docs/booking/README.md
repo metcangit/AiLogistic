@@ -10,7 +10,7 @@ In **Settings → Booking operations**, look up an open booking by code and choo
 
 Dispatchers can create and manage bookings whose origin is one of their active assigned branches. Their booking list, status counts, bids, history and manual expiry job use the same scope. The destination can be any active branch. Managers and admins can work across branches, and vendors continue to see bids for their carrier.
 
-Administrators maintain **Masters → Booking types**. With **Support bidding** on, vendors receive offers and either submit their own rate or accept the fixed rate, depending on the type’s vendor-rate setting. With it off, a new booking goes to **Ready for allocation** without sending offers. Staff select an eligible carrier in the booking details, and the selected carrier can then submit its vehicle and driver details. Changes to a booking type apply to new bookings. The **Setting** dropdown also supports administrator-defined Yes/No values.
+Choose **Support bidding** on the new-booking form. In both modes, eligible carriers receive offers. With bidding on, vendors submit their own rates. With bidding off, vendors accept or decline at the booking’s base rate. Staff can still assign a carrier to older bookings in **Ready for allocation**. Administrators maintain **Masters → Booking types**, which also supports custom Yes/No settings.
 
 Booking and bid writes require an `Idempotency-Key`. Retrying the same request with the same key returns the saved response, even when both submissions arrive together. Reusing the key for a different endpoint or payload returns `422 IDEMPOTENCY_KEY_REUSED`. The booking screens also share an in-flight write across repeat clicks on the same action.
 
@@ -73,3 +73,9 @@ A 3-minute recording of this walkthrough, followed by the admin screens (carrier
 ## Settings
 
 `BID_MODE` (`ACCEPT_ONLY` or `ACCEPT_WITH_RATE`), `BID_MAX_RESPONSES`, `BID_REQUEST_EXPIRY_MIN` (default 60), `BID_EXPIRY_MIN` (default 15), `BID_VEHICLE_INFO_HOURS`, `BID_EXPIRY_EVERY` (how often the API runs the expiry job itself) and `INTERNAL_SECRET` (lets an outside scheduler call the expiry job). See `backend/.env.example`.
+
+### Booking expiry via cron
+
+For a deployment that uses system cron, add the entry from `backend/deploy/cron/booking-expiry.crontab` to the API host user's crontab with the actual absolute path. It runs every minute and calls the booking expiry job on the local API. The script reads `backend/.env` by default and accepts an alternate environment file as its first argument. Set `INTERNAL_SECRET` to the same value for the API and the script. Generate a suitable value with `openssl rand -hex 32`.
+
+Restart the API with `BID_EXPIRY_EVERY=0` once cron is configured to hand scheduling over to cron. The standard local setup runs the expiry job inside the API every minute.

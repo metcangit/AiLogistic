@@ -32,6 +32,10 @@ function valueFor(config: BookingTypeInput, field: BookingConfigField) {
   return field.settingKey ? config[field.settingKey] : config.customSettings?.[field.code]
 }
 
+function supportsBidding(config: Pick<BookingTypeInput, 'supportBidding' | 'allowVendorBidding'>) {
+  return config.supportBidding !== false && config.allowVendorBidding
+}
+
 export default function BookingTypesPage() {
   const { user } = useAuth()
   const canRead = can(user?.role, 'booking_types:read')
@@ -48,7 +52,7 @@ export default function BookingTypesPage() {
   const [notice, setNotice] = useState('')
   const error = save.error instanceof ApiError ? save.error : null
   const nameError = error?.details?.name
-  const definitions = fields.data ?? []
+  const definitions = (fields.data ?? []).filter((field) => field.settingKey !== 'allowVendorBidding')
   const selectedField = definitions.find(({ code }) => code === fieldCode)
   const selectedCustomField = selectedField && !selectedField.settingKey ? selectedField : null
   const selectedValue = draft && selectedField ? valueFor(draft, selectedField) : undefined
@@ -136,11 +140,11 @@ export default function BookingTypesPage() {
           <Field id="name" label="Name" error={typeof nameError === 'string' ? nameError : undefined}>
             <Input ref={nameInput} value={draft.name} maxLength={100} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           </Field>
-          <SwitchField id="booking-type-support-bidding" label="Send offers to carriers"
-            hint="When off, the dispatcher assigns a carrier directly."
-            checked={draft.supportBidding !== false} onChange={(e) => {
-              if (!e.target.checked && selectedField?.settingKey === 'allowVendorBidding') setFieldCode('')
-              setDraft({ ...draft, supportBidding: e.target.checked })
+          <SwitchField id="booking-type-support-bidding" label="Support bidding"
+            hint="On lets vendors submit their own rate. Off lets them accept or reject the fixed rate."
+            checked={supportsBidding(draft)} onChange={(e) => {
+              const enabled = e.target.checked
+              setDraft({ ...draft, supportBidding: enabled, allowVendorBidding: enabled })
             }} />
           {fields.isError && <QueryError error={fields.error} what="load booking settings" />}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -148,7 +152,7 @@ export default function BookingTypesPage() {
               <select id="booking-config-setting" className={selectClass} value={fieldCode} disabled={fields.isPending}
                 onChange={(e) => setFieldCode(e.target.value)}>
                 <option value="">Choose a setting</option>
-                {definitions.filter((field) => draft.supportBidding !== false || field.settingKey !== 'allowVendorBidding').map((field) => <option key={field.code} value={field.code}>{field.name}</option>)}
+                {definitions.map((field) => <option key={field.code} value={field.code}>{field.name}</option>)}
               </select>
             </Field>
             <Field id="booking-config-value" label="Value">
@@ -231,8 +235,8 @@ export default function BookingTypesPage() {
                 </div>
               ))}
             </td>
-            <td className="px-4 py-3">{config.supportBidding === false ? 'Off' : config.allowVendorBidding ? 'Vendors set rates' : 'Fixed rate'}</td>
-            <td className="px-4 py-3 text-sm text-muted-foreground">{config.supportBidding === false ? 'Direct allocation' : defaultsSummary(config).join(' · ') || 'System defaults'}</td>
+            <td className="px-4 py-3">{supportsBidding(config) ? 'Vendors set rates' : 'Fixed rate'}</td>
+            <td className="px-4 py-3 text-sm text-muted-foreground">{defaultsSummary(config).join(' · ') || 'System defaults'}</td>
             <td className="px-4 py-3"><StatusBadge active={config.isActive} /></td>
             {canManage && (
               <td className="px-4 py-3">
@@ -253,24 +257,23 @@ const num = (v: string) => (v.trim() === '' ? null : Number(v))
 /** Short list of what a config changes on new requests, for the table. */
 function defaultsSummary(c: RequestDefaults & Pick<BookingTypeInput, 'supportBidding' | 'allowVendorBidding'>) {
   const out: string[] = []
-  if (c.supportBidding !== false && c.allowVendorBidding && c.maxBidResponses) out.push(`up to ${c.maxBidResponses} accepts`)
+  if (supportsBidding(c) && c.maxBidResponses) out.push(`up to ${c.maxBidResponses} accepts`)
   return out
 }
 
 function RequestDefaultsFields({ draft, system, onChange }: {
   draft: BookingTypeInput; system?: BidConfig; onChange: (d: RequestDefaults) => void
 }) {
-  if (draft.supportBidding === false) return null
   const sys = (v?: number) => (v ? `System default: ${v}` : 'Empty uses the system default')
   return (
     <fieldset className="grid gap-3 rounded-md border p-3">
       <legend className="px-1 text-sm font-medium">New requests of this type</legend>
-      {draft.allowVendorBidding ? (
+      {supportsBidding(draft) ? (
         <Field id="bt-max" label="Most vendors who can accept" hint={sys(system?.maxBidResponses)}>
           <Input type="number" min="1" max="20" inputMode="numeric" value={draft.maxBidResponses ?? ''}
             onChange={(e) => onChange({ maxBidResponses: num(e.target.value) })} />
         </Field>
-      ) : <p className="text-sm text-muted-foreground">Fixed rate: the first vendor who accepts gets it.</p>}
+      ) : <p className="text-sm text-muted-foreground">Vendors can accept or decline the offer at the booking’s base rate.</p>}
     </fieldset>
   )
 }

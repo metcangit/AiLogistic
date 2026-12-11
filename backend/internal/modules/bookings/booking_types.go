@@ -47,12 +47,15 @@ func validateBookingType(in BookingTypeInput) (BookingTypeInput, error) {
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 100 || strings.ContainsRune(in.Name, 0) {
 		fields["name"] = "must be between 1 and 100 characters"
 	}
-	if in.AllowVendorBidding == nil && (in.SupportBidding == nil || *in.SupportBidding) {
+	if in.SupportBidding != nil {
+		in.AllowVendorBidding = in.SupportBidding
+	}
+	if in.AllowVendorBidding == nil {
 		fields["allowVendorBidding"] = "choose whether vendors set their own rates"
+	} else if !*in.AllowVendorBidding {
+		in.MaxBidResponses = nil
 	}
-	if in.AllowVendorBidding != nil && !*in.AllowVendorBidding {
-		in.MaxBidResponses = nil // a fixed rate goes to the first vendor who accepts
-	}
+	in.SupportBidding = in.AllowVendorBidding
 	if outOf(in.MaxBidResponses, 1, 20) {
 		fields["maxBidResponses"] = "must be between 1 and 20"
 	}

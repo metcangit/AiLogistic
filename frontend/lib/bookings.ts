@@ -126,6 +126,7 @@ export interface BidActionResult {
 }
 
 export interface CreateRequestBody {
+  supportBidding?: boolean
   bookingTypeCode?: string
   originBranchCode: string
   destinationBranchCode: string

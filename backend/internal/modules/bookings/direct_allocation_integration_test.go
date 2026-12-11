@@ -6,26 +6,68 @@ import (
 	"time"
 )
 
-func TestBookingTypeWithoutBiddingGoesToStaffAllocation(t *testing.T) {
+func TestSupportBiddingControlsVendorRate(t *testing.T) {
 	f := newFixture(t, Config{})
 	ctx := f.dispatch()
-	name := "Direct allocation " + f.tag
-	typ, err := f.svc.SaveBookingType(ctx, "", BookingTypeInput{Name: name, SupportBidding: ptr(false), AllowVendorBidding: ptr(false)})
-	if err != nil || typ.SupportBidding == nil || *typ.SupportBidding {
-		t.Fatalf("save booking type with bidding off: %+v, %v", typ, err)
-	}
-
 	now := time.Now().UTC()
 	input := CreateRequestInput{
-		BookingTypeCode: typ.Code, OriginBranchCode: f.origin, DestinationBranchCode: f.dest,
+		SupportBidding: ptr(false), OriginBranchCode: f.origin, DestinationBranchCode: f.dest,
 		CustomerCode: f.customer, VehicleTypeCode: f.truck, BaseRate: rt("42000"),
 		AppointmentTime: now.Add(24 * time.Hour), DeliveryTime: now.Add(30 * time.Hour),
 	}
-	ready, err := f.svc.CreateRequest(ctx, input)
-	if err != nil || ready.SupportBidding == nil || *ready.SupportBidding ||
-		deref(ready.StatusCode) != BRPendingAllocation || len(ready.Bids) != 0 || ready.ExpiryDatetime != nil {
-		t.Fatalf("expected an allocation queue entry without offers or deadline: %+v, %v", ready, err)
+	fixed, err := f.svc.CreateRequest(ctx, input)
+	if err != nil || fixed.SupportBidding == nil || *fixed.SupportBidding ||
+		deref(fixed.BidMode) != ModeAcceptOnly || deref(fixed.StatusCode) != BRPendingBID || fixed.ExpiryDatetime == nil {
+		t.Fatalf("expected fixed-rate offers with a deadline: %+v, %v", fixed, err)
 	}
+	bid := f.bidFor(fixed, 0)
+	_, err = f.svc.Accept(f.vendor(0), bid, StatusInput{Status: "ACCEPTED", Rate: rt("41000")})
+	wantCode(t, err, "RATE_NOT_ALLOWED")
+	declined := f.bidFor(fixed, 1)
+	if _, err := f.svc.Decline(f.vendor(1), declined, StatusInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Accept(f.vendor(0), bid, StatusInput{Status: "ACCEPTED"}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := f.reload(fixed.Code)
+	if bidStatus(reloaded, bid) != BBAccepted || bidStatus(reloaded, declined) != BBRejected {
+		t.Fatalf("expected an acceptance and a rejection: %+v", reloaded.Bids)
+	}
+
+	typ, err := f.svc.SaveBookingType(ctx, "", BookingTypeInput{Name: "Fixed rate " + f.tag, SupportBidding: ptr(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.BookingTypeCode, input.SupportBidding = typ.Code, nil
+	fixedByType, err := f.svc.CreateRequest(ctx, input)
+	if err != nil || deref(fixedByType.BidMode) != ModeAcceptOnly || len(fixedByType.Bids) == 0 {
+		t.Fatalf("expected fixed-rate offers from the booking type: %+v, %v", fixedByType, err)
+	}
+	input.SupportBidding = ptr(true)
+	competitive, err := f.svc.CreateRequest(ctx, input)
+	if err != nil || !isTrue(competitive.SupportBidding) || deref(competitive.BidMode) != ModeAcceptWithRate {
+		t.Fatalf("expected the request toggle to enable vendor rates: %+v, %v", competitive, err)
+	}
+	if _, err := f.svc.Accept(f.vendor(0), f.bidFor(competitive, 0), StatusInput{Status: "ACCEPTED", Rate: rt("41000")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLegacyDirectBookingCanBeAssignedOnce(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx := f.dispatch()
+	now := time.Now().UTC()
+	code, err := f.svc.repo.insertRequest(ctx, request{
+		StatusCode: ptr(BRPendingAllocation), SupportBidding: ptr(false), AllocationRuleCode: ptr(seedManualRule),
+		OriginBranchCode: &f.origin, DestinationBranchCode: &f.dest, CustomerCode: &f.customer, VehicleTypeCode: &f.truck,
+		AppointmentTime: ptr(now.Add(24 * time.Hour)), DeliveryTime: ptr(now.Add(30 * time.Hour)),
+		BaseRate: rt("42000"), VehicleDetailsRequired: ptr(true),
+	}, "system")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := f.reload(code)
 	summary, err := f.svc.Summary(ctx)
 	if err != nil || summary[BRPendingAllocation] != 1 {
 		t.Fatalf("expected one ready-for-allocation request: %v, %v", summary, err)
@@ -36,14 +78,6 @@ func TestBookingTypeWithoutBiddingGoesToStaffAllocation(t *testing.T) {
 	}
 	_, err = f.svc.AssignCarrier(ctx, ready.Code, AssignCarrierInput{CarrierCode: f.carriers[3]})
 	wantCode(t, err, "CARRIER_NOT_ELIGIBLE")
-
-	// Changing the booking type affects future requests, so this one still requires assignment.
-	if _, err := f.svc.SaveBookingType(ctx, typ.Code, BookingTypeInput{Name: name, SupportBidding: ptr(true), AllowVendorBidding: ptr(false)}); err != nil {
-		t.Fatal(err)
-	}
-	if pending := f.reload(ready.Code); deref(pending.StatusCode) != BRPendingAllocation || len(pending.Bids) != 0 {
-		t.Fatalf("existing booking switched flow: %+v", pending)
-	}
 
 	var wg sync.WaitGroup
 	outcomes := make(chan error, 2)
@@ -75,11 +109,5 @@ func TestBookingTypeWithoutBiddingGoesToStaffAllocation(t *testing.T) {
 	if err != nil || len(allocations) != 1 || deref(allocations[0].AllocationType) != allocationManual ||
 		isTrue(allocations[0].IsOverride) || allocations[0].RankAtAward != nil || deref(allocations[0].Status) != "ACTIVE" {
 		t.Fatalf("expected one unranked direct allocation: %+v, %v", allocations, err)
-	}
-
-	withOffers, err := f.svc.CreateRequest(ctx, input)
-	if err != nil || !isTrue(withOffers.SupportBidding) || deref(withOffers.BidMode) != ModeAcceptOnly ||
-		deref(withOffers.StatusCode) != BRPendingBID || len(withOffers.Bids) == 0 {
-		t.Fatalf("expected the enabled type to send fixed-rate offers: %+v, %v", withOffers, err)
 	}
 }

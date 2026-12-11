@@ -7847,7 +7847,7 @@
         "properties": {
           "supportBidding": {
             "type": "boolean",
-            "description": "False sends new bookings to staff allocation without offers."
+            "description": "Whether vendors can submit their own rates. For older requests, use bidMode to determine how vendors can respond."
           },
           "bidBroadcastMode": {
             "type": "string",
@@ -8090,6 +8090,10 @@
       "BookingRequestCreate": {
         "type": "object",
         "properties": {
+          "supportBidding": {
+            "type": "boolean",
+            "description": "Overrides the offer mode for this request. True allows vendor rates. False allows vendors to accept or decline at the base rate."
+          },
           "originBranchCode": {
             "type": "string",
             "pattern": "^BRN-[0-9]{6,}$",
@@ -8897,8 +8901,7 @@
         "properties": {
           "supportBidding": {
             "type": "boolean",
-            "description": "False sends new bookings to staff allocation without offers.",
-            "default": true
+            "description": "True allows vendor rates. False allows vendors to accept or decline at the base rate."
           },
           "name": {
             "type": "string",
@@ -8910,7 +8913,7 @@
           },
           "allowVendorBidding": {
             "type": "boolean",
-            "description": "When false, vendors can only accept or decline the base-rate offer."
+            "description": "Legacy equivalent of supportBidding, used when supportBidding is omitted."
           },
           "customSettings": {
             "type": "object",
@@ -8927,9 +8930,10 @@
             "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
           }
         },
-        "required": [
-          "name",
-          "allowVendorBidding"
+        "required": ["name"],
+        "anyOf": [
+          {"required": ["supportBidding"]},
+          {"required": ["allowVendorBidding"]}
         ]
       },
       "BookingType": {
@@ -8937,7 +8941,7 @@
         "properties": {
           "supportBidding": {
             "type": "boolean",
-            "description": "False sends new bookings to staff allocation without offers."
+            "description": "Whether the booking type allows vendor rates. For older types, both supportBidding and allowVendorBidding must be enabled."
           },
           "code": {
             "type": "string",

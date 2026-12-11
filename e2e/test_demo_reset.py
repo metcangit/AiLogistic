@@ -32,7 +32,7 @@ with sync_playwright() as p:
     expect(a.get_by_text('Allocation rule saved.')).to_be_visible()
     a.goto(B + '/masters/booking-types'); a.wait_for_load_state('networkidle')
     a.get_by_role('button', name='Add booking type').click(); a.get_by_label('Name', exact=True).fill('Fixed contract')
-    a.get_by_label('Send offers to carriers').uncheck(); a.get_by_role('button', name='Save booking type').click()
+    a.get_by_label('Support bidding').uncheck(); a.get_by_role('button', name='Save booking type').click()
     expect(a.get_by_text('Booking type saved.')).to_be_visible()
     ok('practice changes saved', sql("select count(*) from bid_allocation_criteria") == '3'
        and sql("select broadcast_mode from bid_allocation_criteria where criteria_type='PRIORITY_ORDER'") == 'ALL_AT_ONCE'
