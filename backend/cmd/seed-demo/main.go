@@ -1,6 +1,7 @@
 // Command seed-demo loads the Booking Bid demo: branches, vehicle types, carriers with vehicles and
 // drivers, demo accounts, and booking requests in every status (made through the real booking service).
-// It is safe to run again. DEMO_RESET=true first removes all booking requests, bids and history.
+// It is safe to run again. DEMO_RESET=true first removes all booking requests, bids and history, and puts the
+// offer allocation settings (criteria, broadcast mode, allocation rules) and booking types back as the demo script expects.
 package main
 
 import (
@@ -127,8 +128,28 @@ func seed(ctx context.Context) error {
 
 	if os.Getenv("DEMO_RESET") == "true" {
 		if _, err := pool.Exec(ctx, `DELETE FROM booking_bid_responses; DELETE FROM booking_histories; DELETE FROM booking_change_requests;
-			DELETE FROM booking_bids; DELETE FROM booking_requests; DELETE FROM idempotency_keys;`); err != nil {
+			DELETE FROM booking_bids; DELETE FROM booking_requests; DELETE FROM idempotency_keys; DELETE FROM booking_bid_allocations;`); err != nil {
 			return fmt.Errorf("reset booking data: %w", err)
+		}
+		// Settings a practice run may have changed go back to the script's starting point (Settings → Offer allocation,
+		// part 9's Fixed contract booking type). A "one at a time" criteria left on would also stop the seeding below.
+		if _, err := pool.Exec(ctx, `
+			DELETE FROM bid_allocation_criteria WHERE criteria_type NOT IN ('LANE_MATCH', 'PRIORITY_ORDER');
+			UPDATE bid_allocation_criteria SET is_active = true, updated_by = 'system', updated_at = now()
+				WHERE criteria_type IN ('LANE_MATCH', 'PRIORITY_ORDER') AND is_active IS NOT TRUE;
+			UPDATE bid_allocation_criteria SET broadcast_mode = 'TIER_BY_TIER', tier_wait_minutes = NULL, updated_by = 'system', updated_at = now()
+				WHERE criteria_type = 'PRIORITY_ORDER' AND (broadcast_mode IS DISTINCT FROM 'TIER_BY_TIER' OR tier_wait_minutes IS NOT NULL);
+			DELETE FROM bid_allocation_rules WHERE code NOT IN ('BAR-000001', 'BAR-000002', 'BAR-000003');
+			UPDATE bid_allocation_rules SET is_default = false WHERE is_default IS TRUE;
+			UPDATE bid_allocation_rules r SET name = v.name, strategy = v.strategy, is_default = (r.code = 'BAR-000001'), is_active = true,
+				min_accepted_bids = 1, rate_ceiling_percent = NULL, require_remarks_on_override = false, fallback_to_next_ranked = false,
+				vehicle_type_code = NULL, origin_branch_code = NULL, destination_branch_code = NULL, customer_code = NULL, priority = 1,
+				updated_by = 'system', updated_at = now()
+				FROM (VALUES ('BAR-000001', 'Manual approval', 'MANUAL'), ('BAR-000002', 'First accepted offer', 'FIRST_ACCEPT'),
+					('BAR-000003', 'Lowest rate', 'LOWEST_RATE')) AS v(code, name, strategy)
+				WHERE r.code = v.code;
+			DELETE FROM booking_types WHERE lower(name) = 'fixed contract';`); err != nil {
+			return fmt.Errorf("reset allocation settings: %w", err)
 		}
 	}
 

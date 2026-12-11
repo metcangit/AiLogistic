@@ -24,6 +24,10 @@ export interface AllocationRuleInput {
 }
 export interface AllocationRule extends AllocationRuleInput { code: string }
 
+/** The fields the API accepts when saving a rule. */
+const RULE_FIELDS = ['name', 'strategy', 'minAcceptedBids', 'rateCeilingPercent', 'requireRemarksOnOverride', 'fallbackToNextRanked',
+  'vehicleTypeCode', 'originBranchCode', 'destinationBranchCode', 'customerCode', 'priority', 'isDefault', 'isActive'] as const
+
 export function useAllocationRules(enabled: boolean) {
   return useQuery({ queryKey: ['allocation-rules'], queryFn: () => get<AllocationRule[]>('/bid-allocation-rules'), enabled })
 }
@@ -32,8 +36,10 @@ export function useSaveAllocationRule() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ code, ...input }: AllocationRuleInput & { code?: string }) => {
-      // Empty scopes are left out: the API treats a missing scope as "any".
-      const body = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== '' && v !== null && v !== undefined))
+      // Only the rule's own fields: a rule read from the API also carries id, audit columns and dates, which the API
+      // refuses on save. Empty scopes are left out: the API treats a missing scope as "any".
+      const body = Object.fromEntries(Object.entries(input)
+        .filter(([k, v]) => (RULE_FIELDS as readonly string[]).includes(k) && v !== '' && v !== null && v !== undefined))
       return code ? put<AllocationRule>(`/bid-allocation-rules/${code}`, body) : post<AllocationRule>('/bid-allocation-rules', body)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['allocation-rules'] }),
