@@ -69,3 +69,26 @@ export function useDeleteBookingConfigField() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['booking-config-fields'] }),
   })
 }
+
+/** Why a request or offer closed without a booking. Codes are fixed; the name, description and on/off can change. */
+export interface ExpiryReason { code: string; name: string; description: string | null; isActive: boolean }
+
+export function useExpiryReasons(enabled: boolean) {
+  return useQuery({
+    queryKey: ['bid-expiry-reasons'],
+    queryFn: () => get<ExpiryReason[]>('/bid-expiry-reasons'),
+    enabled,
+  })
+}
+
+export function useSaveExpiryReason() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ code, name, description, isActive }: ExpiryReason) =>
+      put<ExpiryReason>(`/bid-expiry-reasons/${code}`, { name, description: description ?? '', isActive }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bid-expiry-reasons'] })
+      queryClient.invalidateQueries({ queryKey: ['bookings'] })
+    },
+  })
+}

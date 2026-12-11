@@ -115,6 +115,8 @@ type BookingRequest struct {
 	CustomerCode           *string         `json:"customerCode"`
 	CustomerName           *string         `json:"customerName"`
 	SpecialInstructions    *string         `json:"specialInstructions"`
+	ExpiryReasonCode       *string         `json:"expiryReasonCode,omitempty"` // why it closed without a booking
+	ExpiryReasonName       *string         `json:"expiryReasonName,omitempty"`
 	VehicleTypeCode        *string         `json:"vehicleTypeCode"`
 	VehicleTypeName        *string         `json:"vehicleTypeName"`
 	AppointmentTime        *time.Time      `json:"appointmentTime"`
@@ -164,6 +166,8 @@ type Bid struct {
 	HelperDriverCode   *string         `json:"helperDriverCode"`
 	HelperDriverName   *string         `json:"helperDriverName,omitempty"`
 	Version            *int            `json:"version"`
+	ExpiryReasonCode   *string         `json:"expiryReasonCode,omitempty"` // why the offer closed without a booking
+	ExpiryReasonName   *string         `json:"expiryReasonName,omitempty"`
 	Request            *BookingRequest `json:"request,omitempty"`
 }
 

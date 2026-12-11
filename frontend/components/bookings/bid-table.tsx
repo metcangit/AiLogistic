@@ -53,7 +53,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
                   {/* On phones status and update count move into the vendor and rate cells so Approve stays visible. */}
                   <div className="mt-1 sm:hidden"><StatusPill code={b.statusCode} /></div>
                 </td>
-                <td className="hidden py-2.5 pr-2 sm:table-cell"><StatusPill code={b.statusCode} /></td>
+                <td className="hidden py-2.5 pr-2 sm:table-cell"><StatusPill code={b.statusCode} />{b.expiryReasonName && <div className="mt-0.5 text-[11px] text-muted-foreground">{b.expiryReasonName}</div>}</td>
                 {rateMode && (
                   <td className="whitespace-nowrap py-2.5 pr-2 font-mono">
                     {inr(b.rate)}

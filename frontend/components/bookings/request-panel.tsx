@@ -72,6 +72,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
         ['Response mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${r.maxBidResponses} rate updates` : ''}` : '-'],
         ['Customer', r.customerName],
+        ...(r.expiryReasonName ? [['Closed because', r.expiryReasonName] as [string, string]] : []),
         [bidding ? 'Offers close' : 'Offers closed', `${when(r.expiryDatetime)}${bidding ? ` · ${timeLeft(r.expiryDatetime)}` : ''}`],
         ...(bidding && r.currentPriority != null ? [['Asking priority', String(r.currentPriority)] as [string, string]] : []),
         ...(r.vehicleInfoDueAt && r.statusCode === 'BR_VEHICLE_INFO_PENDING' ? [['Vehicle info due', when(r.vehicleInfoDueAt)] as [string, string]] : []),

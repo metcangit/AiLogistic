@@ -61,6 +61,9 @@ export interface Bid {
   helperDriverCode: string | null
   helperDriverName?: string | null
   version: number | null
+  /** Why the offer closed without a booking (bid expiry reasons master). */
+  expiryReasonCode?: string | null
+  expiryReasonName?: string | null
   request?: BookingRequest
 }
 
@@ -78,6 +81,9 @@ export interface BookingRequest {
   customerCode?: string | null
   customerName?: string | null
   specialInstructions?: string | null
+  /** Why the request closed without a booking (bid expiry reasons master). */
+  expiryReasonCode?: string | null
+  expiryReasonName?: string | null
   vehicleTypeCode: string | null
   vehicleTypeName: string | null
   appointmentTime: string | null

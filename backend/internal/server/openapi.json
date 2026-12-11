@@ -5264,6 +5264,145 @@
           }
         }
       }
+    },
+    "/api/v1/bid-expiry-reasons": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "List bid expiry reasons",
+        "operationId": "listExpiryReasons",
+        "description": "Requires booking_types:read.",
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ExpiryReason"
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/bid-expiry-reasons/{code}": {
+      "put": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Reword or switch a bid expiry reason on or off",
+        "operationId": "updateExpiryReason",
+        "description": "Requires booking_types:manage. Reasons cannot be added or deleted.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ExpiryReason"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "code",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -7400,6 +7539,15 @@
             "type": "string",
             "nullable": true,
             "description": "Phone of the driver, from the driver account or as typed in."
+          },
+          "expiryReasonCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the offer closed without a booking; absent when it did not or the reason is switched off."
+          },
+          "expiryReasonName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -7610,6 +7758,15 @@
             "nullable": true
           },
           "specialInstructions": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiryReasonCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the request closed without a booking; absent when it did not or the reason is switched off."
+          },
+          "expiryReasonName": {
             "type": "string",
             "nullable": true
           }
@@ -8531,6 +8688,52 @@
               "ACCEPT_RATE"
             ],
             "description": "CAPACITY_ON_DATE: only carriers with a free vehicle of the type on the pickup day. NEAREST_FIRST, FAIR_ROTATION, ACCEPT_RATE: within a priority, ask one carrier at a time, nearest / fewest recent offers on the lane / highest accept rate first."
+          }
+        }
+      },
+      "ExpiryReason": {
+        "type": "object",
+        "description": "Why a request or an offer closed without a booking (bid_expiry_reasons). Codes are fixed; name, description and isActive can be changed.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "NO_VENDOR_ACCEPTED",
+              "DEADLINE_PASSED",
+              "REQUEST_CANCELLED",
+              "NO_CAPACITY",
+              "VEHICLE_DETAILS_NOT_SUBMITTED"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

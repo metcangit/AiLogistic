@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Building2, ListOrdered, Map, Settings2, Shapes, Timer, Truck, Users, Warehouse } from 'lucide-react'
+import { Building2, CircleOff, ListOrdered, Map, Settings2, Shapes, Timer, Truck, Users, Warehouse } from 'lucide-react'
 import { can } from '@/lib/permissions'
 import type { Role } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,7 @@ export const SECTIONS: { href: string; label: string; tabs: Tab[] }[] = [
       { href: '/carriers', label: 'Carriers', icon: Warehouse, permission: 'carriers:read' },
       { href: '/masters/booking-types', label: 'Booking types', icon: Settings2, permission: 'booking_types:read' },
       { href: '/bid-priorities', label: 'Carrier priorities', icon: ListOrdered, permission: 'bid_priorities:read' },
+      { href: '/masters/expiry-reasons', label: 'Expiry reasons', icon: CircleOff, permission: 'booking_types:read' },
     ],
   },
   {

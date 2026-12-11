@@ -21,6 +21,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	manageTypes.Post("/booking-config-fields", h.saveBookingConfigField)
 	manageTypes.Put("/booking-config-fields/{code}", h.saveBookingConfigField)
 	manageTypes.Delete("/booking-config-fields/{code}", h.deleteBookingConfigField)
+	protected.With(middleware.RequirePermission(rbac.BookingTypesRead)).Get("/bid-expiry-reasons", h.listExpiryReasons)
+	manageTypes.Put("/bid-expiry-reasons/{code}", h.updateExpiryReason)
 	// Status labels: GET /statuses belongs to the statuses module (statuses:read).
 
 	read := protected.With(middleware.RequirePermission(rbac.BookingsRead))

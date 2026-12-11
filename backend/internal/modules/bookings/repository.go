@@ -133,6 +133,21 @@ func (r *Repository) setRequestStatus(ctx context.Context, code, status, actor s
 	return nil
 }
 
+// setExpiryReason records why a request (or, with bid set, an offer) closed without a booking.
+func (r *Repository) setExpiryReason(ctx context.Context, table, code string, reason *string) error {
+	if reason == nil {
+		return nil
+	}
+	tx, err := database.Transaction(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE "+table+" SET expiry_reason_code = $2 WHERE code = $1", code, *reason); err != nil {
+		return fmt.Errorf("record expiry reason: %w", err)
+	}
+	return nil
+}
+
 // updateTerms writes the editable terms of a request and bumps its version.
 func (r *Repository) updateTerms(ctx context.Context, q request, actor string) error {
 	tx, err := database.Transaction(ctx)
@@ -153,7 +168,8 @@ var requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destina
 	r.customer_code, COALESCE(cu.full_name, r.customer_name), r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate,
 	r.bid_mode, r.max_bid_responses, r.approval_mode, r.expiry_in_min, r.expiry_datetime, r.current_priority, r.vehicle_info_due_at, status_name(r.status_code), r.version,
 	r.created_by, r.created_at, r.additional_data, r.booking_type_code, r.booking_type_name, r.bid_expiry_in_min,
-	r.vehicle_details_required, r.vehicle_details_due_hours, r.special_instructions,
+	r.vehicle_details_required, r.vehicle_details_due_hours, r.special_instructions, r.expiry_reason_code,
+	(SELECT name FROM bid_expiry_reasons er WHERE er.code = r.expiry_reason_code),
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code)::int,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)::int,
 	(SELECT min(b.rate) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)
@@ -170,7 +186,7 @@ func scanRequestView(row pgx.Row) (BookingRequest, error) {
 		&v.CustomerCode, &v.CustomerName, &v.VehicleTypeCode, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
 		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.ExpiryInMin, &v.ExpiryDatetime, &v.CurrentPriority, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
 		&v.CreatedBy, &v.CreatedAt, &v.AdditionalData, &v.BookingTypeCode, &v.BookingTypeName, &v.BidExpiryInMin,
-		&v.VehicleDetailsRequired, &v.VehicleDetailsDueHours, &v.SpecialInstructions, &bidCount, &acceptedCount, &v.BestRate)
+		&v.VehicleDetailsRequired, &v.VehicleDetailsDueHours, &v.SpecialInstructions, &v.ExpiryReasonCode, &v.ExpiryReasonName, &bidCount, &acceptedCount, &v.BestRate)
 	if err != nil {
 		return BookingRequest{}, fmt.Errorf("scan booking request view: %w", err)
 	}
@@ -414,7 +430,8 @@ func (r *Repository) setRanks(ctx context.Context, ranks map[string]*int) error 
 const bidViewSelect = `SELECT b.code, b.booking_request_code, b.vendor_code, c.name, status_name(b.status_code), b.rate, b.rank,
 	b.response_count, b.is_approved, b.approved_by, b.approved_at, b.responded_at, b.expiry_in_min, b.expiry_datetime, b.priority,
 	b.vehicle_code, COALESCE(vd.vehicle_number, v.registration_number), b.driver_code, COALESCE(vd.driver_name, d.full_name),
-	COALESCE(vd.driver_phone, d.phone), b.helper_driver_code, COALESCE(vd.helper_driver_name, hd.full_name), b.version
+	COALESCE(vd.driver_phone, d.phone), b.helper_driver_code, COALESCE(vd.helper_driver_name, hd.full_name), b.version,
+	b.expiry_reason_code, (SELECT name FROM bid_expiry_reasons er WHERE er.code = b.expiry_reason_code)
 	FROM booking_bids b
 	LEFT JOIN booking_vehicle_details vd ON vd.booking_bid_code = b.code
 	LEFT JOIN booking_requests r ON r.code = b.booking_request_code
@@ -427,7 +444,8 @@ func scanBidView(row pgx.Row) (Bid, error) {
 	var b Bid
 	err := row.Scan(&b.Code, &b.BookingRequestCode, &b.VendorCode, &b.VendorName, &b.StatusCode, &b.Rate, &b.Rank,
 		&b.ResponseCount, &b.IsApproved, &b.ApprovedBy, &b.ApprovedAt, &b.RespondedAt, &b.ExpiryInMin, &b.ExpiryDatetime, &b.Priority,
-		&b.VehicleCode, &b.VehicleNumber, &b.DriverCode, &b.DriverName, &b.DriverPhone, &b.HelperDriverCode, &b.HelperDriverName, &b.Version)
+		&b.VehicleCode, &b.VehicleNumber, &b.DriverCode, &b.DriverName, &b.DriverPhone, &b.HelperDriverCode, &b.HelperDriverName, &b.Version,
+		&b.ExpiryReasonCode, &b.ExpiryReasonName)
 	if err != nil {
 		return Bid{}, fmt.Errorf("scan booking bid view: %w", err)
 	}

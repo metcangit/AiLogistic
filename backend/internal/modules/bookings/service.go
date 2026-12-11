@@ -493,13 +493,25 @@ func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequ
 		if err := s.repo.setRequestStatus(ctx, q.Code, BRCancelled, actor, nil); err != nil {
 			return err
 		}
+		// A request cancelled while the approved carrier's vehicle details are overdue records that as the reason.
+		reasonCode := ReasonRequestCancelled
+		if deref(q.StatusCode) == BRVehicleInfoPending && q.VehicleInfoDueAt != nil && !q.VehicleInfoDueAt.After(s.now()) {
+			reasonCode = ReasonVehicleDetailsMiss
+		}
+		reason, reasonName := s.reason(ctx, reasonCode)
+		if err := s.repo.setExpiryReason(ctx, "booking_requests", q.Code, reason); err != nil {
+			return err
+		}
 		for _, b := range bids {
 			if canMoveBid(deref(b.StatusCode), BBCancelled) {
 				b.StatusCode = ptr(BBCancelled)
 				if err := s.repo.saveBid(ctx, b, actor); err != nil {
 					return err
 				}
-				if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBCancelled, "Bid to %s cancelled with the request", actor); err != nil {
+				if err := s.repo.setExpiryReason(ctx, "booking_bids", b.Code, reason); err != nil {
+					return err
+				}
+				if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBCancelled, withReason("Bid to %s cancelled with the request", strings.ReplaceAll(reasonName, "%", "%%")), actor); err != nil {
 					return err
 				}
 			}
@@ -508,7 +520,7 @@ func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequ
 		if remarks != "" {
 			text += ": " + remarks
 		}
-		return s.repo.addHistory(ctx, q.Code, nil, BRCancelled, text, remarks, actor)
+		return s.repo.addHistory(ctx, q.Code, nil, BRCancelled, withReason(text, reasonName), remarks, actor)
 	})
 	if err != nil {
 		return BookingRequest{}, err
@@ -1116,13 +1128,17 @@ func (s *Service) expireDueBids(ctx context.Context, q request) error {
 		return err
 	}
 	expired := 0
+	reason, reasonName := s.reason(ctx, ReasonDeadlinePassed)
 	for _, b := range bids {
 		if deref(b.StatusCode) == BBPending && b.ExpiryDatetime != nil && !b.ExpiryDatetime.After(s.now()) {
 			b.StatusCode = ptr(BBExpired)
 			if err := s.repo.saveBid(ctx, b, actor); err != nil {
 				return err
 			}
-			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, "Bid to %s expired without a response", actor); err != nil {
+			if err := s.repo.setExpiryReason(ctx, "booking_bids", b.Code, reason); err != nil {
+				return err
+			}
+			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, withReason("Bid to %s expired without a response", strings.ReplaceAll(reasonName, "%", "%%")), actor); err != nil {
 				return err
 			}
 			expired++
@@ -1177,7 +1193,16 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 		if err := s.repo.setRequestStatus(ctx, q.Code, BRExpired, actor, nil); err != nil {
 			return err
 		}
-		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, fmt.Sprintf("Every vendor up to priority %d expired or declined and no priority is left; request expired", current), "", actor)
+		// Carriers left over but passed over for a full fleet make it a capacity problem, not a refusal.
+		reasonCode := ReasonNoVendorAccepted
+		if len(group.Skipped) > 0 {
+			reasonCode = ReasonNoCapacity
+		}
+		reason, reasonName := s.reason(ctx, reasonCode)
+		if err := s.repo.setExpiryReason(ctx, "booking_requests", q.Code, reason); err != nil {
+			return err
+		}
+		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, withReason(fmt.Sprintf("Every vendor up to priority %d expired or declined and no priority is left; request expired", current), reasonName), "", actor)
 	}
 	expires := s.now().Add(time.Duration(bidMin) * time.Minute)
 	if q.ExpiryDatetime != nil && expires.After(*q.ExpiryDatetime) {
@@ -1204,6 +1229,7 @@ func (s *Service) closeRequest(ctx context.Context, q request) error {
 		return err
 	}
 	accepted := []bid{}
+	reason, reasonName := s.reason(ctx, ReasonDeadlinePassed)
 	for _, b := range bids {
 		switch deref(b.StatusCode) {
 		case BBPending:
@@ -1211,7 +1237,10 @@ func (s *Service) closeRequest(ctx context.Context, q request) error {
 			if err := s.repo.saveBid(ctx, b, actor); err != nil {
 				return err
 			}
-			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, "Bid to %s expired when bidding closed", actor); err != nil {
+			if err := s.repo.setExpiryReason(ctx, "booking_bids", b.Code, reason); err != nil {
+				return err
+			}
+			if err := s.addBidHistory(ctx, q.Code, b.Code, deref(b.VendorCode), BBExpired, withReason("Bid to %s expired when bidding closed", strings.ReplaceAll(reasonName, "%", "%%")), actor); err != nil {
 				return err
 			}
 		case BBAccepted:
@@ -1223,7 +1252,10 @@ func (s *Service) closeRequest(ctx context.Context, q request) error {
 		if err := s.repo.setRequestStatus(ctx, q.Code, BRExpired, actor, nil); err != nil {
 			return err
 		}
-		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, "Bidding closed with no accepted bid; request expired", "", actor)
+		if err := s.repo.setExpiryReason(ctx, "booking_requests", q.Code, reason); err != nil {
+			return err
+		}
+		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, withReason("Bidding closed with no accepted bid; request expired", reasonName), "", actor)
 	case deref(q.ApprovalMode) == ApprovalAutoLowestRate:
 		sort.SliceStable(accepted, func(i, j int) bool { return intvOr(accepted[i].Rank, 1<<30) < intvOr(accepted[j].Rank, 1<<30) })
 		_, err := s.approveLocked(ctx, q, accepted[0].Code, actor, "approved automatically with the lowest rate when bidding closed")

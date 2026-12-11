@@ -41,7 +41,7 @@ export function RequestList({ requests, onOpen }: { requests: BookingRequest[]; 
                   <span className="block truncate text-sm font-semibold">{r.originBranchName} → {r.destinationBranchName}</span>
                   <span className="block text-xs text-muted-foreground"><span className="font-mono">{r.code}</span> · {r.vehicleTypeName} · pickup {when(r.appointmentTime)}</span>
                 </span>
-                <span><StatusPill code={r.statusCode} /></span>
+                <span><StatusPill code={r.statusCode} />{r.expiryReasonName && <span className="mt-0.5 block text-[11px] text-muted-foreground">{r.expiryReasonName}</span>}</span>
                 <span className="text-xs text-muted-foreground">
                   {r.acceptedCount ?? 0}/{r.bidCount ?? 0} accepted
                   {r.bestRate != null && <span className="ml-2 font-mono text-sm font-medium text-foreground">{inr(r.bestRate)}</span>}
@@ -85,7 +85,7 @@ export function BidList({ bids, onOpen }: { bids: Bid[]; onOpen: (code: string) 
                 <span className="block truncate text-sm font-semibold">{r?.originBranchName} → {r?.destinationBranchName}</span>
                 <span className="block text-xs text-muted-foreground"><span className="font-mono">{b.bookingRequestCode}</span> · {r?.vehicleTypeName} · pickup {when(r?.appointmentTime)}</span>
               </span>
-              <span><StatusPill code={b.statusCode} /></span>
+              <span><StatusPill code={b.statusCode} />{b.expiryReasonName && <span className="mt-0.5 block text-[11px] text-muted-foreground">{b.expiryReasonName}</span>}</span>
               <span className="font-mono text-sm font-medium">{b.rate != null ? inr(b.rate) : ''}</span>
               <span className="text-xs text-muted-foreground md:text-right">{note}</span>
             </button>

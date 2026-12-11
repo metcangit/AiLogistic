@@ -64,6 +64,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
         ['Response mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${max} rate updates` : ''}` : '-'],
         ...(open ? [['Respond by', `${when(respondBy)} · ${timeLeft(respondBy)}`] as [string, string]] : []),
+        ...(b.expiryReasonName ? [['Closed because', b.expiryReasonName] as [string, string]] : []),
         ...(b.rate != null ? [['Your rate', <span key="r" className="font-mono">{inr(b.rate)}{b.rank != null && <span className="font-sans text-muted-foreground"> · rank {b.rank}</span>}</span>] as [string, ReactNode]] : []),
       ]} />
       {r.specialInstructions && (
