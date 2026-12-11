@@ -2,12 +2,12 @@
 
 import { offerWords } from '@/lib/wording'
 import { useState } from 'react'
-import { Copy, Loader2, Pencil } from 'lucide-react'
+import { Copy, Loader2, Pencil, RadioTower } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { APPROVAL_LABEL, inr, isBidding, localInput, MODE_LABEL, timeLeft, toRate, when, type ApprovalMode, type BookingRequest } from '@/lib/bookings'
 import { ApiError } from '@/lib/api'
-import { useBidConfig, useCancelRequest, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
+import { useBidConfig, useCancelRequest, useRebroadcast, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -18,6 +18,7 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
   const { user } = useAuth()
   const { data: r, error } = useRequest(code)
   const cancel = useCancelRequest()
+  const rebroadcast = useRebroadcast()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [remarks, setRemarks] = useState('')
   const [editing, setEditing] = useState(false)
@@ -32,6 +33,8 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
   // Terms can change only while nobody has accepted: once a carrier says yes, they said yes to these terms.
   const canEdit = r.statusCode === 'BR_PENDING_BID' && can(user?.role, 'bookings:update') && !!r.expiryDatetime && new Date(r.expiryDatetime).getTime() > Date.now()
   const canCopy = !!onCopy && can(user?.role, 'bookings:create')
+  // Ask carriers that became eligible after the request went out (new vehicle, branch or priority) at the current priority.
+  const canRebroadcast = bidding && can(user?.role, 'bookings:rebroadcast') && !!r.expiryDatetime && new Date(r.expiryDatetime).getTime() > Date.now()
   const done = (text: string) => setNotice({ tone: 'good', text })
   const failed = (e: unknown) => setNotice({ tone: 'error', text: problem(e) })
 
@@ -44,10 +47,20 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
           onSaved={() => { setEditing(false); done('Request updated. Carriers already asked see the new terms.') }} />
       ) : (
       <>
-      {(canEdit || canCopy) && (
+      {(canEdit || canCopy || canRebroadcast) && (
         <div className="mb-3 flex flex-wrap gap-2">
           {canEdit && <Button size="sm" variant="outline" onClick={() => { setNotice(null); setEditing(true) }}><Pencil /> Edit request</Button>}
           {canCopy && <Button size="sm" variant="outline" onClick={() => onCopy!(r.code)}><Copy /> Copy as new request</Button>}
+          {canRebroadcast && <Button size="sm" variant="outline" disabled={rebroadcast.isPending}
+            title="Send offers to carriers that became eligible since the request went out, at the current priority."
+            onClick={() => { setNotice(null); rebroadcast.mutate(r.code, {
+              onSuccess: (x) => done(x.addedBidCount === 0
+                ? `No new carriers to ask at priority ${r.currentPriority ?? 1}. Everyone eligible already has the offer.`
+                : `Offers sent to ${x.addedBidCount} new carrier${x.addedBidCount === 1 ? '' : 's'} at priority ${r.currentPriority ?? 1}.`),
+              onError: failed,
+            }) }}>
+            {rebroadcast.isPending ? <Loader2 className="animate-spin" /> : <RadioTower />} Rebroadcast
+          </Button>}
         </div>
       )}
       <Facts items={[
