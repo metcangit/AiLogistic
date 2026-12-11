@@ -5,6 +5,8 @@ import type { NextConfig } from 'next'
 const apiUrl = process.env.API_URL ?? 'http://localhost:8081'
 
 const nextConfig: NextConfig = {
+  // The dev-mode "N" badge sits over Sign out at the bottom of the sidebar.
+  devIndicators: false,
   async rewrites() {
     return [{ source: '/api/v1/:path*', destination: `${apiUrl}/api/v1/:path*` }]
   },

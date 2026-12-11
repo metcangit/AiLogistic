@@ -20,7 +20,7 @@ export default function BookingOperationsPage() {
   return <>
     <PageHeader title="Booking operations" />
     {!canRunExpiry && !canRebroadcast ? <NoAccess what="run booking operations" /> : (
-      <div className="grid max-w-5xl items-start gap-4 md:grid-cols-2">
+      <div className="grid max-w-5xl gap-4 md:grid-cols-2">
         {canRunExpiry && <ExpiryJob />}
         {canRebroadcast && <RebroadcastRequest />}
       </div>
