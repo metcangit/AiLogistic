@@ -146,3 +146,68 @@ func createdVendorNames(r BookingRequest) []string {
 	}
 	return nil
 }
+
+func TestBroadcastDefaultsAndMandatoryCriteria(t *testing.T) {
+	f := newFixture(t, Config{})
+	ctx := t.Context()
+	allocator := bidpriorities.NewService(bidpriorities.NewRepository(f.pool))
+	before, err := allocator.BroadcastSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := allocator.UpdateBroadcastSettings(cleanup, before); err != nil {
+			t.Error(err)
+		}
+	})
+
+	list, err := allocator.ListCriteria(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mandatory := 0
+	for _, c := range list {
+		if deref(c.CriteriaType) == bidpriorities.CriteriaLaneMatch || deref(c.CriteriaType) == bidpriorities.CriteriaPriorityOrder {
+			mandatory++
+			_, err := allocator.UpdateCriteria(ctx, c.Code, bidpriorities.CriteriaUpdate{IsActive: ptr(false)})
+			if err == nil {
+				t.Fatalf("disabled a mandatory criterion: %s", deref(c.CriteriaType))
+			}
+		}
+	}
+	if mandatory != 2 {
+		t.Fatalf("expected two mandatory criteria, got %d", mandatory)
+	}
+	for i := range 2 {
+		if _, err := f.pool.Exec(ctx, `INSERT INTO bid_priorities (origin_branch_code, destination_branch_code,
+			vehicle_type_code, carrier_code, priority) VALUES ($1, $2, $3, $4, $5)`, f.origin, f.dest, f.truck, f.carriers[i], i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := allocator.UpdateBroadcastSettings(ctx, bidpriorities.BroadcastSettings{Mode: bidpriorities.BroadcastByTier, TierWaitMinutes: ptr(11)}); err != nil {
+		t.Fatal(err)
+	}
+	tiered := f.create(ApprovalManual)
+	if deref(tiered.BidBroadcastMode) != string(bidpriorities.BroadcastByTier) || len(tiered.Bids) != 1 ||
+		deref(tiered.Bids[0].VendorCode) != f.carriers[0] || intv(tiered.Bids[0].ExpiryInMin) != 11 {
+		t.Fatalf("expected tier 1 with the saved wait time, got %+v", tiered)
+	}
+	if _, err := allocator.UpdateBroadcastSettings(ctx, bidpriorities.BroadcastSettings{Mode: bidpriorities.BroadcastAllAtOnce, TierWaitMinutes: ptr(22)}); err != nil {
+		t.Fatal(err)
+	}
+	all := f.create(ApprovalManual)
+	if deref(all.BidBroadcastMode) != string(bidpriorities.BroadcastAllAtOnce) || len(all.Bids) != 2 ||
+		intv(all.Bids[0].ExpiryInMin) != 15 || intv(all.Bids[1].ExpiryInMin) != 15 {
+		t.Fatalf("expected both configured carriers with the system time, got %+v", all)
+	}
+	if _, err := f.svc.Decline(f.vendor(0), f.bidFor(tiered, 0), StatusInput{}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := f.reload(tiered.Code)
+	if intv(reloaded.CurrentPriority) != 2 || intv(reloaded.BidExpiryInMin) != 11 || len(reloaded.Bids) != 2 {
+		t.Fatalf("existing booking lost its tier or wait settings: %+v", reloaded)
+	}
+}

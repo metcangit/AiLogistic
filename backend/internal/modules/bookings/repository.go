@@ -59,7 +59,7 @@ const requestColumns = `code, origin_branch_code, destination_branch_code, custo
 	appointment_time, delivery_time, base_rate, bid_mode, max_bid_responses, approval_mode, expiry_in_min, expiry_datetime,
 	current_priority, vehicle_info_due_at, status_name(status_code), version, additional_data, created_by, created_at,
 	booking_type_code, booking_type_name, bid_expiry_in_min, vehicle_details_required, vehicle_details_due_hours,
-	customer_name, special_instructions`
+	customer_name, special_instructions, allocation_rule_code, bid_broadcast_mode, support_bidding`
 
 func scanRequest(row pgx.Row) (request, error) {
 	var q request
@@ -67,7 +67,7 @@ func scanRequest(row pgx.Row) (request, error) {
 		&q.AppointmentTime, &q.DeliveryTime, &q.BaseRate, &q.BidMode, &q.MaxBidResponses, &q.ApprovalMode, &q.ExpiryInMin, &q.ExpiryDatetime,
 		&q.CurrentPriority, &q.VehicleInfoDueAt, &q.StatusCode, &q.Version, &q.AdditionalData, &q.CreatedBy, &q.CreatedAt,
 		&q.BookingTypeCode, &q.BookingTypeName, &q.BidExpiryInMin, &q.VehicleDetailsRequired, &q.VehicleDetailsDueHours,
-		&q.CustomerName, &q.SpecialInstructions)
+		&q.CustomerName, &q.SpecialInstructions, &q.AllocationRuleCode, &q.BidBroadcastMode, &q.SupportBidding)
 	if err != nil {
 		return request{}, fmt.Errorf("scan booking request: %w", err)
 	}
@@ -81,14 +81,14 @@ func (r *Repository) insertRequest(ctx context.Context, q request, actor string)
 			appointment_time, delivery_time, base_rate, bid_mode, max_bid_responses, approval_mode, expiry_in_min, expiry_datetime,
 			current_priority, status_code, version, additional_data, created_by, updated_by, created_at, updated_at,
 			booking_type_code, booking_type_name, bid_expiry_in_min, vehicle_details_required, vehicle_details_due_hours,
-			customer_name, special_instructions)
+			customer_name, special_instructions, allocation_rule_code, bid_broadcast_mode, support_bidding)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, status_code_of($14), 1, $15, NULLIF($16, ''), NULLIF($16, ''),
-			statement_timestamp(), statement_timestamp(), $17, $18, $19, $20, $21, $22, $23)
+			statement_timestamp(), statement_timestamp(), $17, $18, $19, $20, $21, $22, $23, $24, $25, COALESCE($26, true))
 		RETURNING code`,
 		q.OriginBranchCode, q.DestinationBranchCode, q.CustomerCode, q.VehicleTypeCode, q.AppointmentTime, q.DeliveryTime,
 		q.BaseRate, q.BidMode, q.MaxBidResponses, q.ApprovalMode, q.ExpiryInMin, q.ExpiryDatetime, q.CurrentPriority,
 		q.StatusCode, nullJSON(q.AdditionalData), actor, q.BookingTypeCode, q.BookingTypeName, q.BidExpiryInMin,
-		q.VehicleDetailsRequired, q.VehicleDetailsDueHours, q.CustomerName, q.SpecialInstructions).Scan(&code)
+		q.VehicleDetailsRequired, q.VehicleDetailsDueHours, q.CustomerName, q.SpecialInstructions, q.AllocationRuleCode, q.BidBroadcastMode, q.SupportBidding).Scan(&code)
 	if err != nil {
 		return "", fmt.Errorf("insert booking request: %w", err)
 	}
@@ -155,8 +155,8 @@ func (r *Repository) updateTerms(ctx context.Context, q request, actor string) e
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE booking_requests SET appointment_time = $2, delivery_time = $3, base_rate = $4, approval_mode = $5,
-		version = COALESCE(version, 0) + 1, updated_by = NULLIF($6, ''), updated_at = statement_timestamp() WHERE code = $1`,
-		q.Code, q.AppointmentTime, q.DeliveryTime, q.BaseRate, q.ApprovalMode, actor); err != nil {
+		version = COALESCE(version, 0) + 1, updated_by = NULLIF($6, ''), updated_at = statement_timestamp(), allocation_rule_code = $7 WHERE code = $1`,
+		q.Code, q.AppointmentTime, q.DeliveryTime, q.BaseRate, q.ApprovalMode, actor, q.AllocationRuleCode); err != nil {
 		return fmt.Errorf("update booking request terms: %w", err)
 	}
 	return nil
@@ -168,7 +168,7 @@ var requestViewSelect = `SELECT r.code, r.origin_branch_code, ob.name, r.destina
 	r.customer_code, COALESCE(cu.full_name, r.customer_name), r.vehicle_type_code, vt.name, r.appointment_time, r.delivery_time, r.base_rate,
 	r.bid_mode, r.max_bid_responses, r.approval_mode, r.expiry_in_min, r.expiry_datetime, r.current_priority, r.vehicle_info_due_at, status_name(r.status_code), r.version,
 	r.created_by, r.created_at, r.additional_data, r.booking_type_code, r.booking_type_name, r.bid_expiry_in_min,
-	r.vehicle_details_required, r.vehicle_details_due_hours, r.special_instructions, r.expiry_reason_code,
+	r.vehicle_details_required, r.vehicle_details_due_hours, r.special_instructions, r.allocation_rule_code, r.bid_broadcast_mode, r.support_bidding, r.expiry_reason_code,
 	(SELECT name FROM bid_expiry_reasons er WHERE er.code = r.expiry_reason_code),
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code)::int,
 	(SELECT count(*) FROM booking_bids b WHERE b.booking_request_code = r.code AND ` + acceptedLike("b.status_code") + `)::int,
@@ -186,7 +186,7 @@ func scanRequestView(row pgx.Row) (BookingRequest, error) {
 		&v.CustomerCode, &v.CustomerName, &v.VehicleTypeCode, &v.VehicleTypeName, &v.AppointmentTime, &v.DeliveryTime, &v.BaseRate,
 		&v.BidMode, &v.MaxBidResponses, &v.ApprovalMode, &v.ExpiryInMin, &v.ExpiryDatetime, &v.CurrentPriority, &v.VehicleInfoDueAt, &v.StatusCode, &v.Version,
 		&v.CreatedBy, &v.CreatedAt, &v.AdditionalData, &v.BookingTypeCode, &v.BookingTypeName, &v.BidExpiryInMin,
-		&v.VehicleDetailsRequired, &v.VehicleDetailsDueHours, &v.SpecialInstructions, &v.ExpiryReasonCode, &v.ExpiryReasonName, &bidCount, &acceptedCount, &v.BestRate)
+		&v.VehicleDetailsRequired, &v.VehicleDetailsDueHours, &v.SpecialInstructions, &v.AllocationRuleCode, &v.BidBroadcastMode, &v.SupportBidding, &v.ExpiryReasonCode, &v.ExpiryReasonName, &bidCount, &acceptedCount, &v.BestRate)
 	if err != nil {
 		return BookingRequest{}, fmt.Errorf("scan booking request view: %w", err)
 	}
@@ -234,7 +234,7 @@ func (r *Repository) listRequests(ctx context.Context, f ListFilter, dispatcher 
 	}
 	switch f.StatusGroup {
 	case "OPEN":
-		where = append(where, statusIn("r.status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval, BRVehicleInfoPending))
+		where = append(where, statusIn("r.status_code", "BOOKING_REQUEST", BRPendingAllocation, BRPendingBID, BRPendingApproval, BRVehicleInfoPending))
 	case "CLOSED":
 		where = append(where, statusIn("r.status_code", "BOOKING_REQUEST", BRRejected, BRExpired, BRCancelled))
 	}
@@ -286,7 +286,7 @@ func (r *Repository) listRequests(ctx context.Context, f ListFilter, dispatcher 
 }
 
 func (r *Repository) summary(ctx context.Context, dispatcher *string) (map[string]int, error) {
-	out := map[string]int{"ALL": 0, BRPendingBID: 0, BRPendingApproval: 0, BRVehicleInfoPending: 0, BRConfirmed: 0, "CLOSED": 0}
+	out := map[string]int{"ALL": 0, BRPendingAllocation: 0, BRPendingBID: 0, BRPendingApproval: 0, BRVehicleInfoPending: 0, BRConfirmed: 0, "CLOSED": 0}
 	rows, err := r.db(ctx).Query(ctx, "SELECT status_name(status_code), count(*)::int FROM booking_requests r WHERE "+
 		dispatcherOriginScope("r.origin_branch_code", "$1")+" GROUP BY 1", dispatcher)
 	if err != nil {
@@ -594,7 +594,7 @@ func (r *Repository) carrierName(ctx context.Context, code string) string {
 func (r *Repository) nextDueRequest(ctx context.Context, exclude []string, dispatcher *string) (request, bool, error) {
 	q, err := scanRequest(r.db(ctx).QueryRow(ctx, "SELECT "+requestColumns+` FROM booking_requests
 		WHERE `+statusIn("status_code", "BOOKING_REQUEST", BRPendingBID, BRPendingApproval)+` AND expiry_datetime <= statement_timestamp()
-		AND (status_code = status_code_of('BR_PENDING_BID') OR approval_mode = 'AUTO_LOWEST_RATE'
+		AND (status_code = status_code_of('BR_PENDING_BID') OR approval_mode IN ('AUTO_LOWEST_RATE', 'AUTO_FIRST_ACCEPT')
 			OR EXISTS (SELECT 1 FROM booking_bids b WHERE b.booking_request_code = booking_requests.code AND b.status_code = status_code_of('BB_PENDING')))
 		AND NOT (code = ANY(COALESCE($1::text[], ARRAY[]::text[]))) AND `+dispatcherOriginScope("booking_requests.origin_branch_code", "$2")+
 		" ORDER BY expiry_datetime, code LIMIT 1 FOR UPDATE SKIP LOCKED", exclude, dispatcher))

@@ -82,3 +82,37 @@ CROSS JOIN LATERAL jsonb_object_keys(t.custom_settings) AS entry(field_code)
 LEFT JOIN booking_config_fields AS f ON f.code = entry.field_code AND f.setting_key IS NULL
 WHERE f.code IS NULL
 ORDER BY t.code, entry.field_code;
+
+-- Allocation rules must refer to existing records when scoped.
+SELECT r.code, r.vehicle_type_code
+FROM bid_allocation_rules r LEFT JOIN vehicle_types t ON t.code = r.vehicle_type_code
+WHERE r.vehicle_type_code IS NOT NULL AND t.code IS NULL;
+
+SELECT r.code, r.origin_branch_code, r.destination_branch_code
+FROM bid_allocation_rules r
+LEFT JOIN branches o ON o.code = r.origin_branch_code
+LEFT JOIN branches d ON d.code = r.destination_branch_code
+WHERE (r.origin_branch_code IS NOT NULL AND o.code IS NULL)
+   OR (r.destination_branch_code IS NOT NULL AND d.code IS NULL);
+
+SELECT r.code, r.customer_code
+FROM bid_allocation_rules r LEFT JOIN users u ON u.code = r.customer_code AND u.role = 'customer'
+WHERE r.customer_code IS NOT NULL AND u.code IS NULL;
+
+SELECT q.code, q.allocation_rule_code
+FROM booking_requests q LEFT JOIN bid_allocation_rules r ON r.code = q.allocation_rule_code
+WHERE q.allocation_rule_code IS NOT NULL AND r.code IS NULL;
+
+-- The allocated bid must belong to the allocation's booking.
+SELECT a.code, a.booking_request_code, a.booking_bid_code, a.allocation_rule_code
+FROM booking_bid_allocations a
+LEFT JOIN booking_requests q ON q.code = a.booking_request_code
+LEFT JOIN booking_bids b ON b.code = a.booking_bid_code AND b.booking_request_code = a.booking_request_code
+LEFT JOIN bid_allocation_rules r ON r.code = a.allocation_rule_code
+WHERE q.code IS NULL OR b.code IS NULL OR r.code IS NULL;
+
+SELECT booking_request_code, count(*) FROM booking_bid_allocations
+WHERE status = 'ACTIVE' GROUP BY booking_request_code HAVING count(*) > 1;
+
+SELECT count(*) FROM bid_allocation_rules
+WHERE is_active IS TRUE AND is_default IS TRUE HAVING count(*) > 1;

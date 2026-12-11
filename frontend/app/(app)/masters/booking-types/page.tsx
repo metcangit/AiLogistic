@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { SwitchField } from '@/components/ui/switch-field'
 import {
   useBookingConfigFields, useBookingTypes, useDeleteBookingConfigField, useSaveBookingConfigField, useSaveBookingType,
   type BookingConfigField, type BookingTypeInput, type RequestDefaults,
@@ -21,7 +22,7 @@ import { can } from '@/lib/permissions'
 import { type BidConfig } from '@/lib/bookings'
 import { useBidConfig } from '@/hooks/use-bookings'
 
-const empty: BookingTypeInput = { name: '', allowVendorBidding: true, isActive: true, customSettings: {} }
+const empty: BookingTypeInput = { name: '', supportBidding: true, allowVendorBidding: true, isActive: true, customSettings: {} }
 
 type SettingDialog =
   | { action: 'save'; name: string; code?: string }
@@ -53,7 +54,7 @@ export default function BookingTypesPage() {
   const selectedValue = draft && selectedField ? valueFor(draft, selectedField) : undefined
   const settingPending = saveField.isPending || deleteField.isPending
   const system = useBidConfig().data
-  const columns = ['Name', 'Vendor rates', 'New requests', 'Status', ...(canManage ? ['Actions'] : [])]
+  const columns = ['Name', 'Bidding', 'New requests', 'Status', ...(canManage ? ['Actions'] : [])]
 
   const openSettingDialog = (dialog: SettingDialog) => {
     saveField.reset()
@@ -88,7 +89,7 @@ export default function BookingTypesPage() {
       onSuccess: (field) => {
         setFieldCode(field.code)
         setSettingDialog(null)
-        setNotice(code ? 'Setting renamed.' : 'Setting added. Choose Yes or No to use it in this config.')
+        setNotice(code ? 'Setting renamed.' : 'Setting added. Choose Yes or No to use it in this booking type.')
       },
     })
   }
@@ -135,13 +136,19 @@ export default function BookingTypesPage() {
           <Field id="name" label="Name" error={typeof nameError === 'string' ? nameError : undefined}>
             <Input ref={nameInput} value={draft.name} maxLength={100} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           </Field>
+          <SwitchField id="booking-type-support-bidding" label="Support bidding"
+            hint="When off, staff assigns a carrier directly."
+            checked={draft.supportBidding !== false} onChange={(e) => {
+              if (!e.target.checked && selectedField?.settingKey === 'allowVendorBidding') setFieldCode('')
+              setDraft({ ...draft, supportBidding: e.target.checked })
+            }} />
           {fields.isError && <QueryError error={fields.error} what="load booking settings" />}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field id="booking-config-setting" label="Setting">
               <select id="booking-config-setting" className={selectClass} value={fieldCode} disabled={fields.isPending}
                 onChange={(e) => setFieldCode(e.target.value)}>
                 <option value="">Choose a setting</option>
-                {definitions.map((field) => <option key={field.code} value={field.code}>{field.name}</option>)}
+                {definitions.filter((field) => draft.supportBidding !== false || field.settingKey !== 'allowVendorBidding').map((field) => <option key={field.code} value={field.code}>{field.name}</option>)}
               </select>
             </Field>
             <Field id="booking-config-value" label="Value">
@@ -224,8 +231,8 @@ export default function BookingTypesPage() {
                 </div>
               ))}
             </td>
-            <td className="px-4 py-3">{config.allowVendorBidding ? 'Vendors set rates' : 'Fixed rate'}</td>
-            <td className="px-4 py-3 text-sm text-muted-foreground">{defaultsSummary(config).join(' · ') || 'System defaults'}</td>
+            <td className="px-4 py-3">{config.supportBidding === false ? 'Off' : config.allowVendorBidding ? 'Vendors set rates' : 'Fixed rate'}</td>
+            <td className="px-4 py-3 text-sm text-muted-foreground">{config.supportBidding === false ? 'Direct allocation' : defaultsSummary(config).join(' · ') || 'System defaults'}</td>
             <td className="px-4 py-3"><StatusBadge active={config.isActive} /></td>
             {canManage && (
               <td className="px-4 py-3">
@@ -244,15 +251,16 @@ export default function BookingTypesPage() {
 const num = (v: string) => (v.trim() === '' ? null : Number(v))
 
 /** Short list of what a config changes on new requests, for the table. */
-function defaultsSummary(c: RequestDefaults & { allowVendorBidding: boolean }) {
+function defaultsSummary(c: RequestDefaults & Pick<BookingTypeInput, 'supportBidding' | 'allowVendorBidding'>) {
   const out: string[] = []
-  if (c.allowVendorBidding && c.maxBidResponses) out.push(`up to ${c.maxBidResponses} accepts`)
+  if (c.supportBidding !== false && c.allowVendorBidding && c.maxBidResponses) out.push(`up to ${c.maxBidResponses} accepts`)
   return out
 }
 
 function RequestDefaultsFields({ draft, system, onChange }: {
   draft: BookingTypeInput; system?: BidConfig; onChange: (d: RequestDefaults) => void
 }) {
+  if (draft.supportBidding === false) return null
   const sys = (v?: number) => (v ? `System default: ${v}` : 'Empty uses the system default')
   return (
     <fieldset className="grid gap-3 rounded-md border p-3">

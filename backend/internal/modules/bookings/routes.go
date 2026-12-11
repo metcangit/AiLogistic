@@ -23,6 +23,12 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	manageTypes.Delete("/booking-config-fields/{code}", h.deleteBookingConfigField)
 	protected.With(middleware.RequirePermission(rbac.BookingTypesRead)).Get("/bid-expiry-reasons", h.listExpiryReasons)
 	manageTypes.Put("/bid-expiry-reasons/{code}", h.updateExpiryReason)
+	allocationRules := protected.With(middleware.RequirePermission(rbac.BidAllocationRulesManage))
+	allocationRules.Get("/bid-allocation-rules", h.listAllocationRules)
+	allocationRules.Get("/bid-allocation-rules/{code}", h.getAllocationRule)
+	allocationRules.Post("/bid-allocation-rules", h.saveAllocationRule)
+	allocationRules.Put("/bid-allocation-rules/{code}", h.saveAllocationRule)
+	allocationRules.Post("/bid-allocation-rules/{code}/deactivate", h.deactivateAllocationRule)
 	// Status labels: GET /statuses belongs to the statuses module (statuses:read).
 
 	read := protected.With(middleware.RequirePermission(rbac.BookingsRead))
@@ -30,6 +36,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	read.Get("/booking-requests/summary", h.summary)
 	read.Get("/booking-requests/{code}", h.getRequest)
 	read.Get("/booking-requests/{code}/history", h.history)
+	read.Get("/booking-requests/{code}/allocations", h.listAllocations)
 
 	create := protected.With(middleware.RequirePermission(rbac.BookingsCreate))
 	create.Get("/customers", h.customers)
@@ -38,6 +45,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	protected.With(middleware.RequirePermission(rbac.BookingsUpdate)).Patch("/booking-requests/{code}", h.idempotent(h.updateRequest, h.checkRequestReplay))
 	protected.With(middleware.RequirePermission(rbac.BookingsCancel)).Post("/booking-requests/{code}/cancel", h.idempotent(h.cancel, h.checkRequestReplay))
 	protected.With(middleware.RequirePermission(rbac.BookingsApprove)).Post("/booking-bids/{code}/approve", h.idempotent(h.approve, h.checkBidReplay))
+
+	assign := protected.With(middleware.RequirePermission(rbac.BookingsApprove))
+	assign.Get("/booking-requests/{code}/allocation-carriers", h.directAllocationCarriers)
+	assign.Post("/booking-requests/{code}/assign-carrier", h.idempotent(h.assignCarrier, h.checkRequestReplay))
 
 	// Staff see all bids of their requests; a vendor sees only its own (enforced in the service).
 	bids := protected.With(anyPermission(rbac.BookingsRead, rbac.BidsReadOwn))

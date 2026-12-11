@@ -31,6 +31,7 @@ export const SECTIONS: { href: string; label: string; tabs: Tab[] }[] = [
       { href: '/users', label: 'Users', icon: Users, permission: 'users:read' },
       { href: '/branches', label: 'Branches', icon: Building2, permission: 'locations:read' },
       { href: '/cities', label: 'Cities', icon: Map, permission: 'locations:read' },
+      { href: '/settings/bid-allocation', label: 'Bid allocation', icon: ListOrdered, permission: 'bid_priorities:read' },
       { href: '/settings/booking-operations', label: 'Booking operations', icon: Timer, permission: ['bookings:run_jobs', 'bookings:rebroadcast'] },
     ],
   },

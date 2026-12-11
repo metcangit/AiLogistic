@@ -3,13 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { del, get, post, put } from '@/lib/api'
 
-/** What a booking config sets on each new request. null means the system default. */
+/** What a booking type sets on each new request. null means the system default. */
 export interface RequestDefaults {
   maxBidResponses?: number | null
 }
 
 export interface BookingTypeInput extends RequestDefaults {
   name: string
+  supportBidding?: boolean
   allowVendorBidding: boolean
   isActive: boolean
   customSettings?: Record<string, boolean>
@@ -36,8 +37,8 @@ export function useBookingTypes(activeOnly = false, enabled = true) {
 export function useSaveBookingType() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ code, name, allowVendorBidding, isActive, customSettings, maxBidResponses }: BookingTypeInput & { code?: string }) => {
-      const input = { name, allowVendorBidding, isActive, customSettings, maxBidResponses: allowVendorBidding ? maxBidResponses ?? null : null }
+    mutationFn: ({ code, name, supportBidding, allowVendorBidding, isActive, customSettings, maxBidResponses }: BookingTypeInput & { code?: string }) => {
+      const input = { name, supportBidding, allowVendorBidding, isActive, customSettings, maxBidResponses: allowVendorBidding ? maxBidResponses ?? null : null }
       return code ? put<BookingType>(`/booking-types/${code}`, input) : post<BookingType>('/booking-types', input)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['booking-types'] }),

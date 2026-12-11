@@ -32,7 +32,7 @@ type Criteria struct {
 	Description  *string `json:"description"`
 	Sequence     *int    `json:"sequence"`
 	IsActive     *bool   `json:"isActive"`
-	Removable    bool    `json:"removable"` // added criteria can be removed; lane match and priority order only switched off
+	Removable    bool    `json:"removable"` // added criteria can be removed; lane match and priority order are mandatory
 }
 
 type PriorityInput struct {
@@ -62,8 +62,9 @@ type Query struct {
 	OriginBranchCode      string
 	DestinationBranchCode string
 	VehicleTypeCode       string
-	AfterPriority         int       // 0 for the first group, else the priority just tried
-	ExcludeCarriers       []string  // carriers that already have a bid on the request
+	AfterPriority         int      // 0 for the first group, else the priority just tried
+	ExcludeCarriers       []string // carriers that already have a bid on the request
+	BroadcastMode         BroadcastMode
 	PickupAt              time.Time // the request's appointment time, for the free-vehicle criteria
 }
 

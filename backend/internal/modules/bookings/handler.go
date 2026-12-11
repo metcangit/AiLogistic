@@ -38,7 +38,8 @@ func NewHandler(service *Service, logger *slog.Logger, authenticate func(http.Ha
 // ---- lookups ----
 
 func (h *Handler) config(w http.ResponseWriter, r *http.Request) {
-	h.respond(w, r, http.StatusOK, h.service.Config(), nil)
+	out, err := h.service.Config(r.Context())
+	h.respond(w, r, http.StatusOK, out, err)
 }
 
 func (h *Handler) customers(w http.ResponseWriter, r *http.Request) {
@@ -98,6 +99,21 @@ func (h *Handler) getRequest(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	out, err := h.service.History(r.Context(), chi.URLParam(r, "code"))
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
+func (h *Handler) directAllocationCarriers(w http.ResponseWriter, r *http.Request) {
+	out, err := h.service.DirectAllocationCarriers(r.Context(), chi.URLParam(r, "code"))
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
+func (h *Handler) assignCarrier(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[AssignCarrierInput](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.AssignCarrier(r.Context(), chi.URLParam(r, "code"), in)
 	h.respond(w, r, http.StatusOK, out, err)
 }
 

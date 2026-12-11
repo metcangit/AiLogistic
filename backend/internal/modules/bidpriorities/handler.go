@@ -52,6 +52,21 @@ func (h *Handler) updatePriority(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, out, err)
 }
 
+func (h *Handler) getBroadcastSettings(w http.ResponseWriter, r *http.Request) {
+	out, err := h.service.BroadcastSettings(r.Context())
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
+func (h *Handler) updateBroadcastSettings(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[BroadcastSettings](w, r)
+	if err != nil {
+		h.respond(w, r, 0, nil, err)
+		return
+	}
+	out, err := h.service.UpdateBroadcastSettings(r.Context(), in)
+	h.respond(w, r, http.StatusOK, out, err)
+}
+
 func (h *Handler) listCriteria(w http.ResponseWriter, r *http.Request) {
 	out, err := h.service.ListCriteria(r.Context())
 	h.respond(w, r, http.StatusOK, out, err)

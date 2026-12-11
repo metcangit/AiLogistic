@@ -45,6 +45,7 @@ type FleetPort interface {
 // AllocationPort picks which vendors get a bid next (see bidpriorities.Service.NextGroup).
 type AllocationPort interface {
 	NextGroup(ctx context.Context, q bidpriorities.Query) (bidpriorities.Group, bool, error)
+	BroadcastSettings(ctx context.Context) (bidpriorities.BroadcastSettings, error)
 }
 
 // BranchPort locks a branch for reading inside the caller's transaction.
@@ -79,7 +80,16 @@ func NewService(repo *Repository, fleetPort FleetPort, branches BranchPort, allo
 	return &Service{repo: repo, fleet: fleetPort, branches: branches, allocator: allocator, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
 }
 
-func (s *Service) Config() Config { return s.cfg }
+func (s *Service) Config(ctx context.Context) (Config, error) {
+	settings, err := s.allocator.BroadcastSettings(ctx)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg := s.cfg
+	cfg.BroadcastMode = string(settings.Mode)
+	cfg.BidExpiryMin = settings.OfferMinutes(cfg.BidExpiryMin)
+	return cfg, nil
+}
 
 func (s *Service) Customers(ctx context.Context) ([]Customer, error) { return s.repo.customers(ctx) }
 
@@ -137,10 +147,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if in.ExpiryInMin < 1 || in.ExpiryInMin > maxExpiryMin {
 		fields["expiryInMin"] = fmt.Sprintf("must be between 1 and %d", maxExpiryMin)
 	}
-	if in.BidExpiryInMin == 0 {
-		in.BidExpiryInMin = s.cfg.BidExpiryMin
-	}
-	if in.BidExpiryInMin < 1 || in.BidExpiryInMin > maxExpiryMin {
+	if in.BidExpiryInMin < 0 || in.BidExpiryInMin > maxExpiryMin {
 		fields["bidExpiryInMin"] = fmt.Sprintf("must be between 1 and %d", maxExpiryMin)
 	}
 	if in.BookingTypeCode != "" && !codes.Validate(codes.BTY, in.BookingTypeCode) {
@@ -162,6 +169,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			return err
 		}
 		mode, maxResp := s.cfg.BidMode, s.cfg.MaxBidResponses
+		supportBidding := true
 		detailsRequired, dueHours := ptr(true), ptr(s.cfg.VehicleInfoHours)
 		var typeCode, typeName *string
 		if in.BookingTypeCode != "" {
@@ -170,14 +178,12 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 				return err
 			}
 			typeCode, typeName = &selected.Code, selected.Name
+			supportBidding = selected.SupportBidding == nil || *selected.SupportBidding
 			mode = ModeAcceptWithRate
 			if selected.MaxBidResponses != nil {
 				maxResp = *selected.MaxBidResponses
 			}
 			if !*selected.AllowVendorBidding {
-				if in.ApprovalMode == ApprovalAutoLowestRate {
-					return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
-				}
 				mode, maxResp = ModeAcceptOnly, 1
 			}
 		}
@@ -204,8 +210,39 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			}
 			return validation("Some fields need attention.", map[string]any{"vehicleTypeCode": "must be an active vehicle type"})
 		}
+		rule, err := s.selectAllocationRule(ctx, in)
+		if err != nil {
+			return err
+		}
+		q := request{
+			BookingTypeCode: typeCode, BookingTypeName: typeName, SupportBidding: &supportBidding, AllocationRuleCode: &rule.Code,
+			VehicleDetailsRequired: detailsRequired, VehicleDetailsDueHours: dueHours,
+			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: nonEmpty(in.CustomerCode),
+			CustomerName: nonEmpty(in.CustomerName), SpecialInstructions: nonEmpty(in.SpecialInstructions),
+			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
+			BaseRate: in.BaseRate, AdditionalData: in.AdditionalData,
+		}
+		if !supportBidding {
+			q.StatusCode = ptr(BRPendingAllocation)
+			code, err = s.repo.insertRequest(ctx, q, actor)
+			if err != nil {
+				return err
+			}
+			return s.repo.addHistory(ctx, code, nil, BRPendingAllocation, "Request created; ready for allocation", "", actor)
+		}
+		approvalMode := approvalForStrategy(deref(rule.Strategy))
+		if typeCode != nil && mode == ModeAcceptOnly && approvalMode == ApprovalAutoLowestRate {
+			return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})
+		}
+		broadcast, err := s.allocator.BroadcastSettings(ctx)
+		if err != nil {
+			return err
+		}
+		if in.BidExpiryInMin == 0 {
+			in.BidExpiryInMin = broadcast.OfferMinutes(s.cfg.BidExpiryMin)
+		}
 		group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
-			OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleTypeCode,
+			BroadcastMode: broadcast.Mode, OriginBranchCode: in.OriginBranchCode, DestinationBranchCode: in.DestinationBranchCode, VehicleTypeCode: in.VehicleTypeCode,
 			PickupAt: in.AppointmentTime})
 		if err != nil {
 			return err
@@ -218,21 +255,19 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier is set up for this lane and vehicle type with an active vehicle, so nobody could bid.")
 		}
 		expires := now.Add(time.Duration(in.ExpiryInMin) * time.Minute)
-		status := BRPendingBID
-		code, err = s.repo.insertRequest(ctx, request{
-			BookingTypeCode: typeCode, BookingTypeName: typeName, BidExpiryInMin: &in.BidExpiryInMin,
-			VehicleDetailsRequired: detailsRequired, VehicleDetailsDueHours: dueHours,
-			OriginBranchCode: &in.OriginBranchCode, DestinationBranchCode: &in.DestinationBranchCode, CustomerCode: nonEmpty(in.CustomerCode),
-			CustomerName: nonEmpty(in.CustomerName), SpecialInstructions: nonEmpty(in.SpecialInstructions),
-			VehicleTypeCode: &in.VehicleTypeCode, AppointmentTime: ptrTime(in.AppointmentTime.UTC()), DeliveryTime: ptrTime(in.DeliveryTime.UTC()),
-			BaseRate: in.BaseRate, BidMode: &mode, MaxBidResponses: &maxResp, ApprovalMode: &in.ApprovalMode,
-			ExpiryInMin: &in.ExpiryInMin, ExpiryDatetime: &expires, CurrentPriority: &group.Priority,
-			StatusCode: &status, AdditionalData: in.AdditionalData,
-		}, actor)
+		q.BidExpiryInMin, q.BidBroadcastMode = &in.BidExpiryInMin, ptr(string(broadcast.Mode))
+		q.BidMode, q.MaxBidResponses, q.ApprovalMode = &mode, &maxResp, &approvalMode
+		q.ExpiryInMin, q.ExpiryDatetime, q.CurrentPriority = &in.ExpiryInMin, &expires, &group.Priority
+		q.StatusCode = ptr(BRPendingBID)
+		code, err = s.repo.insertRequest(ctx, q, actor)
 		if err != nil {
 			return err
 		}
-		if err := s.repo.addHistory(ctx, code, nil, BRPendingBID, fmt.Sprintf(requestCreatedPrefix+"%d: bids sent to %d vendor%s", group.Priority, len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
+		prefix := fmt.Sprintf("%s%d: ", requestCreatedPrefix, group.Priority)
+		if broadcast.Mode == bidpriorities.BroadcastAllAtOnce {
+			prefix = requestBroadcastPrefix
+		}
+		if err := s.repo.addHistory(ctx, code, nil, BRPendingBID, prefix+fmt.Sprintf("bids sent to %d vendor%s", len(group.CarrierCodes), plural(len(group.CarrierCodes))), "", actor); err != nil {
 			return err
 		}
 		return s.sendBids(ctx, code, group, in.BidExpiryInMin, expires, actor)
@@ -337,6 +372,7 @@ func (s *Service) Rebroadcast(ctx context.Context, code string) (RebroadcastResu
 			}
 		}
 		group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
+			BroadcastMode:         bidpriorities.BroadcastMode(deref(request.BidBroadcastMode)),
 			OriginBranchCode:      deref(request.OriginBranchCode),
 			DestinationBranchCode: deref(request.DestinationBranchCode),
 			VehicleTypeCode:       deref(request.VehicleTypeCode),
@@ -445,6 +481,11 @@ func (s *Service) UpdateRequest(ctx context.Context, code string, in UpdateReque
 		if len(fields) > 0 {
 			return validation("Some fields need attention.", fields)
 		}
+		if deref(old.ApprovalMode) != deref(q.ApprovalMode) {
+			if err := s.updateLegacyAllocationRule(ctx, &q, old); err != nil {
+				return err
+			}
+		}
 		var changes []string
 		if !timev(old.AppointmentTime).Equal(timev(q.AppointmentTime)) {
 			changes = append(changes, "pickup time")
@@ -491,6 +532,9 @@ func (s *Service) Cancel(ctx context.Context, code, remarks string) (BookingRequ
 			return err
 		}
 		if err := s.repo.setRequestStatus(ctx, q.Code, BRCancelled, actor, nil); err != nil {
+			return err
+		}
+		if err := s.repo.supersedeAllocation(ctx, q.Code, actor); err != nil {
 			return err
 		}
 		// A request cancelled while the approved carrier's vehicle details are overdue records that as the reason.
@@ -643,6 +687,10 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 		if in.Version != nil && b.Version != nil && *in.Version != *b.Version {
 			return refused(http.StatusConflict, "STALE_VERSION", "This bid changed since you opened it. Reload and try again.")
 		}
+		rule, err := s.allocationRuleForRequest(ctx, q)
+		if err != nil {
+			return err
+		}
 		now := s.now()
 		rateMode := deref(q.BidMode) == ModeAcceptWithRate
 		text := fmt.Sprintf("%s accepted", s.repo.carrierName(ctx, carrier))
@@ -653,6 +701,9 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 			if intv(b.ResponseCount) >= maxResponses(q) {
 				return refused(http.StatusConflict, "RATE_UPDATE_LIMIT_REACHED", "You have used all rate updates for this bid.")
 			}
+			if err := checkRateCeiling(q, rule, in.Rate); err != nil {
+				return err
+			}
 			if err := s.repo.insertResponse(ctx, b.Code, intv(b.ResponseCount)+1, *in.Rate, user.Username); err != nil {
 				return err
 			}
@@ -660,6 +711,8 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 			text += " at " + inr(*in.Rate)
 		} else if in.Rate != nil {
 			return refused(http.StatusUnprocessableEntity, "RATE_NOT_ALLOWED", "This request is accept-only. Accept without a rate.")
+		} else if err := checkRateCeiling(q, rule, q.BaseRate); err != nil {
+			return err
 		}
 		b.StatusCode, b.RespondedAt = ptr(BBAccepted), &now
 		if err := s.repo.saveBid(ctx, b, user.Username); err != nil {
@@ -678,14 +731,8 @@ func (s *Service) Accept(ctx context.Context, code string, in StatusInput) (BidA
 		if err := s.repo.addHistory(ctx, q.Code, &b.Code, BBAccepted, text, "", user.Username); err != nil {
 			return err
 		}
-		if firstAccept && deref(q.ApprovalMode) == ApprovalAutoFirstAccept {
-			rejected, err := s.approveLocked(ctx, q, b.Code, basemodel.SystemUsername, "approved automatically as the first vendor to accept")
-			if err != nil {
-				return err
-			}
-			result.AutoApproved, result.RejectedBidCodes = true, rejected
-		}
-		return nil
+		result, err = s.tryFirstAcceptAward(ctx, q, rule)
+		return err
 	})
 	if err != nil {
 		return BidActionResult{}, err
@@ -776,11 +823,17 @@ func (s *Service) UpdateRate(ctx context.Context, code string, in RateInput) (Bi
 		if intv(b.ResponseCount) >= maxResponses(q) {
 			return refused(http.StatusConflict, "RATE_UPDATE_LIMIT_REACHED", "You have used all rate updates for this bid.")
 		}
+		rule, err := s.allocationRuleForRequest(ctx, q)
+		if err != nil {
+			return err
+		}
+		if err := checkRateCeiling(q, rule, in.Rate); err != nil {
+			return err
+		}
 		if err := s.repo.insertResponse(ctx, b.Code, intv(b.ResponseCount)+1, *in.Rate, user.Username); err != nil {
 			return err
 		}
-		now := s.now()
-		b.Rate, b.ResponseCount, b.RespondedAt = in.Rate, ptr(intv(b.ResponseCount)+1), &now
+		b.Rate, b.ResponseCount = in.Rate, ptr(intv(b.ResponseCount)+1)
 		if err := s.repo.saveBid(ctx, b, user.Username); err != nil {
 			return err
 		}
@@ -817,6 +870,15 @@ func (s *Service) SubmitVehicleDetails(ctx context.Context, code string, in Vehi
 		}
 		if deref(b.StatusCode) != BBApproved || deref(q.StatusCode) != BRVehicleInfoPending {
 			return invalidTransition(fmt.Sprintf("Bid %s is %s, so vehicle details cannot be added.", b.Code, deref(b.StatusCode)), deref(b.StatusCode))
+		}
+		if q.VehicleInfoDueAt != nil && !q.VehicleInfoDueAt.After(s.now()) {
+			rule, err := s.allocationRuleForRequest(ctx, q)
+			if err != nil {
+				return err
+			}
+			if isTrue(rule.FallbackToNextRanked) {
+				return refused(http.StatusConflict, "VEHICLE_DETAILS_DEADLINE_PASSED", "The vehicle details deadline has passed.")
+			}
 		}
 		typedVehicle := in.VehicleNumber != ""
 		addedToFleet := false
@@ -943,11 +1005,13 @@ func (s *Service) Approve(ctx context.Context, code, remarks string) (BidActionR
 		if deref(q.StatusCode) != BRPendingApproval {
 			return invalidTransition(fmt.Sprintf("Request %s is %s, so no bid can be approved.", q.Code, deref(q.StatusCode)), deref(q.StatusCode))
 		}
-		text := "approved by dispatcher"
-		if remarks != "" {
-			text += ": " + remarks
+		rule, err := s.allocationRuleForRequest(ctx, q)
+		if err != nil {
+			return err
 		}
-		rejected, err := s.approveLocked(ctx, q, code, actor, text)
+		rejected, err := s.approveLocked(ctx, q, code, award{
+			rule: rule, kind: allocationManual, actor: actor, text: "approved by dispatcher", remarks: remarks,
+		})
 		result.RejectedBidCodes = rejected
 		return err
 	})
@@ -958,7 +1022,8 @@ func (s *Service) Approve(ctx context.Context, code, remarks string) (BidActionR
 }
 
 // approveLocked runs inside a transaction that holds the request lock.
-func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, actor, text string) ([]string, error) {
+func (s *Service) approveLocked(ctx context.Context, q request, winnerCode string, decision award) ([]string, error) {
+	actor := decision.actor
 	bids, err := s.repo.bidsOfRequest(ctx, q.Code, true)
 	if err != nil {
 		return nil, err
@@ -967,10 +1032,21 @@ func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, acto
 	if idx < 0 {
 		return nil, errNotFound
 	}
-	if deref(bids[idx].StatusCode) != BBAccepted {
-		return nil, invalidTransition(fmt.Sprintf("Bid %s is %s and cannot be approved.", winnerCode, deref(bids[idx].StatusCode)), deref(bids[idx].StatusCode))
+	winnerBid := bids[idx]
+	status := deref(winnerBid.StatusCode)
+	if status != BBAccepted && !(decision.kind == allocationFallback && status == BBRejected && winnerBid.Rank != nil) {
+		return nil, invalidTransition(fmt.Sprintf("Bid %s is %s and cannot be approved.", winnerCode, status), status)
+	}
+	if err := checkRateCeiling(q, decision.rule, bidAwardRate(q, winnerBid)); err != nil {
+		return nil, err
+	}
+	if decision.kind == allocationManual && isTrue(decision.rule.RequireRemarksOnOverride) && intv(winnerBid.Rank) != 1 && decision.remarks == "" {
+		return nil, validation("Enter remarks to approve an offer outside rank 1.", map[string]any{"remarks": "required for a rank override"})
 	}
 	now := s.now()
+	if err := s.writeAward(ctx, q, winnerBid, decision, now); err != nil {
+		return nil, err
+	}
 	var rejected []string
 	var approved bid
 	for _, b := range bids {
@@ -997,7 +1073,7 @@ func (s *Service) approveLocked(ctx context.Context, q request, winnerCode, acto
 		return nil, err
 	}
 	winner := s.repo.carrierName(ctx, deref(bids[idx].VendorCode))
-	if err := s.repo.addHistory(ctx, q.Code, &winnerCode, BBApproved, fmt.Sprintf("%s %s", winner, text), "", actor); err != nil {
+	if err := s.repo.addHistory(ctx, q.Code, &winnerCode, BBApproved, fmt.Sprintf("%s %s", winner, decision.text), decision.remarks, actor); err != nil {
 		return nil, err
 	}
 	for _, b := range bids {
@@ -1096,6 +1172,20 @@ func (s *Service) Expire(ctx context.Context) ([]string, error) {
 			processed = append(processed, code)
 		}
 	}
+	done = nil
+	for range 500 {
+		code, err := s.expireOne(ctx, s.repo.nextDueAllocation, s.fallbackAllocation, done)
+		if err != nil {
+			return processed, err
+		}
+		if code == "" {
+			break
+		}
+		done = append(done, code)
+		if !slices.Contains(processed, code) {
+			processed = append(processed, code)
+		}
+	}
 	return processed, nil
 }
 
@@ -1182,9 +1272,14 @@ func (s *Service) escalate(ctx context.Context, q request) error {
 		}
 	}
 	// Carriers of the current priority not asked yet come first (one-at-a-time criteria), then the next priority.
+	mode := bidpriorities.BroadcastMode(deref(q.BidBroadcastMode))
+	afterPriority := current - 1
+	if mode == bidpriorities.BroadcastAllAtOnce {
+		afterPriority = current
+	}
 	group, ok, err := s.allocator.NextGroup(ctx, bidpriorities.Query{
-		OriginBranchCode: deref(q.OriginBranchCode), DestinationBranchCode: deref(q.DestinationBranchCode),
-		VehicleTypeCode: deref(q.VehicleTypeCode), AfterPriority: current - 1, ExcludeCarriers: asked,
+		BroadcastMode: mode, OriginBranchCode: deref(q.OriginBranchCode), DestinationBranchCode: deref(q.DestinationBranchCode),
+		VehicleTypeCode: deref(q.VehicleTypeCode), AfterPriority: afterPriority, ExcludeCarriers: asked,
 		PickupAt: timev(q.AppointmentTime)})
 	if err != nil {
 		return err
@@ -1257,12 +1352,26 @@ func (s *Service) closeRequest(ctx context.Context, q request) error {
 		}
 		return s.repo.addHistory(ctx, q.Code, nil, BRExpired, withReason("Bidding closed with no accepted bid; request expired", reasonName), "", actor)
 	case deref(q.ApprovalMode) == ApprovalAutoLowestRate:
-		sort.SliceStable(accepted, func(i, j int) bool { return intvOr(accepted[i].Rank, 1<<30) < intvOr(accepted[j].Rank, 1<<30) })
-		_, err := s.approveLocked(ctx, q, accepted[0].Code, actor, "approved automatically with the lowest rate when bidding closed")
-		return err
-	default:
-		return s.repo.addHistory(ctx, q.Code, nil, deref(q.StatusCode), "Bidding closed; waiting for the dispatcher to approve", "", actor)
+		rule, err := s.allocationRuleForRequest(ctx, q)
+		if err != nil {
+			return err
+		}
+		eligible := slices.DeleteFunc(accepted, func(b bid) bool { return checkRateCeiling(q, rule, bidAwardRate(q, b)) != nil })
+		if len(eligible) >= intvOr(rule.MinAcceptedBids, 1) {
+			sortByRank(eligible)
+			_, err := s.approveLocked(ctx, q, eligible[0].Code, award{
+				rule: rule, kind: allocationAuto, actor: actor, text: "approved automatically with the lowest rate when bidding closed",
+			})
+			return err
+		}
 	}
+	if deref(q.ApprovalMode) != ApprovalManual {
+		q.ApprovalMode = ptr(ApprovalManual)
+		if err := s.repo.updateTerms(ctx, q, actor); err != nil {
+			return err
+		}
+	}
+	return s.repo.addHistory(ctx, q.Code, nil, deref(q.StatusCode), "Bidding closed; waiting for the dispatcher to approve", "", actor)
 }
 
 // ---- helpers ----

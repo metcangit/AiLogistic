@@ -5,6 +5,7 @@ import "slices"
 // The only allowed moves. Every status change goes through checkRequestMove or checkBidMove,
 // so these maps are the single place the rules live (and the table-driven test covers each pair).
 var requestMoves = map[string][]string{
+	BRPendingAllocation:  {BRVehicleInfoPending, BRConfirmed, BRCancelled},
 	BRPendingBID:         {BRPendingApproval, BRExpired, BRCancelled},
 	BRPendingApproval:    {BRVehicleInfoPending, BRRejected, BRExpired, BRCancelled},
 	BRVehicleInfoPending: {BRConfirmed, BRCancelled},

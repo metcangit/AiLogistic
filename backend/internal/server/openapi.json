@@ -2716,6 +2716,7 @@
               "type": "string",
               "nullable": true,
               "enum": [
+                "BR_PENDING_ALLOCATION",
                 "BR_PENDING_BID",
                 "BR_PENDING_APPROVAL",
                 "BR_VEHICLE_INFO_PENDING",
@@ -3160,6 +3161,170 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/booking-requests/{code}/allocation-carriers": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "List eligible carriers for direct allocation",
+        "description": "Requires bookings:approve. Dispatchers are scoped to bookings originating in their assigned branches.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BKR-[0-9]{6,}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/booking-requests/{code}/assign-carrier": {
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Assign a carrier to a direct booking",
+        "description": "Requires bookings:approve. The booking must be ready for allocation. No offer is sent.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BKR-[0-9]{6,}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "carrierCode"
+                ],
+                "properties": {
+                  "carrierCode": {
+                    "type": "string",
+                    "pattern": "^CAR-[0-9]{6,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BookingRequest"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "422": {
+            "description": "The carrier is ineligible or the idempotency key was reused."
           }
         }
       }
@@ -4192,6 +4357,101 @@
         }
       }
     },
+    "/api/v1/bid-broadcast-settings": {
+      "get": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Read bid broadcast settings",
+        "responses": {
+          "200": {
+            "description": "Broadcast settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BidBroadcastSettings"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Fleet"
+        ],
+        "summary": "Set the default broadcast mode for new bookings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BidBroadcastSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Broadcast settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BidBroadcastSettings"
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/api/v1/bid-allocation-criteria": {
       "get": {
         "tags": [
@@ -5032,7 +5292,7 @@
         ],
         "summary": "Delete an unused custom booking setting",
         "operationId": "deleteBookingConfigField",
-        "description": "Requires booking_types:manage. Settings saved in any booking config must be removed from those configs first.",
+        "description": "Requires booking_types:manage. Settings saved in any booking type must be removed from those configs first.",
         "responses": {
           "204": {
             "description": "Setting deleted."
@@ -5060,7 +5320,7 @@
         "tags": [
           "Bookings"
         ],
-        "summary": "List booking configs",
+        "summary": "List booking types",
         "operationId": "listBookingTypes",
         "description": "Requires booking_types:read.",
         "parameters": [
@@ -5121,7 +5381,7 @@
         "tags": [
           "Bookings"
         ],
-        "summary": "Create a booking config",
+        "summary": "Create a booking type",
         "operationId": "createBookingType",
         "description": "Requires booking_types:manage.",
         "parameters": [
@@ -5189,7 +5449,7 @@
         "tags": [
           "Bookings"
         ],
-        "summary": "Update a booking config",
+        "summary": "Update a booking type",
         "operationId": "updateBookingType",
         "description": "Requires booking_types:manage. Updates apply to future bookings.",
         "parameters": [
@@ -5705,6 +5965,28 @@
       }
     },
     "schemas": {
+      "BidBroadcastSettings": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL_AT_ONCE",
+              "TIER_BY_TIER"
+            ]
+          },
+          "tierWaitMinutes": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Null uses the system offer duration."
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
       "ErrorEnvelope": {
         "type": "object",
         "properties": {
@@ -7563,6 +7845,18 @@
       "BookingRequest": {
         "type": "object",
         "properties": {
+          "supportBidding": {
+            "type": "boolean",
+            "description": "False sends new bookings to staff allocation without offers."
+          },
+          "bidBroadcastMode": {
+            "type": "string",
+            "enum": [
+              "ALL_AT_ONCE",
+              "TIER_BY_TIER"
+            ],
+            "nullable": true
+          },
           "code": {
             "type": "string",
             "pattern": "^BKR-[0-9]{6,}$",
@@ -7664,6 +7958,7 @@
             "type": "string",
             "nullable": true,
             "enum": [
+              "BR_PENDING_ALLOCATION",
               "BR_PENDING_BID",
               "BR_PENDING_APPROVAL",
               "BR_VEHICLE_INFO_PENDING",
@@ -7848,7 +8143,7 @@
             "type": "string",
             "pattern": "^BTY-[0-9]{6,}$",
             "example": "BTY-000001",
-            "description": "Optional active booking config. It controls whether vendors can submit their own rates."
+            "description": "Optional active booking type. It controls whether vendors can submit their own rates."
           },
           "customerName": {
             "type": "string",
@@ -8039,6 +8334,13 @@
       "BidConfig": {
         "type": "object",
         "properties": {
+          "broadcastMode": {
+            "type": "string",
+            "enum": [
+              "ALL_AT_ONCE",
+              "TIER_BY_TIER"
+            ]
+          },
           "bidMode": {
             "type": "string",
             "enum": [
@@ -8098,7 +8400,7 @@
         "additionalProperties": {
           "type": "integer"
         },
-        "description": "Counts for ALL, BR_PENDING_BID, BR_PENDING_APPROVAL, BR_VEHICLE_INFO_PENDING, BR_CONFIRMED and CLOSED.",
+        "description": "Counts for ALL, BR_PENDING_ALLOCATION, BR_PENDING_BID, BR_PENDING_APPROVAL, BR_VEHICLE_INFO_PENDING, BR_CONFIRMED and CLOSED.",
         "example": {
           "ALL": 6,
           "BR_PENDING_BID": 2,
@@ -8582,6 +8884,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "supportBidding": {
+            "type": "boolean",
+            "description": "False sends new bookings to staff allocation without offers.",
+            "default": true
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -8617,6 +8924,10 @@
       "BookingType": {
         "type": "object",
         "properties": {
+          "supportBidding": {
+            "type": "boolean",
+            "description": "False sends new bookings to staff allocation without offers."
+          },
           "code": {
             "type": "string",
             "pattern": "^BTY-[0-9]{6,}$",

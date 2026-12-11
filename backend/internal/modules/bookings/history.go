@@ -3,8 +3,9 @@ package bookings
 import "strings"
 
 const (
-	requestCreatedPrefix = "Request created; priority "
-	bidSentPrefix        = "Bid sent to "
+	requestCreatedPrefix   = "Request created; priority "
+	requestBroadcastPrefix = "Request created; all at once: "
+	bidSentPrefix          = "Bid sent to "
 )
 
 // addCreationRecipients reads the names from the initial send records, which were
@@ -15,13 +16,17 @@ func addCreationRecipients(history []HistoryItem) {
 		if created.BookingBidCode != nil {
 			continue
 		}
-		summary, ok := strings.CutPrefix(deref(created.Text), requestCreatedPrefix)
-		if !ok {
-			continue
-		}
-		priority, _, ok := strings.Cut(summary, ":")
-		if !ok {
-			return
+		text := deref(created.Text)
+		priority := "1" // All-at-once sends use a single group.
+		if !strings.HasPrefix(text, requestBroadcastPrefix) {
+			summary, ok := strings.CutPrefix(text, requestCreatedPrefix)
+			if !ok {
+				continue
+			}
+			priority, _, ok = strings.Cut(summary, ":")
+			if !ok {
+				return
+			}
 		}
 		marker := " (priority " + priority
 		// History is newest first. Walk forward in time from the creation entry.

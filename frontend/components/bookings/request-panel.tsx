@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { APPROVAL_LABEL, inr, isBidding, localInput, MODE_LABEL, timeLeft, toRate, when, type ApprovalMode, type BookingRequest } from '@/lib/bookings'
 import { ApiError } from '@/lib/api'
-import { useBidConfig, useCancelRequest, useRebroadcast, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
+import { useAllocationCarriers, useAssignCarrier, useBidConfig, useCancelRequest, useRebroadcast, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -28,7 +28,9 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
     return <SidePanel title={code} onClose={onClose}>{error ? <Note tone="error">{problem(error)}</Note> : <p className="text-sm text-muted-foreground">Loading…</p>}</SidePanel>
   }
   const rateMode = r.bidMode === 'ACCEPT_WITH_RATE'
-  const canCancel = ['BR_PENDING_BID', 'BR_PENDING_APPROVAL', 'BR_VEHICLE_INFO_PENDING'].includes(r.statusCode ?? '') && can(user?.role, 'bookings:cancel')
+  const direct = r.supportBidding === false
+  const canAssign = r.statusCode === 'BR_PENDING_ALLOCATION' && can(user?.role, 'bookings:approve')
+  const canCancel = ['BR_PENDING_ALLOCATION', 'BR_PENDING_BID', 'BR_PENDING_APPROVAL', 'BR_VEHICLE_INFO_PENDING'].includes(r.statusCode ?? '') && can(user?.role, 'bookings:cancel')
   const bidding = isBidding(r.statusCode)
   // Terms can change only while nobody has accepted: once a carrier says yes, they said yes to these terms.
   const canEdit = r.statusCode === 'BR_PENDING_BID' && can(user?.role, 'bookings:update') && !!r.expiryDatetime && new Date(r.expiryDatetime).getTime() > Date.now()
@@ -70,10 +72,10 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
         ['Appointment', when(r.appointmentTime)],
         ['Delivery', when(r.deliveryTime)],
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
-        ['Response mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${r.maxBidResponses} rate updates` : ''}` : '-'],
+        ['Response mode', direct ? 'Direct allocation' : r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${r.maxBidResponses} rate updates` : ''}` : '-'],
         ['Customer', r.customerName],
         ...(r.expiryReasonName ? [['Closed because', r.expiryReasonName] as [string, string]] : []),
-        [bidding ? 'Offers close' : 'Offers closed', `${when(r.expiryDatetime)}${bidding ? ` · ${timeLeft(r.expiryDatetime)}` : ''}`],
+        ...(!direct ? [[bidding ? 'Offers close' : 'Offers closed', `${when(r.expiryDatetime)}${bidding ? ` · ${timeLeft(r.expiryDatetime)}` : ''}`] as [string, string]] : []),
         ...(bidding && r.currentPriority != null ? [['Asking priority', String(r.currentPriority)] as [string, string]] : []),
         ...(r.vehicleInfoDueAt && r.statusCode === 'BR_VEHICLE_INFO_PENDING' ? [['Vehicle info due', when(r.vehicleInfoDueAt)] as [string, string]] : []),
       ]} />
@@ -86,8 +88,18 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
       </>
       )}
 
-      <SectionLabel>Offers</SectionLabel>
-      <BidTable r={r} onNotice={setNotice} />
+      {canAssign && <AssignCarrier code={r.code} onAssigned={() => done('Carrier assigned.')} />}
+      {direct ? r.bids?.[0] && (
+        <>
+          <SectionLabel>Assigned carrier</SectionLabel>
+          <p className="text-sm font-medium">{r.bids[0].vendorName ?? r.bids[0].vendorCode}</p>
+        </>
+      ) : (
+        <>
+          <SectionLabel>Offers</SectionLabel>
+          <BidTable r={r} onNotice={setNotice} />
+        </>
+      )}
 
       {canCancel && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -122,6 +134,33 @@ export function RequestPanel({ code, onClose, onCopy }: { code: string; onClose:
       </ol>
     </SidePanel>
   )
+}
+
+function AssignCarrier({ code, onAssigned }: { code: string; onAssigned: () => void }) {
+  const carriers = useAllocationCarriers(code, true)
+  const assign = useAssignCarrier()
+  const [carrierCode, setCarrierCode] = useState('')
+
+  return <>
+    <SectionLabel>Allocate booking</SectionLabel>
+    {carriers.isPending ? <p className="text-sm text-muted-foreground">Finding eligible carriers…</p>
+      : carriers.isError ? <Note tone="error">{problem(carriers.error)}</Note>
+      : carriers.data.length === 0 ? <Note>No eligible carriers for this lane, vehicle type, and pickup date.</Note>
+      : <form className="grid gap-3" onSubmit={(event) => {
+        event.preventDefault()
+        if (carrierCode && !assign.isPending) assign.mutate({ code, carrierCode }, { onSuccess: onAssigned })
+      }}>
+        <Field id="allocation-carrier" label="Carrier">
+          <select className={selectClass} value={carrierCode} disabled={assign.isPending}
+            onChange={(event) => { setCarrierCode(event.target.value); assign.reset() }}>
+            <option value="">Choose an eligible carrier</option>
+            {carriers.data.map((carrier) => <option key={carrier.code} value={carrier.code}>{carrier.name ?? carrier.code}</option>)}
+          </select>
+        </Field>
+        {assign.isError && <Note tone="error">{problem(assign.error)}</Note>}
+        <Button className="w-fit" disabled={!carrierCode || assign.isPending}>{assign.isPending ? 'Assigning…' : 'Assign carrier'}</Button>
+      </form>}
+  </>
 }
 
 /** Pickup, delivery, base rate and approval of a request nobody has accepted yet. Lane, vehicle type and customer

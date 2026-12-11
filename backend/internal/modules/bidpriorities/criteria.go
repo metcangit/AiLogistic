@@ -35,7 +35,7 @@ var criteriaCatalog = map[string]criteriaInfo{
 // orderingTypes ask one carrier at a time within a priority, best first.
 var orderingTypes = map[string]bool{CriteriaNearestFirst: true, CriteriaFairRotation: true, CriteriaAcceptRate: true}
 
-// Removable says whether an admin may remove the criteria (lane match and priority order can only be switched off).
+// Removable says whether an admin may remove the criteria (lane match and priority order are always on).
 func Removable(criteriaType string) bool {
 	_, ok := criteriaCatalog[criteriaType]
 	return ok
@@ -54,7 +54,7 @@ func (s *Service) AddCriteria(ctx context.Context, criteriaType string) (Criteri
 	return withRemovable(out), nil
 }
 
-// RemoveCriteria deletes an added criteria; the two built-in ones can only be switched off.
+// RemoveCriteria deletes an added criteria; the two built-in ones are always on.
 func (s *Service) RemoveCriteria(ctx context.Context, code string) error {
 	if !codes.Validate(codes.BAC, code) {
 		return invalid("code must be an allocation criteria code")
@@ -64,7 +64,7 @@ func (s *Service) RemoveCriteria(ctx context.Context, code string) error {
 		return notFound(err)
 	}
 	if !Removable(deref(c.CriteriaType)) {
-		return invalid("Lane match and priority order can be switched off but not removed.")
+		return invalid("Lane match and priority order are always on.")
 	}
 	return notFound(s.repo.deleteCriteria(ctx, code))
 }
@@ -106,7 +106,7 @@ func (s *Service) refine(ctx context.Context, q Query, g Group, active []string)
 			order = append(order, t)
 		}
 	}
-	if len(order) == 0 || len(g.CarrierCodes) == 0 {
+	if q.BroadcastMode == BroadcastAllAtOnce || len(order) == 0 || len(g.CarrierCodes) == 0 {
 		return g, skipped, true, nil
 	}
 	scores, err := s.repo.carrierScores(ctx, g.CarrierCodes, q)

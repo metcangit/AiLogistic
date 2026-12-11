@@ -14,7 +14,7 @@ with sync_playwright() as p:
     expect.set_options(timeout=8000)
 
     a = page('admin@demo.ailogistic.in')
-    a.goto(B + '/bid-priorities'); a.wait_for_load_state('networkidle')
+    a.goto(B + '/settings/bid-allocation'); a.wait_for_load_state('networkidle')
     a.get_by_role('button', name='Add criteria').click()
     dlg = a.get_by_role('dialog', name='Add allocation criteria')
     titles = dlg.locator('h3').all_inner_texts()

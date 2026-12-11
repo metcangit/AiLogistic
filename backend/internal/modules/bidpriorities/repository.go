@@ -91,39 +91,38 @@ func (r *Repository) updateCriteria(ctx context.Context, code string, u Criteria
 		WHERE code = $1 RETURNING `+criteriaColumns, code, u.Sequence, u.IsActive, actor))
 }
 
-// activeCriteria lists the switched-on criteria types in sequence order. Lane match and priority order
-// count as on when their row is missing.
+// activeCriteria returns optional criteria in evaluation order.
 func (r *Repository) activeCriteria(ctx context.Context) ([]string, error) {
-	rows, err := r.db(ctx).Query(ctx, `SELECT criteria_type, is_active IS NOT FALSE FROM bid_allocation_criteria
-		WHERE criteria_type IS NOT NULL ORDER BY sequence NULLS LAST, code`)
+	rows, err := r.db(ctx).Query(ctx, `SELECT criteria_type FROM bid_allocation_criteria
+		WHERE criteria_type NOT IN ('LANE_MATCH', 'PRIORITY_ORDER') AND is_active IS NOT FALSE
+		ORDER BY sequence NULLS LAST, code`)
 	if err != nil {
 		return nil, fmt.Errorf("read allocation criteria: %w", err)
 	}
-	type row struct {
-		t  string
-		on bool
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (r *Repository) broadcastSettings(ctx context.Context) (BroadcastSettings, error) {
+	settings := BroadcastSettings{Mode: BroadcastByTier}
+	err := r.db(ctx).QueryRow(ctx, `
+		SELECT COALESCE(broadcast_mode, 'TIER_BY_TIER'), tier_wait_minutes
+		FROM bid_allocation_criteria WHERE criteria_type = 'PRIORITY_ORDER'`).
+		Scan(&settings.Mode, &settings.TierWaitMinutes)
+	if err == pgx.ErrNoRows {
+		return settings, nil
 	}
-	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
-		var x row
-		return x, r.Scan(&x.t, &x.on)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read allocation criteria: %w", err)
-	}
-	seen := map[string]bool{}
-	var active []string
-	for _, x := range all {
-		seen[x.t] = true
-		if x.on {
-			active = append(active, x.t)
-		}
-	}
-	for _, core := range []string{CriteriaLaneMatch, CriteriaPriorityOrder} {
-		if !seen[core] {
-			active = append(active, core)
-		}
-	}
-	return active, nil
+	return settings, wrap("read bid broadcast settings", err)
+}
+
+func (r *Repository) updateBroadcastSettings(ctx context.Context, in BroadcastSettings, actor string) (BroadcastSettings, error) {
+	var saved BroadcastSettings
+	err := r.db(ctx).QueryRow(ctx, `
+		UPDATE bid_allocation_criteria SET broadcast_mode = $1, tier_wait_minutes = $2,
+			updated_by = NULLIF($3, ''), updated_at = statement_timestamp()
+		WHERE criteria_type = 'PRIORITY_ORDER'
+		RETURNING broadcast_mode, tier_wait_minutes`, in.Mode, in.TierWaitMinutes, actor).
+		Scan(&saved.Mode, &saved.TierWaitMinutes)
+	return saved, wrap("update bid broadcast settings", err)
 }
 
 func (r *Repository) getCriteria(ctx context.Context, code string) (Criteria, error) {
@@ -268,7 +267,7 @@ func (r *Repository) nextLaneGroup(ctx context.Context, q Query) (Group, bool, e
 	return g, true, nil
 }
 
-// allLaneCarriers is every eligible carrier on the lane (used when the priority order criteria is off).
+// allLaneCarriers is every eligible carrier on the lane (used for simultaneous broadcast).
 func (r *Repository) allLaneCarriers(ctx context.Context, q Query) ([]string, error) {
 	return r.carriers(ctx, `SELECT DISTINCT bp.carrier_code FROM bid_priorities bp JOIN carriers c ON c.code = bp.carrier_code
 		WHERE bp.is_active IS TRUE AND bp.origin_branch_code = $1 AND bp.destination_branch_code = $2 AND bp.vehicle_type_code = $3

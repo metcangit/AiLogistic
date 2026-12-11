@@ -6,6 +6,7 @@ export type ApprovalMode = 'MANUAL' | 'AUTO_FIRST_ACCEPT' | 'AUTO_LOWEST_RATE'
 
 /** Labels and colours for the contract's statuses (the statuses table stores the label as description). */
 export const STATUS: Record<string, { label: string; tone: Tone }> = {
+  BR_PENDING_ALLOCATION: { label: 'Ready for allocation', tone: 'info' },
   BR_PENDING_BID: { label: 'Pending', tone: 'warn' },
   BR_PENDING_APPROVAL: { label: 'Pending for approval', tone: 'info' },
   BR_VEHICLE_INFO_PENDING: { label: 'Vehicle info pending', tone: 'violet' },
@@ -21,7 +22,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   BB_EXPIRED: { label: 'Expired', tone: 'mute' },
   BB_CANCELLED: { label: 'Cancelled', tone: 'mute' },
 }
-export interface BidConfig { bidMode: BidMode; maxBidResponses: number; requestExpiryMin: number; bidExpiryMin: number; approvalModes: ApprovalMode[]; vehicleInfoHours: number }
+export interface BidConfig { broadcastMode?: 'ALL_AT_ONCE' | 'TIER_BY_TIER'; bidMode: BidMode; maxBidResponses: number; requestExpiryMin: number; bidExpiryMin: number; approvalModes: ApprovalMode[]; vehicleInfoHours: number }
 export interface Customer { code: string; name: string }
 export interface VehicleType { code: string; name: string | null; description?: string | null; isActive: boolean | null }
 
@@ -69,6 +70,7 @@ export interface Bid {
 
 export interface BookingRequest {
   code: string
+  supportBidding?: boolean | null
   bookingTypeCode?: string | null
   bookingTypeName?: string | null
   bidExpiryInMin?: number | null

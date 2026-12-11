@@ -23,6 +23,7 @@ import { requestImport } from '@/lib/import-specs'
 const TABS = [
   { id: 'ALL', label: 'All requests' },
   { id: 'BR_PENDING_BID', label: 'Pending' },
+  { id: 'BR_PENDING_ALLOCATION', label: 'Ready for allocation' },
   { id: 'BR_PENDING_APPROVAL', label: 'Pending approval' },
   { id: 'BR_VEHICLE_INFO_PENDING', label: 'Vehicle info pending' },
   { id: 'BR_CONFIRMED', label: 'Confirmed' },
@@ -139,7 +140,13 @@ function Board() {
       )}
       {creating && (!copyCode || copy.data || copy.isError) && (
         <NewRequestDialog key={copyCode ?? 'new'} copyFrom={copy.data} onClose={() => go({ new: null, copy: null })}
-          onCreated={(code, vendors) => { setFlash(`${code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`); go({ new: null, copy: null, request: code, tab: null, page: null }) }} />
+          onCreated={(request) => {
+            const vendors = request.bids?.length ?? 0
+            setFlash(request.supportBidding === false
+              ? `${request.code} created and ready for allocation.`
+              : `${request.code} created and sent to ${vendors} vendor${vendors === 1 ? '' : 's'}.`)
+            go({ new: null, copy: null, request: request.code, tab: null, page: null })
+          }} />
       )}
       {open && <RequestPanel key={open} code={open} onClose={() => go({ request: null })} onCopy={(code) => go({ request: null, new: '1', copy: code })} />}
     </>

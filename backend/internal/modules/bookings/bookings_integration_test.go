@@ -106,6 +106,7 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		for _, q := range []string{
+			`DELETE FROM booking_bid_allocations WHERE booking_bid_code IN (SELECT code FROM booking_bids WHERE vendor_code = ANY($1))`,
 			`DELETE FROM booking_bid_responses WHERE booking_bid_code IN (SELECT code FROM booking_bids WHERE vendor_code = ANY($1))`,
 			`DELETE FROM booking_histories WHERE booking_request_code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,
 			`DELETE FROM booking_requests WHERE code IN (SELECT booking_request_code FROM booking_bids WHERE vendor_code = ANY($1))`,

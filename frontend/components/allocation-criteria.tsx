@@ -41,7 +41,7 @@ export const SUGGESTIONS: { type: string; title: string; what: string; example: 
 ]
 const ONE_AT_A_TIME = ['NEAREST_FIRST', 'FAIR_ROTATION', 'ACCEPT_RATE']
 
-export function AllocationCriteriaCard({ manage }: { manage: boolean }) {
+export function AllocationCriteriaCard({ manage, allAtOnce }: { manage: boolean; allAtOnce: boolean }) {
   const criteria = useCriteria()
   const update = useUpdateCriteria()
   const add = useAddCriteria()
@@ -79,12 +79,12 @@ export function AllocationCriteriaCard({ manage }: { manage: boolean }) {
           <Button size="sm" variant="outline" disabled={busy} onClick={() => { setMsg(null); setAdding(true) }}><Plus /> Add criteria</Button>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">Rules that pick who gets an offer, applied top to bottom.</p>
+      <p className="text-xs text-muted-foreground">Lane match and priority order are always enabled. Optional rules refine which carriers are asked.</p>
       {msg && <Note tone={msg.tone}>{msg.text}</Note>}
       <ol className="grid gap-2">
         {list.map((c, i) => (
           <li key={c.code} className="flex items-start gap-2 rounded-md border p-2 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" disabled={!manage || busy} checked={c.isActive !== false}
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" disabled={!manage || busy || !c.removable} checked={!c.removable || c.isActive !== false}
               aria-label={`Use ${c.name ?? c.criteriaType}`}
               onChange={(e) => { setMsg(null); update.mutate({ code: c.code, isActive: e.target.checked }, { onError: fail }) }} />
             <span className="min-w-0 flex-1">
@@ -108,7 +108,9 @@ export function AllocationCriteriaCard({ manage }: { manage: boolean }) {
       </ol>
       {oneAtATime && (
         <p className="rounded-md bg-muted/60 p-2 text-xs text-muted-foreground">
-          An ordering rule is on, so carriers that share a priority are asked one at a time, best first. The next one is asked when the offer is declined or runs out.
+          {allAtOnce
+            ? 'Carrier ordering applies in tier-by-tier mode. All at once sends to eligible carriers together.'
+            : 'An ordering rule is on, so carriers that share a priority are asked one at a time, best first. The next one is asked when the offer is declined or runs out.'}
         </p>
       )}
 

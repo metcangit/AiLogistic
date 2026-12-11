@@ -19,7 +19,6 @@ import { LoadingRows, QueryError } from '@/components/query-state'
 import { Dialog, Note, problem, selectClass } from '@/components/bookings/parts'
 import { choosableTypes } from '@/lib/vehicle'
 import { Paged } from '@/components/list-toolbar'
-import { AllocationCriteriaCard } from '@/components/allocation-criteria'
 
 const empty = { originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', carrierCode: '', priority: '1' }
 const validPriority = (value: number) => Number.isInteger(value) && value >= 1 && value <= 99
@@ -153,8 +152,7 @@ export default function BidPrioritiesPage() {
           </form>
         </CardContent></Card>
       )}
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-        <div className="grid h-fit gap-3">
+      <div className="grid gap-3">
           {hasInactive && (
             <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
               <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={showInactive}
@@ -201,10 +199,6 @@ export default function BidPrioritiesPage() {
               </CardContent></Card>
             ))}</Paged>
           )}
-        </div>
-        <div className="grid h-fit gap-4">
-          <AllocationCriteriaCard manage={manage} />
-        </div>
       </div>
       {dialog && (
         <Dialog title={dialog.action === 'edit' ? 'Edit priority' : 'Remove priority'} onClose={closeDialog}>

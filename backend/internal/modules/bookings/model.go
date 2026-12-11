@@ -10,6 +10,7 @@ import (
 
 // Status names from the API contract. Each is a row of the statuses table (name = key, description = label).
 const (
+	BRPendingAllocation  = "BR_PENDING_ALLOCATION"
 	BRPendingBID         = "BR_PENDING_BID"
 	BRPendingApproval    = "BR_PENDING_APPROVAL"
 	BRVehicleInfoPending = "BR_VEHICLE_INFO_PENDING"
@@ -41,7 +42,8 @@ type Config struct {
 	BidMode          string `json:"bidMode"`
 	MaxBidResponses  int    `json:"maxBidResponses"`
 	RequestExpiryMin int    `json:"requestExpiryMin"` // default minutes a request stays open
-	BidExpiryMin     int    `json:"bidExpiryMin"`     // default minutes one bid stays open
+	BroadcastMode    string `json:"broadcastMode"`
+	BidExpiryMin     int    `json:"bidExpiryMin"` // default minutes one bid stays open
 	// DefaultBidWindowHours is RequestExpiryMin in hours, rounded up. Kept so the current frontend keeps working.
 	DefaultBidWindowHours int      `json:"defaultBidWindowHours"`
 	ApprovalModes         []string `json:"approvalModes"`
@@ -51,6 +53,9 @@ type Config struct {
 // request is a booking_requests row.
 type request struct {
 	basemodel.Model
+	SupportBidding         *bool
+	BidBroadcastMode       *string
+	AllocationRuleCode     *string
 	BookingTypeCode        *string
 	BookingTypeName        *string
 	BidExpiryInMin         *int
@@ -102,6 +107,9 @@ type bid struct {
 // ---- API shapes (camelCase, as in the contract) ----
 
 type BookingRequest struct {
+	SupportBidding         *bool           `json:"supportBidding"`
+	BidBroadcastMode       *string         `json:"bidBroadcastMode"`
+	AllocationRuleCode     *string         `json:"allocationRuleCode"`
 	Code                   string          `json:"code"`
 	BookingTypeCode        *string         `json:"bookingTypeCode"`
 	BookingTypeName        *string         `json:"bookingTypeName"`

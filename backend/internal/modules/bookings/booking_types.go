@@ -17,13 +17,14 @@ import (
 type BookingType struct {
 	basemodel.Model
 	Name               *string         `json:"name"`
+	SupportBidding     *bool           `json:"supportBidding"`
 	AllowVendorBidding *bool           `json:"allowVendorBidding"`
 	IsActive           *bool           `json:"isActive"`
 	CustomSettings     map[string]bool `json:"customSettings,omitempty"`
 	RequestDefaults
 }
 
-// RequestDefaults are what a booking config sets on each new request. A nil value means the system default.
+// RequestDefaults are what a booking type sets on each new request. A nil value means the system default.
 // (Approval, open times and the vehicle-details step come from the new-request form and system settings.)
 type RequestDefaults struct {
 	MaxBidResponses *int `json:"maxBidResponses"`
@@ -31,6 +32,7 @@ type RequestDefaults struct {
 
 type BookingTypeInput struct {
 	Name               string           `json:"name"`
+	SupportBidding     *bool            `json:"supportBidding"`
 	AllowVendorBidding *bool            `json:"allowVendorBidding"`
 	IsActive           *bool            `json:"isActive"`
 	CustomSettings     map[string]*bool `json:"customSettings"`
@@ -45,7 +47,7 @@ func validateBookingType(in BookingTypeInput) (BookingTypeInput, error) {
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 100 || strings.ContainsRune(in.Name, 0) {
 		fields["name"] = "must be between 1 and 100 characters"
 	}
-	if in.AllowVendorBidding == nil {
+	if in.AllowVendorBidding == nil && (in.SupportBidding == nil || *in.SupportBidding) {
 		fields["allowVendorBidding"] = "choose whether vendors set their own rates"
 	}
 	if in.AllowVendorBidding != nil && !*in.AllowVendorBidding {

@@ -13,10 +13,28 @@ export interface BidPriority {
   isActive: boolean | null
 }
 export interface AllocationCriteria { code: string; criteriaType: string; name: string | null; description: string | null; sequence: number | null; isActive: boolean | null; removable?: boolean }
+export type BroadcastMode = 'ALL_AT_ONCE' | 'TIER_BY_TIER'
+export interface BroadcastSettings { mode: BroadcastMode; tierWaitMinutes: number | null }
 export type NewPriority = Pick<BidPriority, 'originBranchCode' | 'destinationBranchCode' | 'vehicleTypeCode' | 'carrierCode' | 'priority'>
 
 export const usePriorities = () => useQuery({ queryKey: ['priorities', 'list'], queryFn: () => get<BidPriority[]>('/bid-priorities') })
 export const useCriteria = () => useQuery({ queryKey: ['priorities', 'criteria'], queryFn: () => get<AllocationCriteria[]>('/bid-allocation-criteria') })
+
+export const useBroadcastSettings = () => useQuery({
+  queryKey: ['priorities', 'broadcast'],
+  queryFn: () => get<BroadcastSettings>('/bid-broadcast-settings'),
+})
+
+export function useUpdateBroadcastSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: BroadcastSettings) => put<BroadcastSettings>('/bid-broadcast-settings', input),
+    onSuccess: async (saved) => {
+      client.setQueryData(['priorities', 'broadcast'], saved)
+      await client.invalidateQueries({ queryKey: ['bid-config'] })
+    },
+  })
+}
 
 function usePriorityWrite<V, R>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient()

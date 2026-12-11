@@ -87,6 +87,14 @@ export const useUpdateRequest = () =>
   useWrite(({ code, ...v }: RequestTerms & { code: string; version: number }) => patch<BookingRequest>(`/booking-requests/${code}`, v))
 export const useRebroadcast = () =>
   useWrite((code: string) => post<{ addedBidCount: number }>(`/booking-requests/${code}/rebroadcast`, {}))
+export const useAllocationCarriers = (code: string, enabled: boolean) => useQuery({
+  queryKey: ['bookings', 'allocation-carriers', code],
+  enabled,
+  queryFn: () => get<{ code: string; name: string | null }[]>(`/booking-requests/${code}/allocation-carriers`),
+})
+export const useAssignCarrier = () =>
+  useWrite(({ code, carrierCode }: { code: string; carrierCode: string }) =>
+    post<BookingRequest>(`/booking-requests/${code}/assign-carrier`, { carrierCode }))
 export const useCancelRequest = () => useWrite((v: { code: string; remarks?: string }) => post<BookingRequest>(`/booking-requests/${v.code}/cancel`, { remarks: v.remarks ?? '' }))
 export const useApprove = () => useWrite((v: { code: string; remarks?: string }) => post<BidActionResult>(`/booking-bids/${v.code}/approve`, { remarks: v.remarks ?? '' }))
 export const useAccept = () =>
