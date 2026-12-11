@@ -109,6 +109,22 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if in.BaseRate == nil || !in.BaseRate.Positive() {
 		fields["baseRate"] = "must be above zero"
 	}
+	// A booking config fills the approval and times the form left empty; the system defaults fill the rest.
+	if codes.Validate(codes.BTY, in.BookingTypeCode) && (in.ApprovalMode == "" || in.ExpiryInMin == 0 || in.BidExpiryInMin == 0) {
+		if t, err := s.repo.bookingType(ctx, in.BookingTypeCode); err == nil {
+			if in.ApprovalMode == "" && t.ApprovalMode != nil {
+				in.ApprovalMode = *t.ApprovalMode
+			}
+			if in.ExpiryInMin == 0 && in.BidWindowHours == 0 && t.RequestExpiryMin != nil {
+				in.ExpiryInMin = *t.RequestExpiryMin
+			}
+			if in.BidExpiryInMin == 0 && t.BidExpiryMin != nil {
+				in.BidExpiryInMin = *t.BidExpiryMin
+			}
+		} else if !isNoRows(err) {
+			return BookingRequest{}, err
+		}
+	}
 	if in.ApprovalMode == "" {
 		in.ApprovalMode = ApprovalManual
 	}
@@ -158,6 +174,15 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 			}
 			typeCode, typeName = &selected.Code, selected.Name
 			mode = ModeAcceptWithRate
+			if selected.MaxBidResponses != nil {
+				maxResp = *selected.MaxBidResponses
+			}
+			if selected.VehicleDetailsRequired != nil {
+				detailsRequired = selected.VehicleDetailsRequired
+			}
+			if selected.VehicleDetailsDueHours != nil {
+				dueHours = selected.VehicleDetailsDueHours
+			}
 			if !*selected.AllowVendorBidding {
 				if in.ApprovalMode == ApprovalAutoLowestRate {
 					return validation("Some fields need attention.", map[string]any{"approvalMode": "lowest-rate approval needs vendors to set their own rates"})

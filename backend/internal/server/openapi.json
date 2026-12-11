@@ -4068,7 +4068,7 @@
           "Fleet"
         ],
         "summary": "Add a carrier to a lane at a priority",
-        "description": "The carrier must be active, allow the selected vehicle type and origin branch, and have an active vehicle of that type."
+        "description": "The carrier must be active, allow the selected vehicle type and origin branch, and have an active vehicle of that type.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4127,7 +4127,7 @@
           "Fleet"
         ],
         "summary": "Change or toggle a carrier priority",
-        "description": "Changing the priority or turning it on requires a carrier eligible for the lane. An ineligible priority can still be turned off."
+        "description": "Changing the priority or turning it on requires a carrier eligible for the lane. An ineligible priority can still be turned off.",
         "parameters": [
           {
             "name": "code",
@@ -8256,6 +8256,50 @@
               "type": "boolean"
             },
             "description": "Custom Yes/No values keyed by BCF code. Omit to preserve saved values, or use an empty object to clear them."
+          },
+          "approvalMode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "MANUAL",
+              "AUTO_FIRST_ACCEPT",
+              "AUTO_LOWEST_RATE",
+              null
+            ],
+            "description": "Approval used when a new request leaves it empty. Null uses MANUAL. AUTO_LOWEST_RATE needs allowVendorBidding."
+          },
+          "maxBidResponses": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
+          },
+          "requestExpiryMin": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Request open time used when a new request leaves expiryInMin empty."
+          },
+          "bidExpiryMin": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Offer open time used when a new request leaves bidExpiryInMin empty."
+          },
+          "vehicleDetailsRequired": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "False confirms the booking at approval. Null means required."
+          },
+          "vehicleDetailsDueHours": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 168,
+            "description": "Hours the carrier has to send vehicle details after approval."
           }
         },
         "required": [
@@ -8305,6 +8349,50 @@
               "type": "boolean"
             },
             "description": "Custom Yes/No values keyed by BCF code."
+          },
+          "approvalMode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "MANUAL",
+              "AUTO_FIRST_ACCEPT",
+              "AUTO_LOWEST_RATE",
+              null
+            ],
+            "description": "Approval used when a new request leaves it empty. Null uses MANUAL. AUTO_LOWEST_RATE needs allowVendorBidding."
+          },
+          "maxBidResponses": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
+          },
+          "requestExpiryMin": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Request open time used when a new request leaves expiryInMin empty."
+          },
+          "bidExpiryMin": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Offer open time used when a new request leaves bidExpiryInMin empty."
+          },
+          "vehicleDetailsRequired": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "False confirms the booking at approval. Null means required."
+          },
+          "vehicleDetailsDueHours": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 168,
+            "description": "Hours the carrier has to send vehicle details after approval."
           }
         },
         "required": [

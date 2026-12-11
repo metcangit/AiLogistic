@@ -136,9 +136,11 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
           <select className={selectClass} {...form.register('bookingTypeCode', {
             onChange: (e) => {
               const config = bookingTypes.data?.find((item) => item.code === e.target.value)
-              if (config && !config.allowVendorBidding && form.getValues('approvalMode') === 'AUTO_LOWEST_RATE') {
-                form.setValue('approvalMode', 'MANUAL')
-              }
+              // The config's own defaults fill the form; the user can still change them for this request.
+              const approval = config?.approvalMode ?? 'MANUAL'
+              form.setValue('approvalMode', config && !config.allowVendorBidding && approval === 'AUTO_LOWEST_RATE' ? 'MANUAL' : approval)
+              form.setValue('expiryInMin', String(config?.requestExpiryMin ?? cfg?.requestExpiryMin ?? 60))
+              form.setValue('bidExpiryInMin', String(config?.bidExpiryMin ?? cfg?.bidExpiryMin ?? 15))
             },
           })}>
             <option value="">System defaults</option>
@@ -174,9 +176,11 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
         {responseMode && (
           <Note>
             {selectedType
-              ? selectedType.allowVendorBidding
-                ? 'Vendors can submit and update their own rates.'
-                : 'Vendors can accept or decline the fixed-rate offer.'
+              ? [selectedType.allowVendorBidding
+                ? `Vendors can submit and update their own rates${selectedType.maxBidResponses ? `; up to ${selectedType.maxBidResponses} can accept` : ''}.`
+                : 'Vendors can accept or decline the fixed-rate offer.',
+                selectedType.vehicleDetailsRequired === false ? 'The booking is confirmed at approval, with no vehicle details step.'
+                  : selectedType.vehicleDetailsDueHours ? `Vehicle details are due ${selectedType.vehicleDetailsDueHours} h after approval.` : ''].join(' ').trim()
               : `System response mode: ${MODE_LABEL[responseMode]}.`}
           </Note>
         )}

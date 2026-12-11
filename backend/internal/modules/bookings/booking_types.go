@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,6 +21,17 @@ type BookingType struct {
 	AllowVendorBidding *bool           `json:"allowVendorBidding"`
 	IsActive           *bool           `json:"isActive"`
 	CustomSettings     map[string]bool `json:"customSettings,omitempty"`
+	RequestDefaults
+}
+
+// RequestDefaults are what a booking config sets on each new request. A nil value means the system default.
+type RequestDefaults struct {
+	ApprovalMode           *string `json:"approvalMode"`
+	MaxBidResponses        *int    `json:"maxBidResponses"`
+	RequestExpiryMin       *int    `json:"requestExpiryMin"`
+	BidExpiryMin           *int    `json:"bidExpiryMin"`
+	VehicleDetailsRequired *bool   `json:"vehicleDetailsRequired"`
+	VehicleDetailsDueHours *int    `json:"vehicleDetailsDueHours"`
 }
 
 type BookingTypeInput struct {
@@ -27,7 +39,10 @@ type BookingTypeInput struct {
 	AllowVendorBidding *bool            `json:"allowVendorBidding"`
 	IsActive           *bool            `json:"isActive"`
 	CustomSettings     map[string]*bool `json:"customSettings"`
+	RequestDefaults
 }
+
+func outOf(v *int, lo, hi int) bool { return v != nil && (*v < lo || *v > hi) }
 
 func validateBookingType(in BookingTypeInput) (BookingTypeInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
@@ -37,6 +52,30 @@ func validateBookingType(in BookingTypeInput) (BookingTypeInput, error) {
 	}
 	if in.AllowVendorBidding == nil {
 		fields["allowVendorBidding"] = "choose whether vendors set their own rates"
+	}
+	if in.ApprovalMode != nil && *in.ApprovalMode == "" {
+		in.ApprovalMode = nil
+	}
+	if in.ApprovalMode != nil && !slices.Contains(approvalModes, *in.ApprovalMode) {
+		fields["approvalMode"] = "must be MANUAL, AUTO_FIRST_ACCEPT or AUTO_LOWEST_RATE"
+	}
+	if in.AllowVendorBidding != nil && !*in.AllowVendorBidding {
+		if in.ApprovalMode != nil && *in.ApprovalMode == ApprovalAutoLowestRate {
+			fields["approvalMode"] = "lowest-rate approval needs vendors to set their own rates"
+		}
+		in.MaxBidResponses = nil // a fixed rate goes to the first vendor who accepts
+	}
+	if outOf(in.MaxBidResponses, 1, 20) {
+		fields["maxBidResponses"] = "must be between 1 and 20"
+	}
+	if outOf(in.RequestExpiryMin, 1, maxExpiryMin) {
+		fields["requestExpiryMin"] = "must be between 1 and 10080"
+	}
+	if outOf(in.BidExpiryMin, 1, maxExpiryMin) {
+		fields["bidExpiryMin"] = "must be between 1 and 10080"
+	}
+	if outOf(in.VehicleDetailsDueHours, 1, 168) {
+		fields["vehicleDetailsDueHours"] = "must be between 1 and 168"
 	}
 	if len(fields) != 0 {
 		return BookingTypeInput{}, validation("Some fields need attention.", fields)

@@ -2,8 +2,19 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { del, get, post, put } from '@/lib/api'
+import type { ApprovalMode } from '@/lib/bookings'
 
-export interface BookingTypeInput {
+/** What a booking config sets on each new request. null means the system default. */
+export interface RequestDefaults {
+  approvalMode?: ApprovalMode | null
+  maxBidResponses?: number | null
+  requestExpiryMin?: number | null
+  bidExpiryMin?: number | null
+  vehicleDetailsRequired?: boolean | null
+  vehicleDetailsDueHours?: number | null
+}
+
+export interface BookingTypeInput extends RequestDefaults {
   name: string
   allowVendorBidding: boolean
   isActive: boolean
@@ -31,8 +42,14 @@ export function useBookingTypes(activeOnly = false, enabled = true) {
 export function useSaveBookingType() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ code, name, allowVendorBidding, isActive, customSettings }: BookingTypeInput & { code?: string }) => {
-      const input = { name, allowVendorBidding, isActive, customSettings }
+    mutationFn: ({ code, name, allowVendorBidding, isActive, customSettings, approvalMode, maxBidResponses, requestExpiryMin,
+      bidExpiryMin, vehicleDetailsRequired, vehicleDetailsDueHours }: BookingTypeInput & { code?: string }) => {
+      const input = {
+        name, allowVendorBidding, isActive, customSettings,
+        approvalMode: approvalMode ?? null, maxBidResponses: allowVendorBidding ? maxBidResponses ?? null : null,
+        requestExpiryMin: requestExpiryMin ?? null, bidExpiryMin: bidExpiryMin ?? null,
+        vehicleDetailsRequired: vehicleDetailsRequired ?? null, vehicleDetailsDueHours: vehicleDetailsDueHours ?? null,
+      }
       return code ? put<BookingType>(`/booking-types/${code}`, input) : post<BookingType>('/booking-types', input)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['booking-types'] }),
