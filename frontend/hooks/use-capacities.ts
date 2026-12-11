@@ -17,8 +17,26 @@ export interface Capacity {
 /** carrierCode is left out by vendors: the API uses their own carrier. */
 export interface CapacityInput { carrierCode?: string; vehicleTypeCode: string; fromDate: string; toDate: string; count: number }
 
-export const useCapacities = (includePast: boolean) =>
-  useQuery({ queryKey: ['capacities', includePast], queryFn: () => get<Capacity[]>(`/vehicle-capacities?includePast=${includePast}`) })
+interface CapacityFilters {
+  includePast: boolean
+  carrierCode: string
+  vehicleTypeCode: string
+  from: string
+  to: string
+}
+
+export function useCapacities({ includePast, ...filters }: CapacityFilters, enabled: boolean) {
+  const params = new URLSearchParams({ includePast: String(includePast) })
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value)
+  }
+  const query = params.toString()
+  return useQuery({
+    queryKey: ['capacities', query],
+    queryFn: () => get<Capacity[]>(`/vehicle-capacities?${query}`),
+    enabled,
+  })
+}
 
 function useCapacityWrite<V>(fn: (v: V) => Promise<Capacity>) {
   const qc = useQueryClient()

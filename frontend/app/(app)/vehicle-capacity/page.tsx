@@ -19,6 +19,7 @@ import { EmptyRow, Table } from '@/components/list-toolbar'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
 
 const empty = { carrierCode: '', vehicleTypeCode: '', fromDate: '', toDate: '', count: '' }
+const noFilters = { carrierCode: '', vehicleTypeCode: '', from: '', to: '', includePast: false }
 
 /** YYYY-MM-DD in the browser's time zone, so "today" matches what the user sees. */
 function isoDay(offset = 0) {
@@ -35,11 +36,15 @@ export default function VehicleCapacityPage() {
   const role = user?.role
   // Vendors and field executives only ever see their own carrier, so there is no carrier to pick.
   const ownCarrierOnly = role === 'vendor' || role === 'driver'
-  const [includePast, setIncludePast] = useState(false)
-  const capacities = useCapacities(includePast)
+  const canRead = can(role, 'capacities:read')
+  const filterCarrier = canRead && !ownCarrierOnly && can(role, 'carriers:read')
+  const [filters, setFilters] = useState(noFilters)
+  const dateError = filters.from && filters.to && filters.to < filters.from
+    ? 'To date must be on or after From date.' : undefined
+  const capacities = useCapacities({ ...filters, carrierCode: filterCarrier ? filters.carrierCode : '' }, canRead && !dateError)
   const types = useVehicleTypes()
   const pickCarrier = !ownCarrierOnly && can(role, 'capacities:create')
-  const carriers = useCarriers(pickCarrier)
+  const carriers = useCarriers(pickCarrier || filterCarrier)
   const add = useAddCapacity()
   const update = useUpdateCapacity()
   const remove = useRemoveCapacity()
@@ -48,12 +53,14 @@ export default function VehicleCapacityPage() {
   const [removing, setRemoving] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [msg, setMsg] = useState<{ tone: 'good' | 'error'; text: string } | null>(null)
-  if (!can(role, 'capacities:read')) return <><PageHeader title="Vehicle capacity" /><NoAccess what="view vehicle capacity" /></>
+  if (!canRead) return <><PageHeader title="Vehicle capacity" /><NoAccess what="view vehicle capacity" /></>
 
   const today = isoDay()
   const tomorrow = isoDay(1)
   const set = (patch: Partial<typeof empty>) => setForm({ ...form, ...patch })
   const q = query.trim().toLowerCase()
+  const hasFilters = !!q || Object.values(filters).some(Boolean)
+  const setFilter = (patch: Partial<typeof noFilters>) => setFilters((current) => ({ ...current, ...patch }))
   const rows = (capacities.data ?? []).filter((c) => [c.carrierName, c.vehicleTypeName, c.code].join(' ').toLowerCase().includes(q))
   const ready =
     (!pickCarrier || form.carrierCode) && form.vehicleTypeCode && form.fromDate >= tomorrow && form.toDate >= form.fromDate && Number(form.count) >= 1
@@ -123,13 +130,36 @@ export default function VehicleCapacityPage() {
           <Input type="search" className="pl-9" aria-label="Search carrier or vehicle type" placeholder="Search carrier or vehicle type" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={includePast} onChange={(e) => setIncludePast(e.target.checked)} />
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={filters.includePast} onChange={(e) => setFilter({ includePast: e.target.checked })} />
           Show past dates
         </label>
+        {hasFilters && <Button variant="ghost" onClick={() => { setFilters(noFilters); setQuery('') }}>Clear filters</Button>}
       </div>
-      {capacities.isPending ? <LoadingRows /> : capacities.isError ? <QueryError error={capacities.error} what="view vehicle capacity" /> : (
+      <div className="mb-4 grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {filterCarrier && (
+          <Field id="filter-capacity-carrier" label="Carrier">
+            <select className={selectClass} value={filters.carrierCode} onChange={(e) => setFilter({ carrierCode: e.target.value })}>
+              <option value="">All carriers</option>
+              {carriers.data?.map((carrier) => <option key={carrier.code} value={carrier.code}>{carrier.name ?? carrier.code}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field id="filter-capacity-type" label="Vehicle type">
+          <select className={selectClass} value={filters.vehicleTypeCode} onChange={(e) => setFilter({ vehicleTypeCode: e.target.value })}>
+            <option value="">All vehicle types</option>
+            {types.data?.map((type) => <option key={type.code} value={type.code}>{type.name ?? type.code}</option>)}
+          </select>
+        </Field>
+        <Field id="filter-capacity-from" label="From date">
+          <Input type="date" value={filters.from} onChange={(e) => setFilter({ from: e.target.value })} />
+        </Field>
+        <Field id="filter-capacity-to" label="To date" error={dateError}>
+          <Input type="date" min={filters.from || undefined} value={filters.to} onChange={(e) => setFilter({ to: e.target.value })} />
+        </Field>
+      </div>
+      {dateError ? null : capacities.isPending ? <LoadingRows /> : capacities.isError ? <QueryError error={capacities.error} what="view vehicle capacity" /> : (
         <Table head={['Vehicle type', ['Carrier', 'hidden sm:table-cell'], 'Dates', 'Vehicles', '']}>
-          {rows.length === 0 && <EmptyRow cols={5}>{capacities.data.length === 0 ? 'No capacity recorded yet.' : 'No entry matches.'}</EmptyRow>}
+          {rows.length === 0 && <EmptyRow cols={5}>{hasFilters ? 'No capacity matches these filters.' : 'No current or upcoming capacity.'}</EmptyRow>}
           {rows.map((c) => {
             const started = (c.fromDate ?? '') <= today
             const over = (c.toDate ?? '') < today
