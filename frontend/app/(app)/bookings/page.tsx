@@ -1,7 +1,8 @@
 'use client'
 
 import { Suspense, useDeferredValue, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
+import { pushQuery } from '@/lib/url'
 import { Filter, Plus, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
@@ -35,7 +36,6 @@ const CLOSED_FILTERS = [
 ]
 
 function Board() {
-  const router = useRouter()
   const sp = useSearchParams()
   const { user } = useAuth()
   const tab = sp.get('tab') ?? 'ALL'
@@ -70,8 +70,7 @@ function Board() {
   const go = (params: Record<string, string | null>) => {
     const next = new URLSearchParams(sp.toString())
     for (const [k, v] of Object.entries(params)) (v == null ? next.delete(k) : next.set(k, v))
-    const query = next.toString()
-    router.push(query ? `/bookings?${query}` : '/bookings', { scroll: false })
+    pushQuery('/bookings', next)
   }
 
   return (

@@ -2,7 +2,8 @@
 
 import { Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
+import { pushQuery } from '@/lib/url'
 import { get } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
@@ -23,7 +24,6 @@ const TABS: { id: string; label: string; match: (s?: string | null) => boolean }
 ]
 
 function Inbox() {
-  const router = useRouter()
   const sp = useSearchParams()
   const tab = sp.get('tab') ?? 'NEW'
   const open = sp.get('bid')
@@ -35,7 +35,7 @@ function Inbox() {
   const go = (params: Record<string, string | null>) => {
     const next = new URLSearchParams(sp.toString())
     for (const [k, v] of Object.entries(params)) (v == null ? next.delete(k) : next.set(k, v))
-    router.push(`/my-bids?${next}`, { scroll: false })
+    pushQuery('/my-bids', next)
   }
 
   return (

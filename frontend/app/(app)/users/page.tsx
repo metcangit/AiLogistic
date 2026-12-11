@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { Suspense, useMemo } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
+import { pushQuery } from '@/lib/url'
 import { Plus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can, ROLE_LABEL } from '@/lib/permissions'
@@ -18,7 +19,6 @@ import { userImport } from '@/lib/import-specs'
 import { useCarriers } from '@/hooks/use-fleet'
 
 function UserList() {
-  const router = useRouter()
   const { user: me } = useAuth()
   const canUpdate = can(me?.role, 'users:update')
   const page = Math.max(1, Number(useSearchParams().get('page')) || 1)
@@ -31,7 +31,7 @@ function UserList() {
 
   const { total } = users.data
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const go = (p: number) => router.push(p === 1 ? '/users' : `/users?page=${p}`)
+  const go = (p: number) => pushQuery('/users', new URLSearchParams(p === 1 ? '' : `page=${p}`))
 
   return (
     <>
