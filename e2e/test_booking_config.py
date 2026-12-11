@@ -35,9 +35,9 @@ with sync_playwright() as p:
     d.get_by_role('button', name='New booking request').click()
     dlg = d.get_by_role('dialog')
     dlg.get_by_label('Booking type').select_option(label='Competitive rates')
-    got = (dlg.get_by_label('Approval').input_value(), dlg.get_by_label('Request open for (minutes)').input_value(),
-           dlg.get_by_label('Each offer open for (minutes)').input_value())
-    ok('form keeps the system defaults', got == ('MANUAL', '60', '15'), got)
+    rq, of = dlg.get_by_label('Request open for (minutes)'), dlg.get_by_label('Each offer open for (minutes)')
+    got = (dlg.get_by_label('Approval').input_value(), rq.input_value(), of.input_value(), rq.get_attribute('placeholder'), of.get_attribute('placeholder'))
+    ok('times start empty, showing the defaults', got == ('MANUAL', '', '', '60', '15'), got)
     ok('form explains the config', 'up to 2 can accept' in dlg.inner_text())
     for label, value in [('Origin branch', 'Delhi Hub'), ('Destination branch', 'Jaipur Depot'), ('Vehicle type', 'Tempo 14 ft'), ]:
         dlg.get_by_label(label).select_option(label=value)
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     dlg.get_by_role('button', name=re.compile('Create and send')).click()
     msg = d.get_by_text(re.compile(r'BKR-\d+ created and sent')); expect(msg).to_be_visible()
     code = re.search(r'BKR-\d+', msg.inner_text()).group(0)
-    ok('request saved with the config max accepts', sql(f"select max_bid_responses||' '||vehicle_details_required from booking_requests where code='{code}'") == '2 true', code)
+    ok('request saved with the config max accepts and default times', sql(f"select max_bid_responses||' '||vehicle_details_required||' '||expiry_in_min||' '||bid_expiry_in_min from booking_requests where code='{code}'") == '2 true 60 15', code)
     ok('no browser errors', not errs, errs[:3]); br.close()
 print(f'{sum(res)}/{len(res)} passed')
 finish(all(res))

@@ -214,12 +214,17 @@ type Page struct {
 }
 
 type ListFilter struct {
-	Status          string
-	StatusGroup     string
-	VehicleTypeCode string
-	Q               string
-	Page            int
-	PageSize        int
+	Status                string
+	StatusGroup           string
+	VehicleTypeCode       string
+	OriginBranchCode      string
+	DestinationBranchCode string
+	BookingTypeCode       string // "NONE" for requests made with system defaults
+	Customer              string // part of the customer's name
+	PickupFrom, PickupTo  string // YYYY-MM-DD, India time, both inclusive
+	Q                     string
+	Page                  int
+	PageSize              int
 }
 
 // ---- inputs ----

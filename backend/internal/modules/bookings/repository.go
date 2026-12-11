@@ -225,15 +225,38 @@ func (r *Repository) listRequests(ctx context.Context, f ListFilter, dispatcher 
 	if f.VehicleTypeCode != "" {
 		add("r.vehicle_type_code = $%d", f.VehicleTypeCode)
 	}
+	if f.OriginBranchCode != "" {
+		add("r.origin_branch_code = $%d", f.OriginBranchCode)
+	}
+	if f.DestinationBranchCode != "" {
+		add("r.destination_branch_code = $%d", f.DestinationBranchCode)
+	}
+	switch f.BookingTypeCode {
+	case "":
+	case "NONE":
+		where = append(where, "r.booking_type_code IS NULL")
+	default:
+		add("r.booking_type_code = $%d", f.BookingTypeCode)
+	}
+	if f.Customer != "" {
+		add("lower(COALESCE(cu.full_name, r.customer_name, '')) LIKE $%d", "%"+likeEscape(strings.ToLower(f.Customer))+"%")
+	}
+	// Pickup dates are days in India time, as the screens show them.
+	if f.PickupFrom != "" {
+		add("r.appointment_time >= ($%d::date::timestamp AT TIME ZONE 'Asia/Kolkata')", f.PickupFrom)
+	}
+	if f.PickupTo != "" {
+		add("r.appointment_time < (($%d::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')", f.PickupTo)
+	}
 	if f.Q != "" {
-		args = append(args, "%"+strings.ToLower(f.Q)+"%")
+		args = append(args, "%"+likeEscape(strings.ToLower(f.Q))+"%")
 		n := len(args)
-		where = append(where, fmt.Sprintf("(lower(r.code) LIKE $%d OR lower(ob.name) LIKE $%d OR lower(dbr.name) LIKE $%d)", n, n, n))
+		where = append(where, fmt.Sprintf("(lower(r.code) LIKE $%d OR lower(ob.name) LIKE $%d OR lower(dbr.name) LIKE $%d OR lower(COALESCE(cu.full_name, r.customer_name, '')) LIKE $%d)", n, n, n, n))
 	}
 	cond := " WHERE " + strings.Join(where, " AND ")
 	var total int
 	countSQL := `SELECT count(*) FROM booking_requests r LEFT JOIN branches ob ON ob.code = r.origin_branch_code
-		LEFT JOIN branches dbr ON dbr.code = r.destination_branch_code` + cond
+		LEFT JOIN branches dbr ON dbr.code = r.destination_branch_code LEFT JOIN users cu ON cu.code = r.customer_code` + cond
 	if err := r.db(ctx).QueryRow(ctx, countSQL, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count booking requests: %w", err)
 	}
@@ -650,4 +673,9 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// likeEscape makes % and _ in user text match themselves in a LIKE pattern.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }

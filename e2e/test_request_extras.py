@@ -49,6 +49,17 @@ with sync_playwright() as p:
     code2 = re.search(r'BKR-\d+', msg.inner_text()).group(0)
     ok('account saved by code', sql(f"select (customer_code is not null)::text||'|'||coalesce(customer_name,'-') from booking_requests where code='{code2}'") == 'true|-')
 
+    # Origin and destination may be the same branch
+    d.goto(B + '/bookings'); d.wait_for_load_state('networkidle')
+    d.get_by_role('button', name='New booking request').click(); dlg = d.get_by_role('dialog')
+    for label, value in [('Origin branch', 'Delhi Hub'), ('Destination branch', 'Delhi Hub'), ('Vehicle type', 'Tempo 14 ft')]:
+        dlg.get_by_label(label).select_option(label=value)
+    dlg.get_by_label('Customer').fill('City Retail'); dlg.get_by_label('Base rate (INR)').fill('4000')
+    dlg.get_by_role('button', name=re.compile('Create and send')).click()
+    msg = d.get_by_text(re.compile(r'BKR-\d+ created and sent')); expect(msg).to_be_visible()
+    same = re.search(r'BKR-\d+', msg.inner_text()).group(0)
+    ok('same origin and destination allowed', sql(f"select (origin_branch_code = destination_branch_code)::text from booking_requests where code='{same}'") == 'true')
+
     # The carrier sees the instructions but not the customer
     bid = sql(f"select b.code from booking_bids b join carriers c on c.code=b.vendor_code where b.booking_request_code='{code}' and c.name='Sagar Roadlines'")
     v = page('sagar@demo.ailogistic.in', 390)

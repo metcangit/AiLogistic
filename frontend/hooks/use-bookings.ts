@@ -18,13 +18,24 @@ export const useCustomers = () => useQuery({ queryKey: ['customers'], queryFn: (
 export const useSummary = () =>
   useQuery({ queryKey: ['bookings', 'summary'], queryFn: () => get<Record<string, number>>('/booking-requests/summary'), refetchInterval: POLL, refetchOnWindowFocus: true })
 
-export function useRequests(f: { tab: string; closed: string; q: string; page: number; pageSize: number }) {
+/** Board filters; empty values are left out. bookingType "NONE" means system defaults. */
+export interface RequestFilters { origin: string; destination: string; vehicleType: string; bookingType: string; customer: string; from: string; to: string }
+export const NO_FILTERS: RequestFilters = { origin: '', destination: '', vehicleType: '', bookingType: '', customer: '', from: '', to: '' }
+
+export function useRequests(f: { tab: string; closed: string; q: string; page: number; pageSize: number; filters?: RequestFilters }) {
   const params = new URLSearchParams({ page: String(f.page), pageSize: String(f.pageSize) })
   if (f.tab === 'CLOSED') {
     if (f.closed) params.set('status', f.closed)
     else params.set('statusGroup', 'CLOSED')
   } else if (f.tab !== 'ALL') params.set('status', f.tab)
   if (f.q) params.set('q', f.q)
+  const x = f.filters
+  if (x) {
+    for (const [key, value] of [['originBranchCode', x.origin], ['destinationBranchCode', x.destination], ['vehicleTypeCode', x.vehicleType],
+      ['bookingTypeCode', x.bookingType], ['customer', x.customer.trim()], ['pickupFrom', x.from], ['pickupTo', x.to]] as const) {
+      if (value) params.set(key, value)
+    }
+  }
   return useQuery({
     queryKey: ['bookings', 'list', params.toString()],
     queryFn: () => getPage<BookingRequest[]>(`/booking-requests?${params}`),

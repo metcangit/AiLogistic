@@ -33,11 +33,11 @@ const schema = z
     expiryInMin: z.string(),
     bidExpiryInMin: z.string(),
   })
-  .refine((v) => /^[1-9]\d*$/.test(v.expiryInMin) && Number(v.expiryInMin) <= 10080,
+  // Left empty, the server uses its defaults (60 and 15 minutes unless configured otherwise).
+  .refine((v) => v.expiryInMin.trim() === '' || (/^[1-9]\d*$/.test(v.expiryInMin.trim()) && Number(v.expiryInMin) <= 10080),
     { path: ['expiryInMin'], message: 'Enter a whole number between 1 and 10080' })
-  .refine((v) => /^[1-9]\d*$/.test(v.bidExpiryInMin) && Number(v.bidExpiryInMin) <= 10080,
+  .refine((v) => v.bidExpiryInMin.trim() === '' || (/^[1-9]\d*$/.test(v.bidExpiryInMin.trim()) && Number(v.bidExpiryInMin) <= 10080),
     { path: ['bidExpiryInMin'], message: 'Enter a whole number between 1 and 10080' })
-  .refine((v) => v.originBranchCode !== v.destinationBranchCode, { path: ['destinationBranchCode'], message: 'Must differ from the origin branch' })
   .refine((v) => !v.appointmentTime || new Date(v.appointmentTime).getTime() > Date.now(), { path: ['appointmentTime'], message: 'Must be in the future' })
   .refine((v) => new Date(v.deliveryTime) > new Date(v.appointmentTime), { path: ['deliveryTime'], message: 'Must be after the appointment time' })
 type Values = z.infer<typeof schema>
@@ -76,7 +76,7 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
       bookingTypeCode: '',
       originBranchCode: '', destinationBranchCode: '', vehicleTypeCode: '', baseRate: '', customer: '', specialInstructions: '',
       appointmentTime: localInput(start + 24 * 3600e3), deliveryTime: localInput(start + 34 * 3600e3),
-      approvalMode: 'MANUAL', expiryInMin: String(cfg?.requestExpiryMin ?? 60), bidExpiryInMin: String(cfg?.bidExpiryMin ?? 15),
+      approvalMode: 'MANUAL', expiryInMin: '', bidExpiryInMin: '',
     },
   })
   const { errors, isSubmitting } = form.formState
@@ -86,8 +86,9 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
   const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), can(user?.role, 'bid_priorities:read'))
   const responseMode = selectedType ? selectedType.allowVendorBidding ? 'ACCEPT_WITH_RATE' : 'ACCEPT_ONLY' : cfg?.bidMode
   const groups = new Set((lane.data ?? []).filter((p) => p.isActive !== false).map((p) => p.priority)).size
-  const requestMin = Number(form.watch('expiryInMin')) || 0
-  const bidMin = Number(form.watch('bidExpiryInMin')) || 0
+  const defaultRequestMin = cfg?.requestExpiryMin ?? 60, defaultBidMin = cfg?.bidExpiryMin ?? 15
+  const requestMin = Number(form.watch('expiryInMin')) || defaultRequestMin
+  const bidMin = Number(form.watch('bidExpiryInMin')) || defaultBidMin
   const reachable = bidMin > 0 ? Math.ceil(requestMin / bidMin) : groups
   const activeBranches = (branches.data ?? []).filter((b) => b.isActive === true)
   const isDispatcher = user?.role === 'dispatcher'
@@ -119,7 +120,9 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
         ...(v.specialInstructions.trim() ? { specialInstructions: v.specialInstructions.trim() } : {}),
         vehicleTypeCode: v.vehicleTypeCode, baseRate: toRate(v.baseRate)!,
         ...(selectedType ? { bookingTypeCode: selectedType.code } : {}),
-        approvalMode: v.approvalMode as ApprovalMode, expiryInMin: Number(v.expiryInMin), bidExpiryInMin: Number(v.bidExpiryInMin),
+        approvalMode: v.approvalMode as ApprovalMode,
+        ...(v.expiryInMin.trim() ? { expiryInMin: Number(v.expiryInMin) } : {}),
+        ...(v.bidExpiryInMin.trim() ? { bidExpiryInMin: Number(v.bidExpiryInMin) } : {}),
         appointmentTime: new Date(v.appointmentTime).toISOString(), deliveryTime: new Date(v.deliveryTime).toISOString(),
       })
       onCreated(r.code, r.bids?.length ?? 0)
@@ -206,11 +209,11 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
             </select>
           </Field>
           <div className="hidden sm:block" />
-          <Field id="nr-expiry" label="Request open for (minutes)" error={errors.expiryInMin?.message}>
-            <Input type="number" min="1" inputMode="numeric" {...form.register('expiryInMin')} />
+          <Field id="nr-expiry" label="Request open for (minutes)" hint={`Left empty: ${defaultRequestMin}.`} error={errors.expiryInMin?.message}>
+            <Input type="number" min="1" inputMode="numeric" placeholder={String(defaultRequestMin)} {...form.register('expiryInMin')} />
           </Field>
-          <Field id="nr-bid-expiry" label="Each offer open for (minutes)" hint="Then the next priority is asked." error={errors.bidExpiryInMin?.message}>
-            <Input type="number" min="1" inputMode="numeric" {...form.register('bidExpiryInMin')} />
+          <Field id="nr-bid-expiry" label="Each offer open for (minutes)" hint={`Then the next priority is asked. Left empty: ${defaultBidMin}.`} error={errors.bidExpiryInMin?.message}>
+            <Input type="number" min="1" inputMode="numeric" placeholder={String(defaultBidMin)} {...form.register('bidExpiryInMin')} />
           </Field>
         </div>
         {groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (

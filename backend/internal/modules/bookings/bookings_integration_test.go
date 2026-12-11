@@ -215,8 +215,8 @@ func TestBroadcastAndValidation(t *testing.T) {
 	_, err = f.svc.CreateRequest(f.dispatch(), CreateRequestInput{OriginBranchCode: f.origin, DestinationBranchCode: f.origin, CustomerCode: f.customer,
 		VehicleTypeCode: f.truck, AppointmentTime: time.Now().Add(2 * time.Hour), DeliveryTime: time.Now().Add(time.Hour), BaseRate: rt("0")})
 	e, _ := asBookingError(err)
-	if e == nil || e.Code != "VALIDATION_ERROR" || len(e.Details) < 3 {
-		t.Fatalf("want field errors for same branch, delivery before appointment, zero rate; got %v", err)
+	if e == nil || e.Code != "VALIDATION_ERROR" || len(e.Details) < 2 || e.Details["destinationBranchCode"] != nil {
+		t.Fatalf("want field errors for delivery before appointment and zero rate (same branch is allowed); got %v", err)
 	}
 }
 

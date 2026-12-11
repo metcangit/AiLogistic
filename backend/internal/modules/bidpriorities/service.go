@@ -96,8 +96,6 @@ func (s *Service) CreatePriority(ctx context.Context, in PriorityInput) (BidPrio
 		return BidPriority{}, invalid("originBranchCode must be a branch code")
 	case !codes.Validate(codes.BRN, in.DestinationBranchCode):
 		return BidPriority{}, invalid("destinationBranchCode must be a branch code")
-	case in.OriginBranchCode == in.DestinationBranchCode:
-		return BidPriority{}, invalid("destinationBranchCode must differ from the origin branch")
 	case !codes.Validate(codes.VTY, in.VehicleTypeCode):
 		return BidPriority{}, invalid("vehicleTypeCode must be a vehicle type code")
 	case !codes.Validate(codes.CAR, in.CarrierCode):

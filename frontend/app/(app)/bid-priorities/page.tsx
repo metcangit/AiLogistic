@@ -67,11 +67,9 @@ export default function BidPrioritiesPage() {
     return null
   }
   const carrierError = blocked(form) ?? undefined
-  const destinationError = form.originBranchCode && form.originBranchCode === form.destinationBranchCode
-    ? 'Choose a destination different from the origin.' : undefined
   const priority = Number(form.priority)
   const complete = form.originBranchCode && form.destinationBranchCode && form.vehicleTypeCode && form.carrierCode &&
-    validPriority(priority) && !carrierError && !destinationError
+    validPriority(priority) && !carrierError
   const select = (field: keyof typeof empty, label: string, choose: string, list: { code: string; name?: string | null }[] | undefined, error?: string) => (
     <Field id={`add-${field}`} label={label} error={error}>
       <select className={selectClass} value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })}>
@@ -141,7 +139,7 @@ export default function BidPrioritiesPage() {
         <Card className="mb-4"><CardContent>
           <form onSubmit={save} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {select('originBranchCode', 'Origin branch', 'Choose a branch', branches.data)}
-            {select('destinationBranchCode', 'Destination branch', 'Choose a branch', branches.data, destinationError)}
+            {select('destinationBranchCode', 'Destination branch', 'Choose a branch', branches.data)}
             {select('vehicleTypeCode', 'Vehicle type', 'Choose a type', choosableTypes(types.data))}
             {select('carrierCode', 'Carrier', 'Choose a carrier', carriers.data, carrierError)}
             <Field id="add-priority" label="Priority" hint="1 is asked first."

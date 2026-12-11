@@ -91,10 +91,9 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 	if !codes.Validate(codes.BRN, in.OriginBranchCode) {
 		fields["originBranchCode"] = "choose an origin branch"
 	}
+	// Origin and destination may be the same branch (a trip within the city).
 	if !codes.Validate(codes.BRN, in.DestinationBranchCode) {
 		fields["destinationBranchCode"] = "choose a destination branch"
-	} else if in.DestinationBranchCode == in.OriginBranchCode {
-		fields["destinationBranchCode"] = "must differ from the origin branch"
 	}
 	in.CustomerCode = strings.TrimSpace(in.CustomerCode)
 	in.CustomerName = strings.Join(strings.Fields(in.CustomerName), " ")
@@ -262,6 +261,31 @@ func (s *Service) ListRequests(ctx context.Context, f ListFilter) ([]BookingRequ
 	}
 	if f.StatusGroup != "" && f.StatusGroup != "OPEN" && f.StatusGroup != "CLOSED" {
 		return nil, Page{}, validation("statusGroup must be OPEN or CLOSED", nil)
+	}
+	for _, c := range []struct {
+		value, field string
+		prefix       string
+	}{{f.OriginBranchCode, "originBranchCode", codes.BRN}, {f.DestinationBranchCode, "destinationBranchCode", codes.BRN},
+		{f.VehicleTypeCode, "vehicleTypeCode", codes.VTY}} {
+		if c.value != "" && !codes.Validate(c.prefix, c.value) {
+			return nil, Page{}, validation(c.field+" is not a valid code", nil)
+		}
+	}
+	if f.BookingTypeCode != "" && f.BookingTypeCode != "NONE" && !codes.Validate(codes.BTY, f.BookingTypeCode) {
+		return nil, Page{}, validation("bookingTypeCode must be a booking type code or NONE", nil)
+	}
+	for _, d := range []struct{ value, field string }{{f.PickupFrom, "pickupFrom"}, {f.PickupTo, "pickupTo"}} {
+		if d.value != "" {
+			if _, err := time.Parse("2006-01-02", d.value); err != nil {
+				return nil, Page{}, validation(d.field+" must be a date like 2026-12-15", nil)
+			}
+		}
+	}
+	if f.PickupFrom != "" && f.PickupTo != "" && f.PickupTo < f.PickupFrom {
+		return nil, Page{}, validation("pickupTo must not be before pickupFrom", nil)
+	}
+	if len(f.Customer) > 120 {
+		f.Customer = f.Customer[:120]
 	}
 	if f.Page < 1 {
 		f.Page = 1
