@@ -44,8 +44,15 @@ with sync_playwright() as p:
     d.goto(B+f'/bookings?request={appr}'); d.wait_for_load_state('networkidle')
     dlg=d.get_by_role('dialog')
     ok('accepted request has no Edit', dlg.get_by_role('button',name='Edit request').count()==0 and dlg.get_by_role('button',name='Copy as new request').count()==1)
-    dlg.get_by_role('button',name='Copy as new request').click(); d.wait_for_timeout(1200)
-    nd=d.get_by_role('dialog')
+    dlg.get_by_role('button',name='Copy as new request').click()
+    # The copy opens as /bookings?new=1&copy=<code>; Next applies the URL change a moment later.
+    try:
+        d.wait_for_url(re.compile(r'copy='+appr), timeout=10000)
+        nd=d.get_by_role('dialog',name=re.compile('copy of '+appr)); expect(nd).to_be_visible(timeout=15000)
+    except Exception as e:
+        d.screenshot(path=SHOTS+'/edit-request-copy-failed.png', full_page=True)
+        print('copy dialog did not open — url', d.url, '| dialogs', d.get_by_role('dialog').count(), '| errors', errs[:3], flush=True)
+        raise
     title=nd.inner_text().split('\n')[0]
     origin=nd.get_by_label('Origin branch').input_value(); rate=nd.get_by_label('Base rate (INR)').input_value()
     ok('copy dialog prefilled', 'copy of '+appr in nd.inner_text() and origin.startswith('BRN-') and rate=='42000', f'{title} origin={origin} rate={rate}')

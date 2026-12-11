@@ -4,7 +4,7 @@ import re
 from playwright.sync_api import sync_playwright
 B = BASE
 JS='''() => { const out=[]; const push=(t)=>{ if(t && /\\bbid(s|ding|der)?\\b/i.test(t)) out.push(t.replace(/\\s+/g,' ').trim().slice(0,160)) };
- const w=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while((n=w.nextNode())) push(n.textContent);
+ const w=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while((n=w.nextNode())) { if (!n.parentElement || ['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'].includes(n.parentElement.tagName)) continue; push(n.textContent) }
  for (const el of document.querySelectorAll('[aria-label],[title],[placeholder]')) { push(el.getAttribute('aria-label')); push(el.getAttribute('title')); push(el.getAttribute('placeholder')) }
  push(document.title); return out }'''
 hits={}

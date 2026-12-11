@@ -120,7 +120,7 @@ with sync_playwright() as p:
     # 10. Admin: carrier edit (cancel), switch a vehicle off, priority flag, switch back on
     sign_in(m, 'admin@demo.ailogistic.in', '/bookings')
     m.get_by_role('link', name='Masters').click(); m.get_by_role('link', name='Carriers', exact=True).click()
-    m.get_by_role('link', name='Northline Carriers', exact=True).click(); m.wait_for_load_state('networkidle')
+    m.get_by_role('link', name='Northline Carriers', exact=True).first.click(); m.wait_for_load_state('networkidle')
     m.get_by_role('button', name='Edit carrier').click(); step(15, 'Edit carrier form opened'); m.get_by_role('button', name='Cancel').click()
     m.get_by_role('button', name='Switch off HR 55 AC 7712').click()
     n = m.get_by_text('switched off.'); expect(n).to_be_visible(); step(16, 'Switch off: ' + n.inner_text())
