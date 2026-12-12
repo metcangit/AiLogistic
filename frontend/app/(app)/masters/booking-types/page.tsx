@@ -13,7 +13,7 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { SwitchField } from '@/components/ui/switch-field'
 import {
-  useBookingConfigFields, useBookingTypes, useDeleteBookingConfigField, useSaveBookingConfigField, useSaveBookingType,
+  supportsBidding, useBookingConfigFields, useBookingTypes, useDeleteBookingConfigField, useSaveBookingConfigField, useSaveBookingType,
   type BookingConfigField, type BookingTypeInput, type RequestDefaults,
 } from '@/hooks/use-booking-types'
 import { ApiError } from '@/lib/api'
@@ -30,10 +30,6 @@ type SettingDialog =
 
 function valueFor(config: BookingTypeInput, field: BookingConfigField) {
   return field.settingKey ? config[field.settingKey] : config.customSettings?.[field.code]
-}
-
-function supportsBidding(config: Pick<BookingTypeInput, 'supportBidding' | 'allowVendorBidding'>) {
-  return config.supportBidding !== false && config.allowVendorBidding
 }
 
 export default function BookingTypesPage() {
@@ -236,7 +232,7 @@ export default function BookingTypesPage() {
               ))}
             </td>
             <td className="px-4 py-3">{supportsBidding(config) ? 'Vendors set rates' : 'Fixed rate'}</td>
-            <td className="px-4 py-3 text-sm text-muted-foreground">{defaultsSummary(config).join(' · ') || 'System defaults'}</td>
+            <td className="px-4 py-3 text-sm text-muted-foreground">{defaultsSummary(config)}</td>
             <td className="px-4 py-3"><StatusBadge active={config.isActive} /></td>
             {canManage && (
               <td className="px-4 py-3">
@@ -256,24 +252,23 @@ const num = (v: string) => (v.trim() === '' ? null : Number(v))
 
 /** Short list of what a config changes on new requests, for the table. */
 function defaultsSummary(c: RequestDefaults & Pick<BookingTypeInput, 'supportBidding' | 'allowVendorBidding'>) {
-  const out: string[] = []
-  if (supportsBidding(c) && c.maxBidResponses) out.push(`up to ${c.maxBidResponses} accepts`)
-  return out
+  if (!supportsBidding(c) || !c.maxBidResponses) return 'System defaults'
+  const max = c.maxBidResponses
+  return `Up to ${max} rate submission${max === 1 ? '' : 's'} per vendor`
 }
 
 function RequestDefaultsFields({ draft, system, onChange }: {
   draft: BookingTypeInput; system?: BidConfig; onChange: (d: RequestDefaults) => void
 }) {
-  const sys = (v?: number) => (v ? `System default: ${v}` : 'Empty uses the system default')
+  if (!supportsBidding(draft)) {
+    return <p className="text-sm text-muted-foreground">Vendors can accept or decline the offer at the booking’s base rate.</p>
+  }
+  const systemDefault = system?.maxBidResponses ? `System default: ${system.maxBidResponses}` : 'Empty uses the system default'
   return (
-    <fieldset className="grid gap-3 rounded-md border p-3">
-      <legend className="px-1 text-sm font-medium">New requests of this type</legend>
-      {supportsBidding(draft) ? (
-        <Field id="bt-max" label="Most vendors who can accept" hint={sys(system?.maxBidResponses)}>
-          <Input type="number" min="1" max="20" inputMode="numeric" value={draft.maxBidResponses ?? ''}
-            onChange={(e) => onChange({ maxBidResponses: num(e.target.value) })} />
-        </Field>
-      ) : <p className="text-sm text-muted-foreground">Vendors can accept or decline the offer at the booking’s base rate.</p>}
-    </fieldset>
+    <Field id="bt-max" label="Rate submissions per vendor"
+      hint={`Includes the first rate and any later changes. ${systemDefault}.`}>
+      <Input type="number" min="1" max="20" inputMode="numeric" value={draft.maxBidResponses ?? ''}
+        onChange={(e) => onChange({ maxBidResponses: num(e.target.value) })} />
+    </Field>
   )
 }

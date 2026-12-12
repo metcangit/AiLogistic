@@ -10,7 +10,7 @@ In **Settings → Booking operations**, look up an open booking by code and choo
 
 Dispatchers can create and manage bookings whose origin is one of their active assigned branches. Their booking list, status counts, bids, history and manual expiry job use the same scope. The destination can be any active branch. Managers and admins can work across branches, and vendors continue to see bids for their carrier.
 
-Choose **Support bidding** on the new-booking form. In both modes, eligible carriers receive offers. With bidding on, vendors submit their own rates. With bidding off, vendors accept or decline at the booking’s base rate. Staff can still assign a carrier to older bookings in **Ready for allocation**. Administrators maintain **Masters → Booking types**, which also supports custom Yes/No settings.
+Choose an optional **Booking config** on the new-booking form. A config supplies the starting **Support bidding** value and any limit on vendor rate submissions. You can override **Support bidding** for the individual request. In both modes, eligible carriers receive offers. With bidding on, vendors submit their own rates. With bidding off, vendors accept or decline at the booking’s base rate. Staff can still assign a carrier to older bookings in **Ready for allocation**. Administrators maintain configs in **Masters → Booking types**, which also supports custom Yes/No settings.
 
 Booking and bid writes require an `Idempotency-Key`. Retrying the same request with the same key returns the saved response, even when both submissions arrive together. Reusing the key for a different endpoint or payload returns `422 IDEMPOTENCY_KEY_REUSED`. The booking screens also share an in-flight write across repeat clicks on the same action.
 

@@ -20,6 +20,10 @@ export interface BookingType extends BookingTypeInput {
   code: string
 }
 
+export function supportsBidding(config: Pick<BookingTypeInput, 'supportBidding' | 'allowVendorBidding'>) {
+  return config.supportBidding !== false && config.allowVendorBidding
+}
+
 export interface BookingConfigField {
   code: string
   name: string

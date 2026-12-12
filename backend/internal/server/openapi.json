@@ -8927,7 +8927,7 @@
             "nullable": true,
             "minimum": 1,
             "maximum": 20,
-            "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
+            "description": "Maximum rate submissions per vendor for a booking, including the first rate. Ignored (null) when vendor pricing is off."
           }
         },
         "required": ["name"],
@@ -8988,7 +8988,7 @@
             "nullable": true,
             "minimum": 1,
             "maximum": 20,
-            "description": "Most vendors that can accept one request. Ignored (null) when allowVendorBidding is false."
+            "description": "Maximum rate submissions per vendor for a booking, including the first rate. Ignored (null) when vendor pricing is off."
           }
         },
         "required": [

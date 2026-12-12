@@ -69,7 +69,8 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
         ['Appointment', when(r.appointmentTime)],
         ['Delivery', when(r.deliveryTime)],
         ['Base rate', <span key="b" className="font-mono">{inr(r.baseRate)}</span>],
-        ['Response mode', r.bidMode ? `${MODE_LABEL[r.bidMode]}${rateMode ? ` · up to ${max} rate updates` : ''}` : '-'],
+        ['Response mode', r.bidMode ? MODE_LABEL[r.bidMode] : '-'],
+        ...(rateMode ? [['Rate submission limit', max] as [string, number]] : []),
         ...(open ? [['Respond by', `${when(respondBy)} · ${timeLeft(respondBy)}`] as [string, string]] : []),
         ...(b.expiryReasonName ? [['Closed because', b.expiryReasonName] as [string, string]] : []),
         ...(b.rate != null ? [['Your rate', <span key="r" className="font-mono">{inr(b.rate)}{b.rank != null && <span className="font-sans text-muted-foreground"> · rank {b.rank}</span>}</span>] as [string, ReactNode]] : []),
@@ -135,7 +136,7 @@ export function BidPanel({ code, onClose }: { code: string; onClose: () => void 
             </Button>
           </div>
         </div>
-      ) : <Note>Accepted at {inr(b.rate)}. You have used all {max} rate updates. Waiting for the dispatcher.</Note>)}
+      ) : <Note>Accepted at {inr(b.rate)}. You’ve reached your rate submission limit. Waiting for the dispatcher.</Note>)}
       {b.statusCode === 'BB_ACCEPTED' && open && !rateMode && <Note>Accepted. Waiting for the dispatcher to approve.</Note>}
       {b.statusCode === 'BB_ACCEPTED' && !open && <Note>Offers have closed. Waiting for the dispatcher to approve one.</Note>}
 

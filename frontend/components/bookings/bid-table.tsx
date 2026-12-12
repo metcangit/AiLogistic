@@ -37,7 +37,7 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
               <th className="py-1.5 pr-2 text-left font-medium">Vendor</th>
               <th className="hidden py-1.5 pr-2 text-left font-medium sm:table-cell">Status</th>
               {rateMode && <th className="py-1.5 pr-2 text-left font-medium">Rate</th>}
-              {rateMode && <th className="hidden py-1.5 pr-2 text-left font-medium sm:table-cell">Updates</th>}
+              {rateMode && <th className="hidden py-1.5 pr-2 text-left font-medium sm:table-cell">Submissions</th>}
               <th />
             </tr>
           </thead>
@@ -52,14 +52,14 @@ export function BidTable({ r, onNotice }: { r: BookingRequest; onNotice: (n: { t
                   <div className="font-medium">{b.vendorName}</div>
                   <div className="font-mono text-[11px] text-muted-foreground">{offerCode(b.code)}</div>
                   {b.priority != null && <div className="text-[11px] text-muted-foreground">Priority {b.priority}{b.statusCode === 'BB_PENDING' && b.expiryDatetime ? ` · ${timeLeft(b.expiryDatetime)}` : ''}</div>}
-                  {/* On phones status and update count move into the vendor and rate cells so Approve stays visible. */}
+                  {/* On phones status and submission count move into the vendor and rate cells so Approve stays visible. */}
                   <div className="mt-1 sm:hidden"><StatusPill code={b.statusCode} /></div>
                 </td>
                 <td className="hidden py-2.5 pr-2 sm:table-cell"><StatusPill code={b.statusCode} />{b.expiryReasonName && <div className="mt-0.5 text-[11px] text-muted-foreground">{b.expiryReasonName}</div>}</td>
                 {rateMode && (
                   <td className="whitespace-nowrap py-2.5 pr-2 font-mono">
                     {inr(b.rate)}
-                    <div className="font-sans text-[11px] text-muted-foreground sm:hidden">{b.responseCount ?? 0}/{r.maxBidResponses} updates</div>
+                    <div className="font-sans text-[11px] text-muted-foreground sm:hidden">{b.responseCount ?? 0}/{r.maxBidResponses} submissions</div>
                   </td>
                 )}
                 {rateMode && <td className="hidden py-2.5 pr-2 font-mono sm:table-cell">{b.responseCount ?? 0}/{r.maxBidResponses}</td>}

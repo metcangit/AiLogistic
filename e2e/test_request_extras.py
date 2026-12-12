@@ -26,8 +26,8 @@ with sync_playwright() as p:
         dlg.get_by_label('Base rate (INR)').fill('15000')
         return dlg, hint
     dlg, hint = new_request('')
-    ok('the form offers Support bidding', dlg.get_by_role('switch', name='Support bidding').is_checked()
-       and dlg.get_by_label('Booking type').count() == 0)
+    ok('the form offers Support bidding with the system config selected', dlg.get_by_role('switch', name='Support bidding').is_checked()
+       and dlg.get_by_label('Booking config').input_value() == '')
     dlg.get_by_role('button', name=re.compile('Create and send')).click()
     ok('customer is required', dlg.get_by_text('Enter the customer').count() == 1)
 

@@ -1,11 +1,17 @@
-"""No screen, panel or form shows the word "bid" (screens say "offer")."""
+"""Screens say "offer", with an exception for the Support bidding switch."""
 from common import BASE, SHOTS, TMP, finish  # noqa: F401
 import re
 from playwright.sync_api import sync_playwright
 B = BASE
-JS='''() => { const out=[]; const push=(t)=>{ if(t && /\\bbid(s|ding|der)?\\b/i.test(t)) out.push(t.replace(/\\s+/g,' ').trim().slice(0,160)) };
- const w=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while((n=w.nextNode())) { if (!n.parentElement || ['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'].includes(n.parentElement.tagName)) continue; push(n.textContent) }
- for (const el of document.querySelectorAll('[aria-label],[title],[placeholder]')) { push(el.getAttribute('aria-label')); push(el.getAttribute('title')); push(el.getAttribute('placeholder')) }
+JS='''() => { const out=[]; const push=(t, el)=> {
+   if (!t || !/\\bbid(s|ding|der)?\\b/i.test(t)) return;
+   const text = t.replace(/\\s+/g,' ').trim();
+   const switchLabel = el?.closest('label[for="nr-support-bidding"]');
+   if (text === 'Support bidding' && switchLabel?.querySelector('#nr-support-bidding[role="switch"]')) return;
+   out.push(text.slice(0,160));
+ };
+ const w=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while((n=w.nextNode())) { if (!n.parentElement || ['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'].includes(n.parentElement.tagName)) continue; push(n.textContent, n.parentElement) }
+ for (const el of document.querySelectorAll('[aria-label],[title],[placeholder]')) { push(el.getAttribute('aria-label'), el); push(el.getAttribute('title'), el); push(el.getAttribute('placeholder'), el) }
  push(document.title); return out }'''
 hits={}
 def scan(pg, where):
@@ -40,5 +46,5 @@ with sync_playwright() as p:
         v.goto(B+'/vehicle-capacity'); v.wait_for_load_state('networkidle'); scan(v,'vendor capacity')
     d=login('dispatcher@demo.ailogistic.in'); scan(d,'dispatcher bookings')
 for t,w in sorted(hits.items()): print(repr(t), '|', ', '.join(sorted(w))[:150])
-print(f'{len(hits)} screen texts still say "bid"')
+print(f'{len(hits)} unexpected screen texts say "bid"')
 finish(not hits)
