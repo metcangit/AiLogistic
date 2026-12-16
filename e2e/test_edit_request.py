@@ -21,13 +21,14 @@ with sync_playwright() as p:
     dlg.get_by_role('button',name='Edit request').click()
     old_rate=dlg.get_by_label('Base rate (INR)').input_value()
     dlg.get_by_label('Base rate (INR)').fill('16500')
-    dlg.get_by_label('Approval').select_option('AUTO_LOWEST_RATE')
+    expect(dlg.get_by_label('Approval', exact=True)).to_have_count(0)
+    original_mode = sql(f"select approval_mode from booking_requests where code='{pend}'")
     dlg.get_by_role('button',name='Save changes').click()
     expect(dlg.get_by_text('Request updated. Carriers already asked see the new terms.')).to_be_visible()
     expect(dlg.get_by_text(re.compile('Request edited: base rate'))).to_be_visible()  # the panel refetches after the save
     t=dlg.inner_text()
-    ok('panel shows new rate and history line', '₹16,500' in t and 'Request edited: base rate' in t and 'auto approve lowest rate' in t, re.search(r'Request edited:[^\n]*',t).group(0) if 'Request edited' in t else t[:200])
-    ok('saved in DB', sql(f"select base_rate||' '||approval_mode from booking_requests where code='{pend}'")=='16500.00 AUTO_LOWEST_RATE')
+    ok('panel shows new rate and history line', '₹16,500' in t and 'Request edited: base rate' in t, re.search(r'Request edited:[^\n]*',t).group(0) if 'Request edited' in t else t[:200])
+    ok('saved in DB', sql(f"select base_rate||' '||approval_mode from booking_requests where code='{pend}'")==f'16500.00 {original_mode}')
     # bad delivery
     dlg.get_by_role('button',name='Edit request').click()
     dlg.get_by_label('Delivery time').fill(dlg.get_by_label('Appointment time').input_value())

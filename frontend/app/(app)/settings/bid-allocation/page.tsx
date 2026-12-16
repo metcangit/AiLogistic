@@ -66,7 +66,7 @@ function PrioritySection({ manage }: { manage: boolean }) {
       <Card>
         <CardHeader>
           <CardTitle>Allocation priority</CardTitle>
-          <CardDescription>Tier 1 is asked first in tier-by-tier mode. Carriers in the same tier are asked together unless an optional ordering rule applies.</CardDescription>
+          <CardDescription>When Carrier priority is on, tier 1 is asked first in tier-by-tier mode. Carriers in the same tier are asked together unless an optional ordering rule applies.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           {priorities.isPending ? <LoadingRows /> : priorities.isError ? <QueryError error={priorities.error} what="load carrier tiers" />
@@ -153,9 +153,9 @@ function CapacitySection() {
         {criteria.isPending ? <LoadingRows /> : criteria.isError ? <QueryError error={criteria.error} what="load capacity criteria" /> : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              Free vehicle on the pickup day <StatusBadge active={!!capacity && capacity.isActive !== false} />
+              Vehicle capacity <StatusBadge active={!!capacity && capacity.isActive !== false} />
             </div>
-            {!capacity && <p className="text-sm text-muted-foreground">Enable this check using Add criteria.</p>}
+            {!capacity && <p className="text-sm text-muted-foreground">Turn on Vehicle capacity under Allocation criteria.</p>}
           </>
         )}
         <Button asChild variant="outline" className="w-fit"><Link href="/vehicle-capacity">View vehicle capacity</Link></Button>

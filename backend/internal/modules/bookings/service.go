@@ -253,7 +253,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Boo
 		if !ok {
 			if len(group.Skipped) > 0 {
 				return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR",
-					fmt.Sprintf("No carrier on this lane has a free vehicle that day (%s). Choose another day, or switch off the \"Free vehicle on the pickup day\" allocation criteria.", group.Skipped[0].Reason))
+					fmt.Sprintf("No carrier on this lane has a free vehicle that day (%s). Choose another day, or switch off the \"Vehicle capacity\" allocation criteria.", group.Skipped[0].Reason))
 			}
 			return refused(http.StatusUnprocessableEntity, "NO_ELIGIBLE_VENDOR", "No carrier with an active vehicle is set up to receive offers for this lane and vehicle type.")
 		}

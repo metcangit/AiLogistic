@@ -6,9 +6,9 @@ import { useState } from 'react'
 import { Copy, Loader2, Pencil, RadioTower } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
-import { APPROVAL_LABEL, inr, isBidding, localInput, MODE_LABEL, timeLeft, toRate, when, type ApprovalMode, type BookingRequest } from '@/lib/bookings'
+import { APPROVAL_LABEL, inr, isBidding, localInput, MODE_LABEL, timeLeft, toRate, when, type BookingRequest } from '@/lib/bookings'
 import { ApiError } from '@/lib/api'
-import { useAllocationCarriers, useAssignCarrier, useBidConfig, useCancelRequest, useRebroadcast, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
+import { useAllocationCarriers, useAssignCarrier, useCancelRequest, useRebroadcast, useRequest, useUpdateRequest } from '@/hooks/use-bookings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -172,11 +172,10 @@ function AssignCarrier({ code, onAssigned }: { code: string; onAssigned: () => v
  * decide who was asked, so they stay: for those, copy the request as a new one and cancel this one. */
 function EditTerms({ r, onCancel, onSaved }: { r: BookingRequest; onCancel: () => void; onSaved: () => void }) {
   const update = useUpdateRequest()
-  const cfg = useBidConfig().data
   const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : Date.now())
   const [f, setF] = useState({
     appointmentTime: localInput(ms(r.appointmentTime)), deliveryTime: localInput(ms(r.deliveryTime)),
-    baseRate: (r.baseRate ?? '').replace(/\.00$/, ''), approvalMode: (r.approvalMode ?? 'MANUAL') as ApprovalMode,
+    baseRate: (r.baseRate ?? '').replace(/\.00$/, ''),
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [failure, setFailure] = useState<string | null>(null)
@@ -198,7 +197,6 @@ function EditTerms({ r, onCancel, onSaved }: { r: BookingRequest; onCancel: () =
     if (localInput(ms(r.appointmentTime)) !== f.appointmentTime) body.appointmentTime = pickup.toISOString()
     if (localInput(ms(r.deliveryTime)) !== f.deliveryTime) body.deliveryTime = delivery.toISOString()
     if (rate !== toRate(r.baseRate ?? '')) body.baseRate = rate!
-    if (f.approvalMode !== r.approvalMode) body.approvalMode = f.approvalMode
     if (Object.keys(body).length === 2) { onCancel(); return }
     setFailure(null)
     update.mutate(body, {
@@ -206,7 +204,7 @@ function EditTerms({ r, onCancel, onSaved }: { r: BookingRequest; onCancel: () =
       onError: (err) => {
         const details = err instanceof ApiError ? err.details : undefined
         const placed: Record<string, string> = {}
-        for (const k of ['appointmentTime', 'deliveryTime', 'baseRate', 'approvalMode']) {
+        for (const k of ['appointmentTime', 'deliveryTime', 'baseRate']) {
           if (details && typeof details[k] === 'string') placed[k] = String(details[k]).replace(/^./, (c) => c.toUpperCase())
         }
         setErrors(placed)
@@ -231,13 +229,6 @@ function EditTerms({ r, onCancel, onSaved }: { r: BookingRequest; onCancel: () =
         </Field>
         <Field id="er-rate" label="Base rate (INR)" error={errors.baseRate}>
           <Input inputMode="decimal" value={f.baseRate} onChange={(e) => set({ baseRate: e.target.value })} />
-        </Field>
-        <Field id="er-approval" label="Approval" error={errors.approvalMode}>
-          <select className={selectClass} value={f.approvalMode} onChange={(e) => set({ approvalMode: e.target.value as ApprovalMode })}>
-            {(cfg?.approvalModes ?? (['MANUAL', 'AUTO_FIRST_ACCEPT', 'AUTO_LOWEST_RATE'] as ApprovalMode[]))
-              .filter((m) => !r.bookingTypeCode || r.bidMode !== 'ACCEPT_ONLY' || m !== 'AUTO_LOWEST_RATE')
-              .map((m) => <option key={m} value={m}>{APPROVAL_LABEL[m]}</option>)}
-          </select>
         </Field>
       </div>
       <div className="flex gap-2">

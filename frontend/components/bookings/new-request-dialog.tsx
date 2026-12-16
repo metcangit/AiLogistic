@@ -10,7 +10,7 @@ import { localInput, MODE_LABEL, toRate, type BookingRequest } from '@/lib/booki
 import { useBidConfig, useCreateRequest, useCustomers, useVehicleTypes } from '@/hooks/use-bookings'
 import { supportsBidding, useBookingTypes } from '@/hooks/use-booking-types'
 import { useBranches } from '@/hooks/use-locations'
-import { useLanePriorities } from '@/hooks/use-priorities'
+import { useCriteria, useLanePriorities } from '@/hooks/use-priorities'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
@@ -90,7 +90,10 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
   const selectedBookingType = bookingTypes.data?.find((type) => type.code === bookingTypeCode)
   const bidding = biddingOverride ?? (selectedBookingType ? supportsBidding(selectedBookingType) : true)
   // Warn when the request closes before every priority group on the lane can be asked.
-  const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), can(user?.role, 'bid_priorities:read'))
+  const canReadPriorities = can(user?.role, 'bid_priorities:read')
+  const criteria = useCriteria(canReadPriorities)
+  const tiered = cfg?.broadcastMode !== 'ALL_AT_ONCE' && criteria.data?.some(c => c.criteriaType === 'PRIORITY_ORDER' && c.isActive !== false)
+  const lane = useLanePriorities(form.watch('originBranchCode'), form.watch('destinationBranchCode'), form.watch('vehicleTypeCode'), !!tiered)
   const groups = new Set((lane.data ?? []).filter((p) => p.isActive !== false).map((p) => p.priority)).size
   const defaultRequestMin = cfg?.requestExpiryMin ?? 60, defaultBidMin = cfg?.bidExpiryMin ?? 15
   const requestMin = Number(form.watch('expiryInMin')) || defaultRequestMin
@@ -209,11 +212,11 @@ export function NewRequestDialog({ onClose, onCreated, copyFrom }: { onClose: ()
           <Field id="nr-expiry" label="Request open for (minutes)" hint={`Left empty: ${defaultRequestMin}.`} error={errors.expiryInMin?.message}>
             <Input type="number" min="1" inputMode="numeric" placeholder={String(defaultRequestMin)} {...form.register('expiryInMin')} />
           </Field>
-          <Field id="nr-bid-expiry" label="Each offer open for (minutes)" hint={`Then the next priority is asked. Left empty: ${defaultBidMin}.`} error={errors.bidExpiryInMin?.message}>
+          <Field id="nr-bid-expiry" label="Each offer open for (minutes)" hint={`Default when blank: ${defaultBidMin}.`} error={errors.bidExpiryInMin?.message}>
             <Input type="number" min="1" inputMode="numeric" placeholder={String(defaultBidMin)} {...form.register('bidExpiryInMin')} />
           </Field>
         </div>
-        {cfg?.broadcastMode !== 'ALL_AT_ONCE' && groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
+        {tiered && groups > 1 && requestMin > 0 && bidMin > 0 && groups > reachable && (
           <Note tone="error">
             This lane has {groups} priority groups. With {bidMin}-minute offers, only the first {reachable} can be asked before the request closes after {requestMin} minutes.
             Keep the request open for at least {groups * bidMin} minutes, or shorten each offer.

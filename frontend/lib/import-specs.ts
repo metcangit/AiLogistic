@@ -295,7 +295,7 @@ export const requestImport = (
       { header: 'Pickup', required: true, help: 'Date and time.', example: '2026-12-15 10:30' },
       { header: 'Delivery', required: true, help: 'After the pickup.', example: '2026-12-15 20:00' },
       { header: 'Base rate (₹)', required: true, example: '14500' },
-      { header: 'Approval', help: `${Object.values(APPROVAL_LABEL).join(', ')}. Left blank: Manual approval.` },
+      { header: 'Approval', help: 'Leave blank for manual approval.' },
       { header: 'Request open for (minutes)', help: `Left blank: ${defaults?.requestExpiryMin ?? 60}.` },
       { header: 'Each offer open for (minutes)', help: `Left blank: ${defaults?.bidExpiryMin ?? 15}.` },
     ],

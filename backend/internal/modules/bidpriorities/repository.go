@@ -85,16 +85,27 @@ func (r *Repository) listCriteria(ctx context.Context) ([]Criteria, error) {
 }
 
 func (r *Repository) updateCriteria(ctx context.Context, code string, u CriteriaUpdate, actor string) (Criteria, error) {
+	// Keep both legacy codes in sync in one statement, even for older clients.
+	// Sequence changes still belong only to the requested row.
 	return scanCriteria(r.db(ctx).QueryRow(ctx, `
-		UPDATE bid_allocation_criteria SET sequence = COALESCE($2, sequence), is_active = COALESCE($3, is_active),
-			updated_by = NULLIF($4, ''), updated_at = statement_timestamp()
-		WHERE code = $1 RETURNING `+criteriaColumns, code, u.Sequence, u.IsActive, actor))
+		WITH updated AS (
+			UPDATE bid_allocation_criteria SET
+				sequence = CASE WHEN code = $1 THEN COALESCE($2, sequence) ELSE sequence END,
+				is_active = COALESCE($3, is_active),
+				updated_by = NULLIF($4, ''), updated_at = statement_timestamp()
+			WHERE code = $1 OR ($3::boolean IS NOT NULL
+				AND criteria_type IN ('LANE_MATCH', 'PRIORITY_ORDER')
+				AND EXISTS (SELECT 1 FROM bid_allocation_criteria
+					WHERE code = $1 AND criteria_type IN ('LANE_MATCH', 'PRIORITY_ORDER')))
+			RETURNING *
+		)
+		SELECT `+criteriaColumns+` FROM updated WHERE code = $1`, code, u.Sequence, u.IsActive, actor))
 }
 
-// activeCriteria returns optional criteria in evaluation order.
+// activeCriteria returns enabled criteria in evaluation order.
 func (r *Repository) activeCriteria(ctx context.Context) ([]string, error) {
 	rows, err := r.db(ctx).Query(ctx, `SELECT criteria_type FROM bid_allocation_criteria
-		WHERE criteria_type NOT IN ('LANE_MATCH', 'PRIORITY_ORDER') AND is_active IS NOT FALSE
+		WHERE criteria_type IS NOT NULL AND is_active IS NOT FALSE
 		ORDER BY sequence NULLS LAST, code`)
 	if err != nil {
 		return nil, fmt.Errorf("read allocation criteria: %w", err)

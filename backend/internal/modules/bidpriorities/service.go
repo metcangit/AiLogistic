@@ -19,11 +19,9 @@ func NewService(repo *Repository) *Service { return &Service{repo: repo} }
 
 // NextGroup picks the carriers to send bids to next, using the active allocation criteria:
 //
-//   - LANE_MATCH: only carriers set up in bid_priorities for the request's origin branch, destination
-//     branch and vehicle type (and owning an active vehicle of that type). With no row at all for the
-//     lane, the first group falls back to every eligible carrier at priority 1.
-//   - PRIORITY_ORDER: the lowest priority number above AfterPriority, all its carriers at once.
-//     Simultaneous broadcast uses one group with all matched carriers.
+//   - Carrier priority uses PRIORITY_ORDER for both route matching and tier order.
+//     When off or no lane is configured, all eligible carriers form one group.
+//     All-at-once broadcast skips tier order but still respects configured routes when enabled.
 //   - CAPACITY_ON_DATE: carriers without a free vehicle on the pickup day are skipped.
 //   - NEAREST_FIRST, FAIR_ROTATION, ACCEPT_RATE: only the best carrier of the group is returned, compared
 //     by these criteria in their sequence order; the rest are asked one by one later.
@@ -36,7 +34,7 @@ func (s *Service) NextGroup(ctx context.Context, q Query) (Group, bool, error) {
 	}
 	var skipped []Skip
 	for range 200 {
-		g, ok, err := s.baseGroup(ctx, q)
+		g, ok, err := s.baseGroup(ctx, q, active)
 		if err != nil || !ok {
 			return Group{Skipped: skipped}, false, err
 		}
@@ -57,7 +55,10 @@ func (s *Service) NextGroup(ctx context.Context, q Query) (Group, bool, error) {
 }
 
 // baseGroup is the lane match and priority order step.
-func (s *Service) baseGroup(ctx context.Context, q Query) (Group, bool, error) {
+func (s *Service) baseGroup(ctx context.Context, q Query, active []string) (Group, bool, error) {
+	if !contains(active, CriteriaPriorityOrder) {
+		return s.single(ctx, q, s.repo.eligibleCarriers)
+	}
 	rows, err := s.repo.laneRows(ctx, q)
 	if err != nil {
 		return Group{}, false, err
@@ -185,15 +186,6 @@ func (s *Service) UpdateCriteria(ctx context.Context, code string, in CriteriaUp
 	}
 	if in.Sequence != nil && *in.Sequence < 1 {
 		return Criteria{}, invalid("sequence must be 1 or more")
-	}
-	if in.IsActive != nil && !*in.IsActive {
-		current, err := s.repo.getCriteria(ctx, code)
-		if err != nil {
-			return Criteria{}, notFound(err)
-		}
-		if kind := deref(current.CriteriaType); kind == CriteriaLaneMatch || kind == CriteriaPriorityOrder {
-			return Criteria{}, invalid("Lane match and priority order are always on. Choose All at once in Bid broadcast to ask all eligible carriers together.")
-		}
 	}
 	out, err := s.repo.updateCriteria(ctx, code, in, basemodel.Actor(ctx))
 	return withRemovable(out), notFound(err)

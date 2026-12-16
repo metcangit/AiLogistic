@@ -18,7 +18,7 @@ export interface BroadcastSettings { mode: BroadcastMode; tierWaitMinutes: numbe
 export type NewPriority = Pick<BidPriority, 'originBranchCode' | 'destinationBranchCode' | 'vehicleTypeCode' | 'carrierCode' | 'priority'>
 
 export const usePriorities = () => useQuery({ queryKey: ['priorities', 'list'], queryFn: () => get<BidPriority[]>('/bid-priorities') })
-export const useCriteria = () => useQuery({ queryKey: ['priorities', 'criteria'], queryFn: () => get<AllocationCriteria[]>('/bid-allocation-criteria') })
+export const useCriteria = (enabled = true) => useQuery({ enabled, queryKey: ['priorities', 'criteria'], queryFn: () => get<AllocationCriteria[]>('/bid-allocation-criteria') })
 
 export const useBroadcastSettings = () => useQuery({
   queryKey: ['priorities', 'broadcast'],

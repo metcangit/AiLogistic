@@ -1,4 +1,4 @@
-"""Allocation criteria: add from suggestions, reorder, remove; nearest-first and free-vehicle rules change who gets the offer."""
+"""Allocation criteria: switches persist, existing ordering rules can still be managed; nearest-first and free-vehicle rules change who gets the offer."""
 from common import BASE, SHOTS, TMP, finish, sql  # noqa: F401
 import re
 from playwright.sync_api import sync_playwright, expect
@@ -15,17 +15,32 @@ with sync_playwright() as p:
 
     a = page('admin@demo.ailogistic.in')
     a.goto(B + '/settings/bid-allocation'); a.wait_for_load_state('networkidle')
-    a.get_by_role('button', name='Add criteria').click()
-    dlg = a.get_by_role('dialog', name='Add allocation criteria')
-    titles = dlg.locator('h3').all_inner_texts()
-    ok('four suggestions, each explained with an example', titles == ['Free vehicle on the pickup day', 'Nearest carrier first', 'Take turns', 'Reliable carriers first']
-       and dlg.get_by_text('Example:').count() == 4, titles)
-    a.screenshot(path=SHOTS + '/criteria-suggestions.png')
-    dlg.get_by_role('button', name='Add Nearest carrier first').click()
-    expect(a.get_by_text('Nearest carrier first added and switched on.')).to_be_visible()
-    ok('added at the bottom, switched on, removable', a.get_by_role('checkbox', name='Use Nearest carrier first').is_checked()
-       and a.get_by_role('button', name='Remove Nearest carrier first').count() == 1
-       and a.get_by_role('button', name='Remove Lane match').count() == 0)
+    def switch(name):
+        return a.get_by_role('switch', name=name, exact=True)
+    def toggle(name, enabled):
+        control = switch(name)
+        control.click()
+        if enabled:
+            expect(control).to_be_checked()
+        else:
+            expect(control).not_to_be_checked()
+        expect(control).to_be_enabled()
+
+    expect(switch('Carrier priority')).to_be_checked()
+    expect(switch('Vehicle capacity')).not_to_be_checked()
+    expect(switch('Lane match')).to_have_count(0)
+    expect(switch('Priority order')).to_have_count(0)
+    ok('add criteria is hidden', a.get_by_role('button', name='Add criteria').count() == 0)
+    for enabled in [False, True]:
+        toggle('Carrier priority', enabled)
+        a.reload(); a.wait_for_load_state('networkidle')
+        ok('combined switch persists', switch('Carrier priority').is_checked() == enabled)
+        flags = sql("select string_agg(is_active::text, ',') from bid_allocation_criteria where criteria_type in ('PRIORITY_ORDER','LANE_MATCH')")
+        ok('route matching and priority change together', flags == ('true,true' if enabled else 'false,false'), flags)
+    # Existing ordering rules should still work while adding new ones is hidden.
+    sql("INSERT INTO bid_allocation_criteria (criteria_type, name, sequence, is_active, created_by, updated_by) VALUES ('NEAREST_FIRST','Nearest carrier first',3,true,'system','system')")
+    a.reload(); a.wait_for_load_state('networkidle')
+    expect(switch('Nearest carrier first')).to_be_checked()
     ok('one-at-a-time explained', a.get_by_text('asked one at a time, best first').count() == 1)
     a.get_by_role('button', name='Move Nearest carrier first up').click(); a.wait_for_timeout(800)
     order = sql("select string_agg(criteria_type, ',' order by sequence) from bid_allocation_criteria")
@@ -51,21 +66,19 @@ with sync_playwright() as p:
     ok('history says why', line.count() == 1)
     d.screenshot(path=SHOTS + '/criteria-history.png')
 
-    # Free vehicle on the pickup day: nobody entered capacity for Mumbai -> Pune trucks tomorrow
-    a.get_by_role('button', name='Add criteria').click()
-    a.get_by_role('dialog').get_by_role('button', name='Add Free vehicle on the pickup day').click()
-    expect(a.get_by_text('Free vehicle on the pickup day added and switched on.')).to_be_visible()
+    toggle('Vehicle capacity', True)
+    a.reload(); a.wait_for_load_state('networkidle')
+    expect(switch('Vehicle capacity')).to_be_checked()
     dlg = new_request('Mumbai Hub', 'Pune Hub', 'Truck 20 ft')
     err = dlg.get_by_text(re.compile('No carrier on this lane has a free vehicle that day'))
     expect(err).to_be_visible()
     ok('no free vehicle: the dispatcher is told why', True, err.inner_text()[:120])
 
-    # Remove both again
-    for name in ['Free vehicle on the pickup day', 'Nearest carrier first']:
-        a.get_by_role('button', name=f'Remove {name}').click()
-        a.get_by_role('dialog').get_by_role('button', name='Remove', exact=True).click()
-        expect(a.get_by_text(f'{name} removed.')).to_be_visible()
-    ok('removed', sql("select count(*) from bid_allocation_criteria") == '2')
+    toggle('Vehicle capacity', False)
+    a.get_by_role('button', name='Remove Nearest carrier first').click()
+    a.get_by_role('dialog').get_by_role('button', name='Remove', exact=True).click()
+    expect(a.get_by_text('Nearest carrier first removed.')).to_be_visible()
+    ok('capacity stays available when disabled', sql("select is_active from bid_allocation_criteria where criteria_type='CAPACITY_ON_DATE'") == 'f')
     ok('no browser errors', not errs, errs[:3]); br.close()
 print(f'{sum(res)}/{len(res)} passed')
 finish(all(res))

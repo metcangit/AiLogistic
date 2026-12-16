@@ -2,6 +2,7 @@ package bookings
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +148,7 @@ func createdVendorNames(r BookingRequest) []string {
 	return nil
 }
 
-func TestBroadcastDefaultsAndMandatoryCriteria(t *testing.T) {
+func TestBroadcastDefaultsAndCriteriaSwitches(t *testing.T) {
 	f := newFixture(t, Config{})
 	ctx := t.Context()
 	allocator := bidpriorities.NewService(bidpriorities.NewRepository(f.pool))
@@ -167,19 +168,23 @@ func TestBroadcastDefaultsAndMandatoryCriteria(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mandatory := 0
+	codes := map[string]string{}
 	for _, c := range list {
-		if deref(c.CriteriaType) == bidpriorities.CriteriaLaneMatch || deref(c.CriteriaType) == bidpriorities.CriteriaPriorityOrder {
-			mandatory++
-			_, err := allocator.UpdateCriteria(ctx, c.Code, bidpriorities.CriteriaUpdate{IsActive: ptr(false)})
-			if err == nil {
-				t.Fatalf("disabled a mandatory criterion: %s", deref(c.CriteriaType))
-			}
+		codes[deref(c.CriteriaType)] = c.Code
+	}
+	toggle := func(kind string, enabled bool) {
+		t.Helper()
+		if _, err := allocator.UpdateCriteria(ctx, codes[kind], bidpriorities.CriteriaUpdate{IsActive: &enabled}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if mandatory != 2 {
-		t.Fatalf("expected two mandatory criteria, got %d", mandatory)
-	}
+	t.Cleanup(func() {
+		for _, kind := range []string{bidpriorities.CriteriaLaneMatch, bidpriorities.CriteriaPriorityOrder} {
+			if _, err := allocator.UpdateCriteria(context.Background(), codes[kind], bidpriorities.CriteriaUpdate{IsActive: ptr(true)}); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	for i := range 2 {
 		if _, err := f.pool.Exec(ctx, `INSERT INTO bid_priorities (origin_branch_code, destination_branch_code,
 			vehicle_type_code, carrier_code, priority) VALUES ($1, $2, $3, $4, $5)`, f.origin, f.dest, f.truck, f.carriers[i], i+1); err != nil {
@@ -190,6 +195,22 @@ func TestBroadcastDefaultsAndMandatoryCriteria(t *testing.T) {
 	if _, err := allocator.UpdateBroadcastSettings(ctx, bidpriorities.BroadcastSettings{Mode: bidpriorities.BroadcastByTier, TierWaitMinutes: ptr(11)}); err != nil {
 		t.Fatal(err)
 	}
+	checkGroup := func(after int, want ...string) {
+		t.Helper()
+		group, ok, err := allocator.NextGroup(ctx, bidpriorities.Query{
+			OriginBranchCode: f.origin, DestinationBranchCode: f.dest, VehicleTypeCode: f.truck,
+			BroadcastMode: bidpriorities.BroadcastByTier, AfterPriority: after,
+		})
+		if err != nil || !ok || !slices.Equal(group.CarrierCodes, want) {
+			t.Fatalf("after %d: got %+v, want %v, err %v", after, group, want, err)
+		}
+	}
+	toggle(bidpriorities.CriteriaPriorityOrder, false)
+	checkGroup(0, f.carriers[:3]...)
+	// An older client using the lane code must toggle the same setting.
+	toggle(bidpriorities.CriteriaLaneMatch, true)
+	checkGroup(0, f.carriers[0])
+	checkGroup(1, f.carriers[1])
 	tiered := f.create(ApprovalManual)
 	if deref(tiered.BidBroadcastMode) != string(bidpriorities.BroadcastByTier) || len(tiered.Bids) != 1 ||
 		deref(tiered.Bids[0].VendorCode) != f.carriers[0] || intv(tiered.Bids[0].ExpiryInMin) != 11 {

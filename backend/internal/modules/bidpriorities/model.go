@@ -32,7 +32,7 @@ type Criteria struct {
 	Description  *string `json:"description"`
 	Sequence     *int    `json:"sequence"`
 	IsActive     *bool   `json:"isActive"`
-	Removable    bool    `json:"removable"` // added criteria can be removed; lane match and priority order are mandatory
+	Removable    bool    `json:"removable"` // added criteria can be removed; lane match and priority order stay in the list
 }
 
 type PriorityInput struct {
