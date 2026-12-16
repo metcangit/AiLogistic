@@ -17,16 +17,13 @@ import { Field } from '@/components/ui/field'
 import { LoadingRows, QueryError } from '@/components/query-state'
 import { EmptyRow, Paged, Table } from '@/components/list-toolbar'
 import { Note, problem, selectClass } from '@/components/bookings/parts'
+import { FILTER_WINDOW_DAYS, isoDay } from '@/lib/dates'
 
 const empty = { carrierCode: '', vehicleTypeCode: '', fromDate: '', toDate: '', count: '' }
 const noFilters = { carrierCode: '', vehicleTypeCode: '', from: '', to: '', includePast: false }
+// The list opens on current and upcoming capacity for the next month; Clear filters shows every date.
+const defaultFilters = () => ({ ...noFilters, from: isoDay(), to: isoDay(FILTER_WINDOW_DAYS) })
 
-/** YYYY-MM-DD in the browser's time zone, so "today" matches what the user sees. */
-function isoDay(offset = 0) {
-  const d = new Date()
-  d.setDate(d.getDate() + offset)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 const showDay = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
@@ -38,7 +35,7 @@ export default function VehicleCapacityPage() {
   const ownCarrierOnly = role === 'vendor' || role === 'driver'
   const canRead = can(role, 'capacities:read')
   const filterCarrier = canRead && !ownCarrierOnly && can(role, 'carriers:read')
-  const [filters, setFilters] = useState(noFilters)
+  const [filters, setFilters] = useState(defaultFilters)
   const dateError = filters.from && filters.to && filters.to < filters.from
     ? 'To date must be on or after From date.' : undefined
   const capacities = useCapacities({ ...filters, carrierCode: filterCarrier ? filters.carrierCode : '' }, canRead && !dateError)
@@ -68,7 +65,8 @@ export default function VehicleCapacityPage() {
   const open = (c?: Capacity) => {
     setMsg(null)
     setEditing(c?.code ?? '')
-    setForm(c ? { carrierCode: c.carrierCode ?? '', vehicleTypeCode: c.vehicleTypeCode ?? '', fromDate: c.fromDate ?? '', toDate: c.toDate ?? '', count: String(c.count ?? '') } : empty)
+    setForm(c ? { carrierCode: c.carrierCode ?? '', vehicleTypeCode: c.vehicleTypeCode ?? '', fromDate: c.fromDate ?? '', toDate: c.toDate ?? '', count: String(c.count ?? '') }
+      : { ...empty, fromDate: tomorrow, toDate: tomorrow }) // new entries start on the first allowed day
   }
   const fail = (e: unknown) => setMsg({ tone: 'error', text: problem(e) })
 
@@ -130,7 +128,7 @@ export default function VehicleCapacityPage() {
           <Input type="search" className="pl-9" aria-label="Search carrier or vehicle type" placeholder="Search carrier or vehicle type" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={filters.includePast} onChange={(e) => setFilter({ includePast: e.target.checked })} />
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={filters.includePast} onChange={(e) => setFilter(e.target.checked ? { includePast: true, from: '' } : { includePast: false, from: filters.from || isoDay() })} />
           Show past dates
         </label>
         {hasFilters && <Button variant="ghost" onClick={() => { setFilters(noFilters); setQuery('') }}>Clear filters</Button>}

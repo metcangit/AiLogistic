@@ -3,6 +3,7 @@
 import { Suspense, useDeferredValue, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { pushQuery } from '@/lib/url'
+import { FILTER_WINDOW_DAYS, isoDay } from '@/lib/dates'
 import { Filter, Plus, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { can } from '@/lib/permissions'
@@ -51,13 +52,15 @@ function Board() {
   // The filter lists live in the address (bookmarkable); the customer box waits for typing to pause.
   const urlFilters: RequestFilters = {
     origin: sp.get('origin') ?? '', destination: sp.get('destination') ?? '', vehicleType: sp.get('vehicleType') ?? '',
-    bookingType: sp.get('bookingType') ?? '', customer: '', from: sp.get('from') ?? '', to: sp.get('to') ?? '',
+    bookingType: sp.get('bookingType') ?? '', customer: '',
+    // Pickup dates default to a month either side of today; an empty value in the address means "any date".
+    from: sp.get('from') ?? isoDay(-FILTER_WINDOW_DAYS), to: sp.get('to') ?? isoDay(FILTER_WINDOW_DAYS),
   }
   const [customerText, setCustomerText] = useState(sp.get('customer') ?? '')
   const customer = useDeferredValue(customerText.trim())
   const filters = { ...urlFilters, customer }
   const activeFilters = Object.values(filters).filter(Boolean).length
-  const [showFilters, setShowFilters] = useState(activeFilters > 0)
+  const [showFilters, setShowFilters] = useState(['origin', 'destination', 'vehicleType', 'bookingType', 'customer', 'from', 'to'].some((k) => sp.get(k)))
   const bookingTypes = useBookingTypes(false, can(user?.role, 'booking_types:read'))
   const summary = useSummary()
   const branches = useBranches()
@@ -117,14 +120,14 @@ function Board() {
             <Input value={customerText} placeholder="Part of the name" onChange={(e) => { setCustomerText(e.target.value); if (page > 1) go({ page: null }) }} />
           </label>
           <label className="grid gap-1 text-xs text-muted-foreground">Pickup from
-            <Input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => go({ from: e.target.value || null, page: null })} />
+            <Input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => go({ from: e.target.value, page: null })} />
           </label>
           <label className="grid gap-1 text-xs text-muted-foreground">Pickup to
-            <Input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => go({ to: e.target.value || null, page: null })} />
+            <Input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => go({ to: e.target.value, page: null })} />
           </label>
           <div className="flex items-end">
             <Button type="button" variant="ghost" disabled={activeFilters === 0}
-              onClick={() => { setCustomerText(''); go({ origin: null, destination: null, vehicleType: null, bookingType: null, from: null, to: null, page: null }) }}>
+              onClick={() => { setCustomerText(''); go({ origin: null, destination: null, vehicleType: null, bookingType: null, from: '', to: '', page: null }) }}>
               <X /> Clear filters
             </Button>
           </div>

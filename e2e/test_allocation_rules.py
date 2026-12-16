@@ -1,4 +1,5 @@
-"""Manual approval is read-only. Existing scoped rules still apply to matching requests."""
+"""Manual approval can be switched off (First accepted offer takes over as default) and back on.
+Existing scoped rules still apply to matching requests."""
 from common import BASE, SHOTS, finish, sql
 import re
 from playwright.sync_api import sync_playwright, expect
@@ -20,6 +21,18 @@ with sync_playwright() as p:
     expect(card.get_by_text('Default', exact=True)).to_be_visible()
     expect(card.get_by_role('button')).to_have_count(0)
     ok('automatic strategies hidden', 'First accepted offer' not in card.inner_text() and 'Lowest rate' not in card.inner_text())
+
+    switch = card.get_by_role('switch', name='Manual approval')
+    expect(switch).to_be_checked()
+    switch.click()
+    expect(card.get_by_text('Manual approval switched off.', exact=False)).to_be_visible()
+    expect(switch).not_to_be_checked()
+    ok('switched off: first accept is the default', sql("select code from bid_allocation_rules where is_default and is_active") == 'BAR-000002'
+       and sql("select is_active::text from bid_allocation_rules where code='BAR-000001'") == 'false')
+    switch.click()
+    expect(card.get_by_text('Manual approval switched on.')).to_be_visible()
+    expect(switch).to_be_checked()
+    ok('switched on: manual is the default again', sql("select code from bid_allocation_rules where is_default and is_active") == 'BAR-000001')
 
     # Simulate a previously saved rule without requiring a rule editor.
     sql("""INSERT INTO bid_allocation_rules

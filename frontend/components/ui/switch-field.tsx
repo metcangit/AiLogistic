@@ -2,7 +2,7 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 /** Native checkbox styled as a switch, so it works with react-hook-form's register(). */
-export const SwitchField = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> & { label: string; hint?: string }>(
+export const SwitchField = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> & { label: React.ReactNode; hint?: string }>(
   function SwitchField({ label, hint, className, id, ...props }, ref) {
     return (
       <label htmlFor={id} className={cn('flex cursor-pointer items-start justify-between gap-4 rounded-md border bg-card p-3', className)}>
